@@ -20,7 +20,7 @@ import ux_walk  # tools/ is not a package; the path is inserted above
 # photographed screen by screen, so the second instance only made the four walks the
 # slowest tests in the browser suite (101 s, 70 s, 64 s and 64 s on the pool, 2026-11-20).
 # The states that cap had dropped by accident (History for one work, Walls at one wall,
-# Artworks searched, Artworks choosing works for a wall) are the tool's `NAMED_STATES`,
+# Works searched, Works choosing works for a wall) are the tool's `NAMED_STATES`,
 # kept whatever the cap says, and the first walk below names any it did not reach.
 
 
@@ -91,7 +91,7 @@ def test_the_walk_visits_every_declared_screen_and_writes_its_sheet(browser, ser
     home = [visit for visit in visits.values() if visit["reached_by"] == "home"]
     assert len(home) == 1
     assert home[0]["depth"] == 0
-    assert home[0]["address"] == "#collection"
+    assert home[0]["address"] == "#today"
 
     for visit in visits.values():
         assert [capture["variant"] for capture in visit["captures"]] == ["phone-dark"]
@@ -132,10 +132,10 @@ def test_a_screen_reached_only_by_address_is_marked_so(browser, server_url, tmp_
 
 
 def test_a_work_opened_from_artworks_is_reached_by_a_link(browser, server_url, tmp_path):
-    """Artworks opens a work with a link (`information-architecture.md` § Direction),
+    """Works opens a work with a link (`information-architecture.md` § Direction),
     so the walk records it as reached by link and not as reached only by script.
 
-    This test pinned the opposite while Artworks opened works with a button that
+    This test pinned the opposite while Works opened works with a button that
     called the router; the norm ruled that a defect and the client was migrated.
     """
     inventory = ux_walk.run_walk(

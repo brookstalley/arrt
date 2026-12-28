@@ -110,8 +110,8 @@ before this norm, and this norm is that rule made binding.
 ## Trust Boundary
 
 **The network layer carries the entire trust boundary.** Both surfaces — the MCP
-endpoint and the UI's HTTP API — are LAN-only, reached remotely over an overlay
-network (Tailscale/VPN). The application performs no authentication, no
+endpoint and the UI's HTTP API — are LAN-only, reached through the house's
+LAN-only reverse proxy. The application performs no authentication, no
 authorisation, no TLS termination, and no rate limiting.
 
 > **Amended by the owner, 2026-10-02 (`build-plan-nas.md`):** on the NAS the
@@ -121,13 +121,17 @@ authorisation, no TLS termination, and no rate limiting.
 > reads "anyone on the house's LAN". The worst case of a LAN client spending
 > model credit is bounded by the provider's $20/month cap
 > (`nonfunctional-requirements.md`). A login, and Tailscale for reaching it from
-> away, are backlog, not decided against.
+> away, are not decided against and are not planned: no item tracks them (#187 was
+> closed on 2026-12-22). Reaching the server from away through an overlay network
+> needs only a name in `CURATION_ALLOWED_HOSTS` here; the overlay is set up outside
+> Arrt. A server reachable from the public internet is the re-derivation § Trust
+> Boundary requires, not a login added to this model.
 
 This is a recorded decision, not an omission
 (`technical_decisions.integrations`, 2026-07-19). For a single-principal household
 tool it is the proportionate answer, and it is what keeps this document short.
 
-**What it means concretely:** anyone who is on the overlay network is the curator,
+**What it means concretely:** anyone who is on the house's LAN is the curator,
 with full authority over every operation. There is no lesser role, no read-only
 mode, and no audit distinction between principals because there is only one.
 
@@ -204,7 +208,7 @@ parity split MCP exists to prevent.
 | Museum API keys, if any | curation plane | Negligible; the ARTIC API is free and public |
 | Client token, one per client *(replaced the per-wall token 2026-10-02, `clients.md`)* | the installed Player (the client) on its host, in its environment file; the server keeps only its SHA-256 (`clients.token_verifier`) | LAN-scoped. Lets someone on the LAN read the manifests and renders of the walls assigned to that client, read which walls those are and on which outputs (`GET /client`), and forge those walls' heartbeats and the client's own. It cannot change what hangs anywhere and it opens no wall assigned to another client. **It can move another client's display, with that display's walls, to itself**: a heartbeat that names a display's identity moves it to the reporting client when the client it belongs to has not reported for three minutes (`programming/clients.py` `_reconcile_display`), which is the feature that lets a Frame move between Players (`clients.md`), kept automatic by the audit plan's decision of 2026-11-19. The move is logged at WARNING naming both Players. Until the owner's Player reports again its requests for those walls are refused (`403`), and it goes on rotating its cache. The reach is art and not a credential, so it is accepted. A client heartbeat's body is capped at 256 KiB, and since audit wave 2b a report naming more than 32 outputs, or 32 label outputs, is refused whole (`MAX_OUTPUTS`, quoting the contract's `MAX_OUTPUTS_PER_REPORT`). Rotated by issuing again (`POST /api/clients/{client_id}/token`), which stops the old one at once; removing the client stops it too |
 | Heresay consumer key *(2026-11-29, #451)* | the server's container, in the file `HERESAY_KEY_FILE` names, outside every repository; read once at start and only when sending is on, handed to `heresay-client`, never held by `Settings` and never logged (`arrt/tests/integration/test_startup.py`) | **Writes to the operator's Heresay as Arrt**: a holder could tell it documents and searches Arrt never read, attributed to Arrt's product, and register readers under it. It reaches no museum, no money and nothing in the Library. Rotated in Heresay, then by replacing the file and restarting |
-| `TESTAMENT_KEY`, a CI secret (GitHub Actions) | the repository's `tests.yml` workflow, given to the steps that fetch the testament wheel from the house's console and send the worktree to the house's test pool | **Runs code on the test pool.** The pool is inferred to sit on the house's LAN, where the whole boundary is "anyone here is the curator" (unverified). Not given to a pull request from a fork. Every action in the workflows is pinned by commit SHA, the tag in a trailing comment (`tests/test_actions_pinned.py` fails on one that is not), so a moved tag cannot put code ahead of it in the same job; the pin proves the reference is fixed, not that it was good when fixed, and a download a `run:` step makes by hand (the dezoomify-rs fetch in `api-drift.yml`, deliberately the latest) is not a `uses:` and is not read by it |
+| `TESTAMENT_KEY`, a CI secret (GitHub Actions) | the repository's `tests.yml` workflow, given to the steps that fetch the testament wheel from the house's console and send the worktree to the owner's test pool | **Runs code on the test pool**, and may have the pool rent a cloud machine to run it on (`fly = true` in `.testament.toml`), which costs its operator money within a monthly limit the operator sets. The pool's own machines are inferred to sit on the house's LAN, where the whole boundary is "anyone here is the curator" (unverified). Not given to a pull request from a fork. Every action in the workflows is pinned by commit SHA, the tag in a trailing comment (`tests/test_actions_pinned.py` fails on one that is not), so a moved tag cannot put code ahead of it in the same job; the pin proves the reference is fixed, not that it was good when fixed, and a download a `run:` step makes by hand (the dezoomify-rs fetch in `api-drift.yml`, deliberately the latest) is not a `uses:` and is not read by it |
 
 **CI holds the pool's client key and no other secret** *(since audit wave 2b's Chunk 66,
 2026-11-20, by the owner's ruling that CI makes no paid call)*. Until then a row above
@@ -216,8 +220,11 @@ says: a key that never passes through a `secrets` expression (a repository varia
 key a script fetches, a key a runner holds in its own environment).
 
 **Every runner of the pool may run this repository's tests** (the owner's ruling of
-2026-11-20, "All runners are fine"; the pool had six that day). Which machines those
-are is the pool operator's record, not this public repository's. What a runner sees
+2026-11-20, "All runners are fine"; the pool had six that day). Since 2026-12-24 that
+takes in machines the pool rents at Fly or Azure, for the governance, curation, player
+and contract suites (`fly = true`, `.testament.toml`; the owner's ruling of that day):
+what is said below of a runner then holds for a cloud provider's machine. Which machines
+the others are is the pool operator's record, not this public repository's. What a runner sees
 and does, from `AGENTS.md` § Running tests and `.testament.toml`:
 
 - **It sees the worktree sent to it**: tracked files, and uncommitted and untracked
@@ -226,7 +233,7 @@ and does, from `AGENTS.md` § Running tests and `.testament.toml`:
 - **It holds none of this repository's secrets.** The suites that reach a museum or
   spend money (`live_*`, `llm_eval`) are not on the pool and run by hand on a person's
   machine, so no model or museum key is given to a run. CI's run reads one secret,
-  the pool's client key (`TESTAMENT_KEY`), which sends the worktree and buys nothing
+  the pool's client key (`TESTAMENT_KEY`), which sends the worktree and calls no model
   (`SECRETS_CI_MAY_HOLD`, `tests/test_ci_makes_no_paid_call.py`).
 - **It runs this repository's code**: every suite in the project's container image
   (`executor = "container"`); the real-Player test fetches Arrt Player from GitHub;
@@ -476,7 +483,11 @@ properties, and each is weaker than "the tool cannot do this":
    on the surface takes a URL as an argument; `retry_acquisition` re-fetches what a
    `Source` already holds, and a `Source` exists only because a verdict promoted a
    reviewed candidate. This is real but **not** a human URL audit — a curator
-   approves a picture, not a hostname.
+   approves a picture, not a hostname. *(Since 2026-12-23 the verdict may be given
+   before the scan is found: a Get with `keep` accepts the best confirmed scan at
+   the quality minimum. A person still chose the work, but nobody looked at the
+   scan, so what bounds its address is bound 2 and the source plugin, as for every
+   tiled fetch below.)*
 
    > **Narrowed 2026-08-04, and it no longer holds as first written.** A tiled
    > fetch is now made against a URL **no record holds**: the provider is asked
@@ -548,7 +559,7 @@ can cause one authenticated-as-nobody GET to a public host of their choosing, fr
 the operator's network, and can have the response written to `ART_ROOT` as an
 image. That is a worse position than before this chunk and it is not reduced to
 nothing by any of the three properties above. It stays acceptable for the same
-reason the rest of this section does — one principal, a private overlay network,
+reason the rest of this section does — one principal, a LAN-only surface,
 no PII, no tenancy, no payment surface — and it is recorded here rather than
 implied so that a future reader weighing a fourth trigger starts from the real
 baseline.
@@ -610,7 +621,7 @@ Arrt re-runs as an ordinary discovery run on a cadence, with nobody in the sessi
 trigger above, and it is re-derived here, not extended.
 
 **What the owner ruled, 2026-11-09, on the advisor's recommendation:**
-- **Review only.** Everything a Watch finds stops in To review. **Auto-accept is
+- **Review only.** Everything a Watch finds stops in New arrivals. **Auto-accept is
   not offered**, and nothing a Watch runs can write a verdict.
 - **Only verdicts shape taste.** Nothing a Watch finds reaches taste or any
   prompt until a curator gives it a verdict (`agents-and-memory.md` open
@@ -657,7 +668,7 @@ Watch's run:
 
 **The honest summary, re-stated without bound 6.** The realistic worst case is
 an attacker's page steering what an unattended run proposes, on a schedule,
-spending inside the unattended allowance, and leaving unwanted cards in To review
+spending inside the unattended allowance, and leaving unwanted cards in New arrivals
 until someone looks. **Annoying, bounded in cost, and visible. Not a breach, and
 nothing reaches a wall.**
 
@@ -722,8 +733,8 @@ Two things follow that must not be traded away later:
 Almost nothing to say, which is itself worth recording so a future reader does not
 assume it was overlooked.
 
-- **No PII.** No accounts, no user records, no analytics, no telemetry leaving the
-  device. One operator, no personal data about anyone.
+- **No accounts, user records, analytics or telemetry** leaving the device. The
+  one personal text held is the private note below.
 - **No third-party data sharing.** Data flows outward only to OpenRouter (prompts
   and, for mat colour, artwork thumbnails), to museum APIs (ordinary requests) and,
   once the owner turns sending on, to Heresay, the operator's own service (since
@@ -739,10 +750,20 @@ assume it was overlooked.
   teeth because the repo is public and log excerpts get pasted into issues. Owned
   by `observability-strategy.md`.
 
+### The private note
+
+The one free text the product stores about a person: their note on a work
+(`data-model.md` § Artwork, `note`). It goes to their own browser, and into
+backups with the rest of the catalogue. **It is never sent to a wall, a Player
+or its manifest, a label, a model (Ask, discovery, the mat, or an assistant over
+MCP, so MCP has no twin of it) or Heresay, and its words are never logged.** It
+is held apart from the `Artwork` record that all of those are built from, and
+`tests/integration/test_work_note.py` reads each payload for it.
+
 ### The curator's own words
 
-**Nothing the product stores is a free-text record of a person since
-2026-10-09.** From 2026-08-10 `ConversationTurn.text` was: Ask's threads were
+**Apart from that note, nothing the product stores is a free-text record of a
+person since 2026-10-09.** From 2026-08-10 `ConversationTurn.text` was: Ask's threads were
 kept so affinities could be re-derived from them, and deleting a conversation
 (ruled by the operator 2026-08-12, closing issue #118) removed one this way: the
 turns went, and the judgments and spend rows citing them kept their
@@ -784,8 +805,7 @@ for one the model names on its own, and a Get is the curator's press on it.
 
 ## Abuse Prevention
 
-**Not applicable, deliberately.** There is one principal on a private overlay
-network. There is no registration, no untrusted user input, no shared resource to
+**Not applicable, deliberately.** There is one principal, on the house's LAN. There is no registration, no untrusted user input, no shared resource to
 exhaust on anyone else's behalf, and no rate limiting because there is nobody to
 limit. The only "abuse" vector is an unbounded agent loop spending money, which is
 handled as a cost control (`nonfunctional-requirements.md` § Direction), not as an
@@ -888,9 +908,14 @@ one, which has the access above, they are not:
   page as text (§ Direction), and the model under § Prompt Injection's bounds,
   the same as a museum's.
 - **Arrt fetches every locator a reader returns**, after bound 2 on the URL in
-  the locator (§ The fetch trigger fired). The Art Institute's reader also checks
-  that its advertised IIIF base is the museum's own host, and that check is the
-  plugin's. The Met's reader returns an image only on `images.metmuseum.org`,
+  the locator (§ The fetch trigger fired). Every built-in's finder reads its
+  previews through the interface's `read_preview` (1.9), which asks the plugin's
+  own host predicate before any request, follows no redirect and refuses a body
+  past `preview_max_bytes`; the hosts below are each plugin's predicate. The Art
+  Institute's reader also checks that its advertised IIIF base is the museum's
+  own host, and its finder reads previews only under that host; both checks are
+  the plugin's. Commons' finder reads previews only on `upload.wikimedia.org` and
+  `thumb.wikimedia.org`, also the plugin's check. The Met's reader returns an image only on `images.metmuseum.org`,
   and its finder reads image heads and previews only there, also the plugin's
   checks. SMK's reader returns an image only from `api.smk.dk`'s download and
   thumbnail paths, and its finder reads previews only from `iip-thumb.smk.dk`
@@ -916,7 +941,28 @@ one, which has the access above, they are not:
   `id.rijksmuseum.nl` of its own URL shape, an object only by a number it checks;
   it reads image services, returns an image and reads previews only on
   `iiif.micr.io`, from an access point of the one shape it checks, again the
-  plugin's checks. The IIIF parsers
+  plugin's checks. Cleveland's plugin asks `openaccess-api.clevelandart.org`
+  only its artwork search, with a title and a maker as query parameters, and
+  records by an accession it checks (a year, then dotted parts of letters and
+  digits, so it never leaves its path segment); it reads a museum web page on
+  `clevelandart.org` only for its accession, never fetching it, and returns an
+  image and reads previews only under `https://openaccess-cdn.clevelandart.org/`,
+  again the plugin's checks.
+  The V&A's plugin asks `api.vam.ac.uk` only its object search, with a title and
+  a maker as query parameters, and records by a system number it checks
+  (`O` and digits); it reads a web page on `collections.vam.ac.uk` only for its
+  number, never fetching it, and reads image services, returns an image and
+  reads previews only under `https://framemark.vam.ac.uk/collections/`, from a
+  service of the one shape it checks (one asset id), refusing a record naming a
+  service anywhere else, again the plugin's checks.
+  The Smithsonian's plugin asks `api.si.edu` only its Open
+  Access search, with a title and a maker in one query parameter, and records
+  only by an art unit's record id it checks, sending its key in a header and
+  never in an address; it returns an image only on `ids.si.edu`'s download and
+  delivery routes, reads previews only from the delivery route, and reads an
+  original's head only in the `smithsonian-open-access` bucket, after asking the
+  download route with no redirect followed and checking the `Location` it
+  answers; the key goes to no image host, and all of it is the plugin's checks. The IIIF parsers
   (interface 1.3) fetch nothing, so they add no request a plugin did not make. A
   third-party reader's locator gets bound 2 only: any public address.
 - **A plugin's call ends at a deadline, and an answer is checked beyond its
@@ -977,6 +1023,47 @@ that no model reads, so the prompt-injection bounds above do not cover it.
   supplied.
 - **The server asks one constant endpoint and follows no redirect**, so nothing
   the registry says can steer a request at the operator's network.
+
+**Wikipedia, since 2026-12-23** (`library/registry/wikipedia.py`). The server asks
+the English Wikipedia for the opening paragraph of a work's article, when no museum
+describes the work. The article's title is Wikidata's, so anyone can choose it:
+
+- **One host, a constant, and no redirect followed**, HTTP or wiki. The title is a
+  query parameter and nothing else; one holding a character no title can hold is not
+  sent.
+- **The answer must name the work's own item**, or it is not used, so a title moved
+  onto another article describes nothing.
+- **At most 256 KB read, in at most ten seconds over the whole answer**, not per
+  read, so a server that trickles is given up on.
+- **The paragraph is text.** It is escaped before `description_markup`, which every
+  description passes through, so it reaches the page as the characters it is.
+- **The link shown beside it is built here from the title**, on that host. A
+  museum's credit links to that museum's own host: each built-in plugin builds the
+  address from the object's id, or checks the one it was given as it checks a page it
+  claims (`_facts` in `artic.py`, `cleveland.py`, `getty.py`, `rijksmuseum.py`).
+  Arrt then keeps only an `https` address with nothing a link cannot carry
+  (`sources/loading.py`), which is all it can say of a plugin from elsewhere.
+- **A request says one title** and the deployment's `WIKIDATA_USER_AGENT`: nothing
+  about the household or the library.
+
+A stranger who edits an article can still put words on the operator's own screen,
+under Wikipedia's name. That is accepted: they are credited, they are not markup,
+and no model is given them as instructions.
+
+**A picture off Commons, since 2026-12-24** (`library/registry/pictures.py`). The
+server reads one small copy of the picture Wikidata names for a work the library does
+not hold, for the colour its page stands it in. Which file it is, anyone can choose:
+
+- **The first address is a Commons file path, and Commons answers it with a redirect**,
+  so this one client follows them: at most three, each checked before it is asked, and
+  only `https` on Commons' own three hosts.
+- **Only what is served as a picture is read**, at most 1 MB of it, in at most ten
+  seconds for the whole of it. An SVG is not a picture here.
+- **It is kept** in the picture store, re-encoded, as every picture fetched from outside
+  is (`data-model.md` § Direction), and read from there by the page's colour and by the
+  comparing of a scan (`library/services/small_copies.py`, the one way to a copy). A file
+  that would open to more than sixteen million pixels is not opened, and so not kept.
+- **A request says one file name** and the deployment's `WIKIDATA_USER_AGENT`.
 
 **Now a norm.** These were properties of one page, enforced by its tests. Since
 2026-10-01 they are § Direction, which binds every page that shows outside text,

@@ -1,5 +1,7 @@
 """The route for the health panel."""
 
+from typing import Any
+
 from fastapi import APIRouter, Request
 
 from arrt.http.models import (
@@ -15,11 +17,8 @@ from arrt.http.models import (
     WallHeartbeatOut,
     WatchesHealthOut,
 )
-from arrt.http.routes.clients import _player_state
-from arrt.http.routes.common import API_PREFIX, _services
-from arrt.http.routes.shapes import _instant
-from arrt.http.routes.sources import _source_plugin
-from arrt.http.routes.walls import _display_state, _wall_wait
+from arrt.http.routes.common import API_PREFIX, services_of
+from arrt.http.routes.shapes import display_state_out, instant_out, player_state_out, source_plugin_out, wall_wait_out
 from arrt.persistence.records import BackupReading
 from arrt.programming.manifest.heartbeat import HeartbeatReading
 from arrt.services.health import FailedFetches, HealthReading, HeresayReading, PicturesReading, walls_waiting
@@ -37,7 +36,7 @@ def get_health(request: Request) -> HealthOut:
     reached only one. The assembly is `HealthService.observe`'s, and this is a
     dispatch.
     """
-    return _health(_services(request).health.observe())
+    return _health(services_of(request).health.observe())
 
 
 def _health(reading: HealthReading) -> HealthOut:
@@ -48,19 +47,19 @@ def _health(reading: HealthReading) -> HealthOut:
                 wall_id=seen.wall.id,
                 wall_name=seen.wall.name,
                 heartbeat=_heartbeat(seen.heartbeat),
-                display_state=_display_state(seen.state),
-                waiting_for=_wall_wait(waiting.get(seen.wall.id)),
+                display_state=display_state_out(seen.state),
+                waiting_for=wall_wait_out(waiting.get(seen.wall.id)),
             )
             for seen in reading.walls
         ],
         description=reading.describe(),
         backup=_backup(reading.backup),
-        sources=[_source_plugin(each) for each in reading.sources],
+        sources=[source_plugin_out(each) for each in reading.sources],
         pictures=_pictures(reading.pictures),
         heresay=None if reading.heresay is None else _heresay(reading.heresay),
         watches=WatchesHealthOut(overdue=list(reading.watches.overdue), allowance_spent=reading.watches.allowance_spent),
         players=[
-            PlayerHealthOut(client_id=view.client.id, name=view.client.name, state=_player_state(view.player))
+            PlayerHealthOut(client_id=view.client.id, name=view.client.name, state=player_state_out(view.player))
             for view in reading.players
         ],
         failed_fetches=None if reading.failed_fetches is None else _failed_fetches(reading.failed_fetches),
@@ -80,7 +79,7 @@ def _failed_fetches(found: FailedFetches) -> FailedFetchesOut:
         count=found.count,
         will_retry=found.will_retry,
         given_up=found.given_up,
-        newest_failed_at=_instant(found.newest_failed_at),
+        newest_failed_at=instant_out(found.newest_failed_at),
         newest_age_seconds=found.newest_age_seconds,
         age_unknown=found.age_unknown,
         description=found.describe(),
@@ -106,35 +105,31 @@ def _heresay(reading: HeresayReading) -> HeresayOut:
         oldest_age_seconds=reading.oldest_age_seconds,
         refused=reading.refused,
         sent=reading.sent,
-        last_sent_at=_instant(reading.last_sent_at),
+        last_sent_at=instant_out(reading.last_sent_at),
         last_sent_age_seconds=reading.last_sent_age_seconds,
         sent_bytes=reading.sent_bytes,
-        retry_at=_instant(reading.retry_at),
+        retry_at=instant_out(reading.retry_at),
         retry_in_seconds=reading.retry_in_seconds,
         unreadable=reading.unreadable,
         description=reading.describe(),
     )
 
 
+def _observed(reading: HeartbeatReading | BackupReading) -> dict[str, Any]:
+    """The facts every observed document's answer carries (`ObservedOut`), from its reading: one projection for both."""
+    return {
+        "path": str(reading.path),
+        "age_seconds": reading.age_seconds,
+        "absent": reading.absent,
+        "problem": reading.problem,
+        "description": reading.describe(),
+        "reported": reading.contents,
+    }
+
+
 def _heartbeat(reading: HeartbeatReading) -> HeartbeatOut:
-    return HeartbeatOut(
-        path=str(reading.path),
-        reported_at=None if reading.reported_at is None else reading.reported_at.isoformat(),
-        age_seconds=reading.age_seconds,
-        absent=reading.absent,
-        problem=reading.problem,
-        description=reading.describe(),
-        reported=reading.contents,
-    )
+    return HeartbeatOut(**_observed(reading), reported_at=instant_out(reading.reported_at))
 
 
 def _backup(reading: BackupReading) -> BackupOut:
-    return BackupOut(
-        path=str(reading.path),
-        completed_at=None if reading.completed_at is None else reading.completed_at.isoformat(),
-        age_seconds=reading.age_seconds,
-        absent=reading.absent,
-        problem=reading.problem,
-        description=reading.describe(),
-        reported=reading.contents,
-    )
+    return BackupOut(**_observed(reading), completed_at=instant_out(reading.completed_at))

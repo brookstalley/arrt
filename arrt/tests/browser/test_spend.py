@@ -83,7 +83,7 @@ def _the_budget_says(ui, said: list[str]) -> None:
 )
 def test_the_sidebar_says_what_is_left_this_month_for_each_state(ui, budget, said):
     ui.serve("**/api/budget", budget)
-    ui.open("")
+    ui.open("#queue")
 
     _the_budget_says(ui, said)
     if budget["state"] != "known":
@@ -91,7 +91,7 @@ def test_the_sidebar_says_what_is_left_this_month_for_each_state(ui, budget, sai
 
 
 def test_the_real_server_without_a_key_says_nothing_spends(ui):
-    ui.open("")
+    ui.open("#queue")
 
     expect(ui.page.locator("#sidebar .budget .budget-line")).to_have_text("Nothing spends", use_inner_text=True)
 
@@ -101,7 +101,7 @@ def test_the_budget_line_is_a_link_to_the_spend_page_in_every_state(ui, state):
     """Checking spend has somewhere to go: System › Spend, a page of what was spent, not History filtered to Gets."""
     ui.serve("**/api/budget", a_budget(state, remaining="12.4" if state == "known" else None))
     ui.serve("**/api/spend", a_spend_history())
-    ui.open("#collection")
+    ui.open("#queue")
     line = ui.page.locator("#sidebar .budget a.budget-line")
     expect(line).to_have_count(1)
     expect(line).to_have_attribute("href", "#spend")
@@ -115,7 +115,7 @@ def test_the_budget_line_is_a_link_to_the_spend_page_in_every_state(ui, state):
 
 def test_the_budget_line_is_a_tab_stop_after_the_sidebar_s_pages(ui):
     ui.serve("**/api/budget", a_budget("known", remaining="12.4", budget="20", spent="7.6"))
-    ui.open("#collection")
+    ui.open("#queue")
     expect(ui.page.locator("#sidebar .budget a.budget-line")).to_be_visible()
 
     ui.page.locator("#sidebar ul a:visible").last.focus()
@@ -128,7 +128,7 @@ def test_the_budget_line_is_a_tab_stop_after_the_sidebar_s_pages(ui):
 def test_following_the_budget_line_on_a_phone_closes_the_drawer_it_was_in(ui):
     ui.serve("**/api/budget", a_budget("known", remaining="12.4", budget="20", spent="7.6"))
     ui.page.set_viewport_size({"width": 390, "height": 844})
-    ui.open("#collection")
+    ui.open("#queue")
     ui.page.click("button.menu-button")
     expect(ui.page.locator("#sidebar")).to_have_attribute("data-open", "")
 
@@ -136,6 +136,23 @@ def test_following_the_budget_line_on_a_phone_closes_the_drawer_it_was_in(ui):
 
     ui.page.wait_for_function("() => window.location.hash === '#spend'")
     expect(ui.page.locator("#sidebar")).not_to_have_attribute("data-open", "")
+
+
+@pytest.mark.parametrize("held", ["altKey", "ctrlKey", "metaKey", "shiftKey"])
+def test_a_budget_line_opened_somewhere_else_leaves_the_drawer_open(ui, held):
+    """With a key held the browser takes the link elsewhere, and this page is where it was."""
+    ui.page.set_viewport_size({"width": 390, "height": 844})
+    ui.serve("**/api/budget", a_budget("known", remaining="12.4", budget="20", spent="7.6"))
+    ui.open("#queue")
+    ui.page.click("button.menu-button")
+    line = ui.page.locator("#sidebar .budget a")
+    expect(line).to_be_visible()
+
+    # Only what the page does with the press: the browser's own part, a new tab or a download, is kept from it.
+    ui.page.evaluate("() => window.addEventListener('click', (event) => event.preventDefault())")
+    line.dispatch_event("click", {held: True})
+
+    expect(ui.page.locator("#sidebar")).to_have_attribute("data-open", "")
 
 
 def test_in_a_phone_s_drawer_the_budget_line_is_a_finger_s_target_and_not_a_button(browser, server_url):
@@ -150,7 +167,7 @@ def test_in_a_phone_s_drawer_the_budget_line_is_a_finger_s_target_and_not_a_butt
         page.route(lambda url: not url.startswith(f"{server_url}/"), lambda route: route.abort())
         ui = Ui(page, server_url)
         ui.serve("**/api/budget", a_budget("configured", remaining="12.4", budget="20", spent="7.6", note="Nothing enforces it."))
-        ui.open("#collection")
+        ui.open("#queue")
         ui.page.click("button.menu-button")
         line = ui.page.locator("#sidebar .budget a.budget-line")
         expect(line).to_be_visible()
@@ -178,10 +195,10 @@ def test_in_a_phone_s_drawer_the_budget_line_is_a_finger_s_target_and_not_a_butt
 
 def test_a_budget_that_cannot_be_read_says_so_and_is_asked_again(ui):
     ui.serve("**/api/budget", [(500, {"error": "boom"}), a_budget("known", remaining="1", budget="5", spent="4")])
-    ui.open("")
+    ui.open("#queue")
 
     expect(ui.page.locator("#sidebar .budget .budget-line")).to_have_text("Budget unknown", use_inner_text=True)
-    ui.page.evaluate("() => { window.location.hash = '#discover'; }")
+    ui.page.evaluate("() => { window.location.hash = '#history'; }")
     ui.page.wait_for_function("() => document.querySelector('#sidebar .budget-line').textContent === '$1.00 left this month'")
 
 

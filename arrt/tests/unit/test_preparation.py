@@ -10,6 +10,7 @@ stale looks exactly like one that is correct, on every surface, until someone
 walks past the wall.
 """
 
+import logging
 import sqlite3
 from dataclasses import replace
 from decimal import Decimal
@@ -20,8 +21,10 @@ import pytest
 from PIL import Image
 
 from arrt import clock as ambient
+from arrt.library.acquisition import preparation
 from arrt.library.acquisition.master import MASTER_RULE
 from arrt.library.acquisition.mat import MAT_PRESETS, MatChoice, MatEngine
+from arrt.library.acquisition.palette import EARLIER_PALETTE_RULES, PALETTE_RULE
 from arrt.library.acquisition.preparation import (
     ASK_THE_MODEL,
     MORE_THAN_ONE_MAT,
@@ -33,15 +36,18 @@ from arrt.library.acquisition.preparation import (
     PreparationSettings,
 )
 from arrt.library.discovery.openrouter import OpenRouterClient
+from arrt.library.services.catalogue import FacetClaim
 from arrt.persistence.discovery_records import CostStatus, SpendCategory
 from arrt.persistence.records import (
     AcquisitionMethod,
+    FacetDerivation,
     FetchStatus,
     MatColor,
     MatMethod,
     RenditionKind,
     RightsStatus,
     SourceClass,
+    VocabularyKind,
 )
 from arrt.programming.manifest.v2 import read_published
 from arrt.services.errors import NotFound, ServiceError
@@ -190,7 +196,7 @@ class TestPreparingAgain:
         assert second.outcome is PreparationOutcome.UNCHANGED
         assert second.relative_path == first.relative_path
 
-    def test_re_preparing_never_re_chooses_the_mat(self, prep, service, settings):
+    def test_re_preparing_never_re_chooses_the_mat(self, spend, prep, service, settings):
         """**The reason a remake is free.** Re-asking a model for a colour the
         work already has would both spend money and quietly replace a decision —
         including a curator's own, which is the worst version of it."""
@@ -224,6 +230,155 @@ class TestPreparingAgain:
         prep.prepare(work.id, force=True)
 
         assert len(masters(service, work.id)) == 1
+
+
+def _palette(service, artwork_id):
+    """The work's palette rows by today's rule, as (value, row id)."""
+    return {
+        (facet.value, facet.id)
+        for facet in service.facets_for(artwork_id)
+        if facet.kind is VocabularyKind.PALETTE and facet.source_note == PALETTE_RULE
+    }
+
+
+def _values(service, artwork_id):
+    return {value for value, _ in _palette(service, artwork_id)}
+
+
+class TestThePalette:
+    def test_a_first_preparation_reads_the_palette_from_the_master_as_inferred_rows(self, prep, service, settings):
+        work, _ = _work_with_original(service, settings, colour=(30, 60, 200))
+
+        result = prep.prepare(work.id)
+
+        assert "its palette was read" in result.detail
+        assert "Blue" in _values(service, work.id)
+        rows = [facet for facet in service.facets_for(work.id) if facet.kind is VocabularyKind.PALETTE]
+        assert rows
+        assert all(facet.derivation is FacetDerivation.INFERRED for facet in rows), "no museum published it"
+
+    def test_preparing_again_reads_nothing(self, prep, service, settings):
+        work, _ = _work_with_original(service, settings)
+        prep.prepare(work.id)
+        before = _palette(service, work.id)
+
+        again = prep.prepare(work.id)
+
+        assert "palette" not in again.detail
+        assert _palette(service, work.id) == before, "the same rows, not rows written again"
+
+    def test_a_new_original_gives_the_new_masters_palette(self, prep, service, settings):
+        work, path = _work_with_original(service, settings, colour=(30, 60, 200))
+        prep.prepare(work.id)
+        source = service.list_sources(work.id)[0]
+        Image.new("RGB", (1600, 1200), (200, 30, 30)).save(path, format="JPEG", quality=90)
+        service.record_original(
+            artwork_id=work.id,
+            source_id=source.id,
+            path=str(path.relative_to(settings.art_root)),
+            width=1600,
+            height=1200,
+            byte_size=path.stat().st_size,
+            content_hash="hash-two",
+            fetch_status=FetchStatus.OK,
+        )
+
+        prep.prepare(work.id)
+
+        assert "Red" in _values(service, work.id)
+        assert "Blue" not in _values(service, work.id), "the old picture's palette is withdrawn"
+
+    def test_a_palette_an_earlier_rule_read_is_read_again_and_owed_no_more(self, prep, service, settings, store):
+        """The names are the same and the order is what changed: a row kept from the
+        earlier rule would hold the old order and leave the work owed for ever."""
+        work, _ = _work_with_original(service, settings, colour=(30, 60, 200))
+        prep.prepare(work.id)
+        today = _values(service, work.id)
+        service.replace_inferred_facets(work.id, source_note=PALETTE_RULE, claims=[])
+        [earlier] = EARLIER_PALETTE_RULES
+        service.replace_inferred_facets(
+            work.id,
+            source_note=earlier,
+            claims=[FacetClaim(VocabularyKind.PALETTE, value) for value in ("Grey", *sorted(today, reverse=True))],
+        )
+        assert store.works_owing_a_palette(PALETTE_RULE) == [work.id]
+
+        prep.prepare(work.id)
+
+        assert _values(service, work.id) == today
+        assert {facet.value for facet in service.facets_for(work.id) if facet.kind is VocabularyKind.PALETTE} == today
+        assert store.works_owing_a_palette(PALETTE_RULE) == []
+
+    def test_a_palette_from_elsewhere_is_left_as_it_stands(self, prep, service, settings):
+        work, _ = _work_with_original(service, settings, colour=(30, 60, 200))
+        service.record_facet(
+            artwork_id=work.id,
+            kind=VocabularyKind.PALETTE,
+            value="Ochre",
+            derivation=FacetDerivation.SOURCED,
+            source_note="artic",
+        )
+        service.record_facet(
+            artwork_id=work.id,
+            kind=VocabularyKind.PALETTE,
+            value="Twilight",
+            derivation=FacetDerivation.INFERRED,
+            source_note="a model",
+        )
+
+        prep.prepare(work.id)
+        prep.prepare(work.id, force=True)
+
+        values = {facet.value for facet in service.facets_for(work.id) if facet.kind is VocabularyKind.PALETTE}
+        assert {"Ochre", "Twilight", "Blue"} <= values
+
+    def test_a_master_that_cannot_be_read_for_a_palette_fails_nothing_and_stays_owed(
+        self, prep, service, settings, store, caplog
+    ):
+        """The wall needs no palette, so an unreadable master is the journal's to
+        report, and the next start's backfill asks again."""
+        work, _ = _work_with_original(service, settings)
+        first = prep.prepare(work.id)
+        service.replace_inferred_facets(work.id, source_note=PALETTE_RULE, claims=[])
+        (settings.art_root / first.relative_path).write_bytes(b"not a picture")
+
+        with caplog.at_level(logging.WARNING, logger="arrt.library.acquisition.preparation"):
+            result = prep.prepare(work.id)
+
+        assert result.outcome is PreparationOutcome.UNCHANGED
+        assert _palette(service, work.id) == set()
+        assert store.works_owing_a_palette(PALETTE_RULE) == [work.id]
+        assert any(getattr(record, "event", None) == "preparation.palette_unreadable" for record in caplog.records)
+
+    def test_a_new_master_that_cannot_be_read_withdraws_the_old_pictures_palette(
+        self, prep, service, settings, store, monkeypatch
+    ):
+        """The old rows describe a picture the work no longer shows, and while
+        they stand the work is never owed a palette again."""
+        work, path = _work_with_original(service, settings, colour=(30, 60, 200))
+        prep.prepare(work.id)
+        assert "Blue" in _values(service, work.id)
+        source = service.list_sources(work.id)[0]
+        Image.new("RGB", (1600, 1200), (200, 30, 30)).save(path, format="JPEG", quality=90)
+        service.record_original(
+            artwork_id=work.id,
+            source_id=source.id,
+            path=str(path.relative_to(settings.art_root)),
+            width=1600,
+            height=1200,
+            byte_size=path.stat().st_size,
+            content_hash="hash-two",
+            fetch_status=FetchStatus.OK,
+        )
+
+        def unreadable(image_path):
+            raise ServiceError(f"{image_path.name} will not decode")
+
+        monkeypatch.setattr(preparation, "palette_of", unreadable)
+        prep.prepare(work.id)
+
+        assert _palette(service, work.id) == set()
+        assert store.works_owing_a_palette(PALETTE_RULE) == [work.id]
 
 
 def _forget_the_master(settings, artwork_id):
@@ -268,7 +423,7 @@ class TestThePresentationMaster:
         result = prep.prepare(work.id)
 
         assert result.outcome is PreparationOutcome.PREPARED
-        assert result.detail == "its presentation master was made"
+        assert result.detail == "its presentation master was made; its palette was read"
         assert len(masters(service, work.id)) == 1
         assert service.current_mat_color(work.id) == mat
 
@@ -489,21 +644,21 @@ class TestWhatItCosts:
     """
 
     def test_the_first_preparation_of_a_work_reports_what_choosing_its_mat_cost(
-        self, service, discovery, settings, prep_settings
+        self, spend, service, discovery, settings, prep_settings
     ):
         work, _ = _work_with_original(service, settings)
         engine = _spending_engine("#27285b", Decimal("0.00006626"))
 
-        result = PreparationService(service, engine, prep_settings, spend=discovery).prepare(work.id)
+        result = PreparationService(service, engine, prep_settings, spend=spend).prepare(work.id)
 
         assert result.cost_usd == Decimal("0.00006626")
 
-    def test_a_second_preparation_costs_nothing_and_says_so(self, service, discovery, settings, prep_settings):
+    def test_a_second_preparation_costs_nothing_and_says_so(self, spend, service, discovery, settings, prep_settings):
         """The other half. A field only ever populated on the paying path would be
         indistinguishable from one the caller forgot to read."""
         work, _ = _work_with_original(service, settings)
         engine = _spending_engine("#27285b", Decimal("0.00006626"))
-        prep = PreparationService(service, engine, prep_settings, spend=discovery)
+        prep = PreparationService(service, engine, prep_settings, spend=spend)
         prep.prepare(work.id)
 
         again = prep.prepare(work.id, force=True)
@@ -512,13 +667,13 @@ class TestWhatItCosts:
         assert again.outcome is PreparationOutcome.PREPARED
 
     def test_a_mat_chosen_for_a_work_whose_master_is_current_reports_what_it_paid(
-        self, service, discovery, settings, prep_settings
+        self, spend, service, discovery, settings, prep_settings
     ):
         """A work whose master survived a lost mat row pays for a new mat on a
         call that makes nothing else, and the cost travels with that answer."""
         work, _ = _work_with_original(service, settings)
         engine = _spending_engine("#27285b", Decimal("0.00006626"))
-        prep = PreparationService(service, engine, prep_settings, spend=discovery)
+        prep = PreparationService(service, engine, prep_settings, spend=spend)
         prep.prepare(work.id)
         # The master stays; the mat row goes, as a restored catalogue can leave it.
         for colour in service.mat_color_history(work.id):
@@ -560,29 +715,31 @@ class TestWhatItSpendsIsRecorded:
     """
 
     def test_a_first_preparation_records_what_the_model_cost_against_the_work(
-        self, service, discovery, discovery_store, settings, prep_settings
+        self, spend, service, discovery, discovery_store, settings, prep_settings
     ):
         work, _ = _work_with_original(service, settings)
-        prep = PreparationService(service, _spending_engine("#27285b", Decimal("0.00006626")), prep_settings, spend=discovery)
+        prep = PreparationService(service, _spending_engine("#27285b", Decimal("0.00006626")), prep_settings, spend=spend)
 
         prep.prepare(work.id)
 
         assert _mat_spend(discovery_store) == {(work.id, Decimal("0.00006626"), "qwen/qwen3.7-flash", 1)}
 
     def test_a_preparation_that_asks_nothing_records_nothing_more(
-        self, service, discovery, discovery_store, settings, prep_settings
+        self, spend, service, discovery, discovery_store, settings, prep_settings
     ):
         work, _ = _work_with_original(service, settings)
-        prep = PreparationService(service, _spending_engine("#27285b", Decimal("0.00006626")), prep_settings, spend=discovery)
+        prep = PreparationService(service, _spending_engine("#27285b", Decimal("0.00006626")), prep_settings, spend=spend)
         prep.prepare(work.id)
 
         prep.prepare(work.id, force=True)
 
         assert len(_mat_spend(discovery_store)) == 1
 
-    def test_choosing_the_mat_again_records_a_second_call(self, service, discovery, discovery_store, settings, prep_settings):
+    def test_choosing_the_mat_again_records_a_second_call(
+        self, spend, service, discovery, discovery_store, settings, prep_settings
+    ):
         work, _ = _work_with_original(service, settings)
-        prep = PreparationService(service, _spending_engine("#27285b", Decimal("0.00006626")), prep_settings, spend=discovery)
+        prep = PreparationService(service, _spending_engine("#27285b", Decimal("0.00006626")), prep_settings, spend=spend)
         prep.prepare(work.id)
 
         prep.choose_mat(work.id)
@@ -590,7 +747,7 @@ class TestWhatItSpendsIsRecorded:
         assert [record.artwork_id for record in discovery_store.list_spend_records()] == [work.id, work.id]
 
     def test_a_billed_answer_the_engine_could_not_use_is_recorded_against_the_model_asked(
-        self, service, discovery, discovery_store, settings, prep_settings
+        self, spend, service, discovery, discovery_store, settings, prep_settings
     ):
         """The fallback's `model_id` is None, since no model chose the colour; the model that billed is named anyway."""
 
@@ -609,18 +766,18 @@ class TestWhatItSpendsIsRecorded:
                 )
 
         work, _ = _work_with_original(service, settings)
-        prep = PreparationService(service, _BilledFallback(None, image_max_edge=256), prep_settings, spend=discovery)
+        prep = PreparationService(service, _BilledFallback(None, image_max_edge=256), prep_settings, spend=spend)
 
         prep.prepare(work.id)
 
         assert _mat_spend(discovery_store) == {(work.id, Decimal("0.00004"), "qwen/qwen3.7-flash", 1)}
 
     def test_a_mat_call_that_times_out_after_it_was_sent_records_a_row_whose_cost_is_unknown(
-        self, service, discovery, discovery_store, settings, prep_settings
+        self, spend, service, discovery, discovery_store, settings, prep_settings
     ):
         """A timeout after the call was sent, through preparation: the call is a row at 0, its cost unknown."""
         work, _ = _work_with_original(service, settings)
-        prep = PreparationService(service, _engine_over(httpx.ReadTimeout("timed out")), prep_settings, spend=discovery)
+        prep = PreparationService(service, _engine_over(httpx.ReadTimeout("timed out")), prep_settings, spend=spend)
 
         prep.prepare(work.id)
 
@@ -634,7 +791,7 @@ class TestWhatItSpendsIsRecorded:
         )
 
     def test_a_billed_first_answer_and_an_unanswered_second_are_two_rows(
-        self, service, discovery, discovery_store, settings, prep_settings
+        self, spend, service, discovery, discovery_store, settings, prep_settings
     ):
         work, _ = _work_with_original(service, settings)
         dark = {
@@ -643,7 +800,7 @@ class TestWhatItSpendsIsRecorded:
             "usage": {"prompt_tokens": 412, "completion_tokens": 20, "cost": 0.0001},
         }
         engine = _engine_over((200, dark), httpx.ReadTimeout("timed out"))
-        prep = PreparationService(service, engine, prep_settings, spend=discovery)
+        prep = PreparationService(service, engine, prep_settings, spend=spend)
 
         prep.prepare(work.id)
 
@@ -652,9 +809,11 @@ class TestWhatItSpendsIsRecorded:
             (Decimal(0), CostStatus.UNKNOWN),
         }
 
-    def test_a_mat_call_that_never_went_out_records_nothing(self, service, discovery, discovery_store, settings, prep_settings):
+    def test_a_mat_call_that_never_went_out_records_nothing(
+        self, spend, service, discovery, discovery_store, settings, prep_settings
+    ):
         work, _ = _work_with_original(service, settings)
-        prep = PreparationService(service, _engine_over(httpx.ConnectError("no route")), prep_settings, spend=discovery)
+        prep = PreparationService(service, _engine_over(httpx.ConnectError("no route")), prep_settings, spend=spend)
 
         prep.prepare(work.id)
 
@@ -738,18 +897,18 @@ class TestAMatBelowTheFloor:
     """A mat darker than the floor predates the owner's ruling of 2026-10-03, and
     preparing the work chooses it again."""
 
-    def _prepared_in(self, service, settings, prep_settings, discovery, hex_rgb):
+    def _prepared_in(self, service, settings, prep_settings, spend, hex_rgb):
         """A prepared work whose mat is now `hex_rgb`, and a service whose engine
         answers `#27285b`."""
         work, _ = _work_with_original(service, settings)
-        first = PreparationService(service, _spending_engine("#6e4848", Decimal(0)), prep_settings, spend=discovery)
+        first = PreparationService(service, _spending_engine("#6e4848", Decimal(0)), prep_settings, spend=spend)
         first.prepare(work.id)
         _legacy_mat(service, work.id, hex_rgb)
-        prep = PreparationService(service, _spending_engine("#27285b", Decimal("0.0001")), prep_settings, spend=discovery)
+        prep = PreparationService(service, _spending_engine("#27285b", Decimal("0.0001")), prep_settings, spend=spend)
         return work, prep
 
-    def test_it_is_chosen_again(self, service, settings, prep_settings, discovery):
-        work, prep = self._prepared_in(service, settings, prep_settings, discovery, "#1c1c1c")
+    def test_it_is_chosen_again(self, spend, service, settings, prep_settings, discovery):
+        work, prep = self._prepared_in(service, settings, prep_settings, spend, "#1c1c1c")
 
         result = prep.prepare(work.id)
 
@@ -760,10 +919,10 @@ class TestAMatBelowTheFloor:
         # The old colour is history, not gone.
         assert "#1c1c1c" in {colour.hex_rgb for colour in service.mat_color_history(work.id) if not colour.is_current}
 
-    def test_a_mat_at_the_floor_is_kept_and_costs_nothing(self, service, settings, prep_settings, discovery):
+    def test_a_mat_at_the_floor_is_kept_and_costs_nothing(self, spend, service, settings, prep_settings, discovery):
         """The guard's other side: `#262626` is L* 15.2, and re-choosing it would
         pay to replace a legal colour on every preparation."""
-        work, prep = self._prepared_in(service, settings, prep_settings, discovery, "#262626")
+        work, prep = self._prepared_in(service, settings, prep_settings, spend, "#262626")
         history = len(service.mat_color_history(work.id))
 
         result = prep.prepare(work.id)
@@ -817,10 +976,10 @@ class TestARefusedMatWriteKeepsWhatTheCallCost:
         monkeypatch.setattr(service, "record_mat_color", refusing)
 
     def test_a_first_preparation_whose_mat_write_is_refused_leaves_its_spend_row(
-        self, service, discovery, discovery_store, settings, prep_settings, monkeypatch
+        self, spend, service, discovery, discovery_store, settings, prep_settings, monkeypatch
     ):
         work, _ = _work_with_original(service, settings)
-        prep = PreparationService(service, _spending_engine("#27285b", Decimal("0.00006626")), prep_settings, spend=discovery)
+        prep = PreparationService(service, _spending_engine("#27285b", Decimal("0.00006626")), prep_settings, spend=spend)
         self._refuse_the_write(service, monkeypatch)
 
         with pytest.raises(ServiceError, match="refused the mat"):
@@ -830,10 +989,10 @@ class TestARefusedMatWriteKeepsWhatTheCallCost:
         assert service.current_mat_color(work.id) is None, "the write was refused, or this proves nothing"
 
     def test_choosing_again_whose_mat_write_is_refused_leaves_its_spend_row(
-        self, service, discovery, discovery_store, settings, prep_settings, monkeypatch
+        self, spend, service, discovery, discovery_store, settings, prep_settings, monkeypatch
     ):
         work, _ = _work_with_original(service, settings)
-        prep = PreparationService(service, _spending_engine("#27285b", Decimal("0.00006626")), prep_settings, spend=discovery)
+        prep = PreparationService(service, _spending_engine("#27285b", Decimal("0.00006626")), prep_settings, spend=spend)
         self._refuse_the_write(service, monkeypatch)
 
         with pytest.raises(ServiceError, match="refused the mat"):
@@ -921,7 +1080,7 @@ class TestOneWorkAtATime:
         assert seen["most_of_one_work"] == 1
 
     def test_a_remake_waits_for_a_mat_choice_of_the_same_work_and_the_table_empties(
-        self, service, discovery, settings, prep_settings, monkeypatch
+        self, spend, service, discovery, settings, prep_settings, monkeypatch
     ):
         import threading
         import time
@@ -930,7 +1089,7 @@ class TestOneWorkAtATime:
 
         work, _ = _work_with_original(service, settings)
         engine = _spending_engine("#27285b", Decimal("0.0001"))
-        prep = PreparationService(service, engine, prep_settings, spend=discovery)
+        prep = PreparationService(service, engine, prep_settings, spend=spend)
         prep.prepare(work.id)
         choosing = threading.Event()
         asking = threading.Event()
@@ -965,7 +1124,7 @@ class TestOneWorkAtATime:
     @pytest.mark.parametrize("asking", ["prepare", "choose_mat"])
     @pytest.mark.parametrize("curator", ["set_mat", "set_mat_preset", "derive_mat"])
     def test_a_mat_a_person_chooses_while_the_model_is_asked_stands(
-        self, service, discovery, settings, prep_settings, asking, curator
+        self, spend, service, discovery, settings, prep_settings, asking, curator
     ):
         """The model answers after the curator has decided, and the curator's mat is the one in force.
 
@@ -977,7 +1136,7 @@ class TestOneWorkAtATime:
 
         work, _ = _work_with_original(service, settings, colour=(200, 180, 150))
         engine = _spending_engine("#d8cfc0", Decimal("0.0002"))
-        prep = PreparationService(service, engine, prep_settings, spend=discovery)
+        prep = PreparationService(service, engine, prep_settings, spend=spend)
         if asking == "choose_mat":
             prep.set_mat(work.id, "#e0e0e0")
         asked, answer = threading.Event(), threading.Event()
@@ -1010,9 +1169,11 @@ class TestOneWorkAtATime:
         assert result.cost_usd == Decimal("0.0002"), "the model's call was billed and must still be counted"
         assert prep._deciding == {}
 
-    def test_the_model_s_mat_is_recorded_when_nobody_chose_one_meanwhile(self, service, discovery, settings, prep_settings):
+    def test_the_model_s_mat_is_recorded_when_nobody_chose_one_meanwhile(
+        self, spend, service, discovery, settings, prep_settings
+    ):
         work, _ = _work_with_original(service, settings)
-        prep = PreparationService(service, _spending_engine("#d8cfc0", Decimal("0.0002")), prep_settings, spend=discovery)
+        prep = PreparationService(service, _spending_engine("#d8cfc0", Decimal("0.0002")), prep_settings, spend=spend)
 
         prep.set_mat(work.id, "#e0e0e0")
         result = prep.choose_mat(work.id)
@@ -1083,10 +1244,10 @@ class TestTheOneMatAct:
         assert MatRequest.named(otherwise=ASK_THE_MODEL) == MatRequest(MatWay.MODEL)
 
     def test_each_way_records_as_its_own_method_and_keeps_the_last(
-        self, service, discovery, discovery_store, settings, prep_settings
+        self, spend, service, discovery, discovery_store, settings, prep_settings
     ):
         work, _ = _work_with_original(service, settings)
-        prep = PreparationService(service, _spending_engine("#d8cfc0", Decimal("0.0002")), prep_settings, spend=discovery)
+        prep = PreparationService(service, _spending_engine("#d8cfc0", Decimal("0.0002")), prep_settings, spend=spend)
 
         asked = [
             MatRequest(MatWay.COLOUR, "#ABC"),
@@ -1107,12 +1268,12 @@ class TestTheOneMatAct:
 
     @pytest.mark.parametrize("way", list(MatWay), ids=str)
     def test_a_work_the_library_does_not_hold_is_refused_before_anything_is_asked_or_spent(
-        self, service, discovery, discovery_store, prep_settings, way
+        self, spend, service, discovery, discovery_store, prep_settings, way
     ):
         engine = _spending_engine("#d8cfc0", Decimal("0.0002"))
         asked: list[object] = []
         engine.choose = asked.append  # type: ignore[assignment]
-        prep = PreparationService(service, engine, prep_settings, spend=discovery)
+        prep = PreparationService(service, engine, prep_settings, spend=spend)
         value = {MatWay.COLOUR: "#f4efe6", MatWay.PRESET: MAT_PRESETS[0].key}.get(way)
 
         with pytest.raises(NotFound, match="no-such-work"):

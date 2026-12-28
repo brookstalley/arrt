@@ -104,6 +104,10 @@ class TableAdapter:
         """Whether a transaction is open on the calling thread, through either adapter: the file's, as `transaction` is."""
         return self._store.in_transaction()
 
+    def written_mark(self) -> tuple[int, int] | None:
+        """A value that changes with every write to the file, through either adapter or another process (`durable.py`)."""
+        return self._store.written_mark()
+
     def after_commit(self, callback: Callable[[], None]) -> None:
         """Run `callback` once the writes made so far are committed.
 

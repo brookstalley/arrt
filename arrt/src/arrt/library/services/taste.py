@@ -161,6 +161,11 @@ def observe_artist(
     startup, so the row always reflects the verdicts as they stand: written when
     the rule holds, corrected when it holds the other way, removed when it stops.
 
+    **A work the curator asked to keep as they chose it counts as one they
+    accepted.** They said they wanted that painting, which is what a verdict says;
+    Arrt decided only that a scan of it was good enough. A work it left for review
+    counts once they decide it there, like any other.
+
     **An artist is their `artist_key`**, the identity that already makes "Dali"
     and "Dalí" one artist when deciding whether two proposals are one work. So a
     judgment about the same artist under another spelling is the same judgment.
@@ -206,10 +211,13 @@ def observe_artist(
     # Named as the latest verdict named them; works are read oldest decision first.
     named = next((work.proposed_artist for work in reversed(works) if work.proposed_artist), artist)
     decided = accepted + rejected
+    # A work kept as it was chosen was never decided in review, and the rationale
+    # is the only account this judgment has.
+    where = "decided in review or chosen to keep" if any(work.keep for work in works) else "decided in review"
     rationale = (
-        f"Rejected {rejected} of the {decided} works by {named} decided in review."
+        f"Rejected {rejected} of the {decided} works by {named} {where}."
         if sentiment is AffinitySentiment.DECLINES
-        else f"Accepted {accepted} of the {decided} works by {named} decided in review."
+        else f"Accepted {accepted} of the {decided} works by {named} {where}."
     )
     write = validated_write(
         kind=VocabularyKind.ARTIST,

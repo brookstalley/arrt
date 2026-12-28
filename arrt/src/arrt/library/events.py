@@ -46,6 +46,9 @@ class WorkChange(StrEnum):
     IMAGE_CHANGED = "work.image_changed"
     #: A mat colour was recorded, so the composed presentation changes.
     MAT_CHANGED = "work.mat_changed"
+    #: The text of the work's label changed (the curator's commentary), so every
+    #: wall carrying it is sent the new words though its picture and mat stand.
+    LABEL_CHANGED = "work.label_changed"
 
 
 @dataclass(frozen=True, slots=True)

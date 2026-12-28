@@ -9,6 +9,9 @@ last_validated: null
 
 # Product Brief
 
+> **What it should be like to use is `experience-vision.md`** (2026-12-23): who it is for, what they want in their own
+> words, and the nine rules every screen in the front of the house keeps. Read it before designing a screen.
+
 ## Vision
 
 A curated art appliance for a Samsung Frame TV: the curator expresses intent in

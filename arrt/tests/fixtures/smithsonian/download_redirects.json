@@ -1,0 +1,11 @@
+{
+  "_note": "What ids.si.edu answered on 2026-12-23 for a record's High-resolution JPEG, asked with no redirect followed: the status and Location, as recorded; the 301-byte HTML body each carried is not kept.",
+  "https://ids.si.edu/ids/download?id=SAAM-1977.107.1_2.jpg": {
+    "status": 307,
+    "location": "https://smithsonian-open-access.s3-us-west-2.amazonaws.com/media/saam/SAAM-1977.107.1_2.jpg"
+  },
+  "https://ids.si.edu/ids/download?id=HMSG-83.96-000001.jpg": {
+    "status": 307,
+    "location": "https://smithsonian-open-access.s3-us-west-2.amazonaws.com/media/hmsg/HMSG-83.96-000001.jpg"
+  }
+}

@@ -12,6 +12,7 @@ exactly the kind of wrong nothing notices.
 """
 
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -263,3 +264,90 @@ class TestTheTwoReadings:
         for sentence in sentences:
             lowered = sentence.lower()
             assert not any(word in lowered for word in ("healthy", "unhealthy", "degraded", " ok", "fine", "stale"))
+
+
+WEEK = timedelta(days=7)
+
+
+class TestAHeartbeatDatedByItsReceipt:
+    """A heartbeat is aged by when the server received it, and `reported_at` is read to tell a clock fault."""
+
+    def test_a_document_carrying_a_receipt_is_aged_from_it(self, tmp_path):
+        path = tmp_path / "doc.json"
+        path.write_text(
+            json.dumps({"reported_at": (NOW - WEEK).isoformat(), "received_at": (NOW - timedelta(seconds=30)).isoformat()}),
+            encoding="utf-8",
+        )
+
+        seen = observations.observe(path, key="reported_at", dated_by="received_at", now=NOW)
+
+        assert (seen.at, seen.age_seconds, seen.problem) == (NOW - timedelta(seconds=30), 30.0, None)
+
+    @pytest.mark.parametrize("receipt", [None, "not an instant"], ids=["kept-before-receipts", "unreadable-receipt"])
+    def test_a_document_with_no_readable_receipt_is_aged_from_its_writers_instant(self, tmp_path, receipt):
+        """A file kept before the server wrote receipts reads as it always did."""
+        path = tmp_path / "doc.json"
+        path.write_text(
+            json.dumps({"reported_at": (NOW - WEEK).isoformat()} | ({} if receipt is None else {"received_at": receipt})),
+            encoding="utf-8",
+        )
+
+        seen = observations.observe(path, key="reported_at", dated_by="received_at", now=NOW)
+
+        assert (seen.at, seen.age_seconds) == (NOW - WEEK, WEEK.total_seconds())
+
+    def test_a_receipt_does_not_make_a_document_without_its_writers_instant_readable(self, tmp_path):
+        """`reported_at` stays the one key a heartbeat must carry: a receipt beside nothing else is still unreadable."""
+        path = tmp_path / "doc.json"
+        path.write_text(json.dumps({"received_at": NOW.isoformat()}), encoding="utf-8")
+
+        seen = observations.observe(path, key="reported_at", dated_by="received_at", now=NOW)
+
+        assert seen.at is None
+        assert "'reported_at'" in seen.problem
+
+    def test_a_wall_heartbeat_from_a_player_a_week_behind_reads_young_and_dated_by_its_receipt(
+        self, services, wall_id, wall_settings, shared_clock, a_player_shows_the_wall
+    ):
+        """The Pi with no clock battery: booted on a week-old time, it reports before NTP corrects it."""
+        stale = shared_clock() - WEEK
+
+        services.display.record_heartbeat(wall_id, {"reported_at": stale.isoformat()})
+
+        kept = json.loads(wall_settings.heartbeat_path(wall_id).read_text(encoding="utf-8"))
+        [seen] = [entry for entry in services.display.survey_wall_status() if entry.wall.id == wall_id]
+        assert kept["reported_at"] == stale.isoformat(), "the Player's own instant is kept as it sent it"
+        assert seen.heartbeat.reported_at == datetime.fromisoformat(kept["received_at"])
+        assert 0 <= seen.heartbeat.age_seconds < heartbeat.STALE_AFTER_SECONDS
+        assert seen.state.state != "silent"
+
+    def test_a_receipt_a_player_sends_is_overwritten_by_the_servers(
+        self, services, wall_id, wall_settings, shared_clock, a_player_shows_the_wall
+    ):
+        planted = (shared_clock() + WEEK).isoformat()
+
+        services.display.record_heartbeat(wall_id, {"reported_at": shared_clock().isoformat(), "received_at": planted})
+
+        kept = json.loads(wall_settings.heartbeat_path(wall_id).read_text(encoding="utf-8"))
+        assert kept["received_at"] != planted
+        assert datetime.fromisoformat(kept["received_at"]) < datetime.fromisoformat(planted)
+
+    def test_a_wall_players_wrong_clock_is_said_once_an_episode(
+        self, services, wall_id, shared_clock, caplog, a_player_shows_the_wall
+    ):
+        """Said on the first report far from its receipt, not on each one after; a right report ends the episode."""
+
+        def report(offset: timedelta) -> None:
+            services.display.record_heartbeat(wall_id, {"reported_at": (shared_clock() + offset).isoformat()})
+
+        with caplog.at_level(logging.WARNING, logger="arrt.programming.display"):
+            report(-WEEK)
+            report(-WEEK)
+            report(timedelta(seconds=5))
+            report(-WEEK)
+            report(timedelta(seconds=-heartbeat.CLOCK_SKEW_SECONDS + 1))
+
+        lines = [record for record in caplog.records if getattr(record, "event", None) == "wall.clock_skew"]
+        assert [line.wall_id for line in lines] == [wall_id, wall_id]
+        assert all(line.skew_seconds < -WEEK.total_seconds() + 60 for line in lines)
+        assert "7 days behind this server's" in lines[0].getMessage()

@@ -1,7 +1,7 @@
 """What was spent, month by month: where it went, which Gets it was for, and which calls nobody could price.
 
 The ledger (`SpendRecord`) answers three questions a person asks of the money,
-and `DiscoveryService.month_spend` answers only the first, as one figure: how
+and `SpendService.month_spend` answers only the first, as one figure: how
 much did this month cost. This reads the same rows into the other two, for the
 page that lists them: **what was it spent on** (a category's calls and cost) and
 **which Gets spent it** (a run's own calls in the month), and, apart from both,
@@ -21,9 +21,10 @@ attribution and history only, and offers nothing to set.
 **The month is the UTC month**, the boundary the provider's own limit resets on
 (`arrt.library.months`), as the month's single figure is.
 
-Read from a `DiscoveryService`'s public methods and never from its store: the
-route that serves this and an agent's twin of it must not be able to come to
-different answers by reading the ledger two ways.
+Read from the `SpendService`'s public methods, and each Get from the
+`DiscoveryService`'s, never from their store: the route that serves this and an
+agent's twin of it must not be able to come to different answers by reading the
+ledger two ways.
 """
 
 from collections import defaultdict
@@ -33,7 +34,8 @@ from datetime import datetime
 from typing import Final
 
 from arrt.library.months import utc_month_of
-from arrt.library.services.discovery import DiscoveryService, SpendTotal
+from arrt.library.services.discovery import DiscoveryService
+from arrt.library.services.spend import SpendService, SpendTotal
 from arrt.persistence.discovery_records import CostStatus, DiscoveryRun, SpendCategory, SpendRecord
 
 #: How many months are listed, the current one first: a household's spend table
@@ -102,15 +104,17 @@ class SpendHistory:
     older_months: int
 
 
-def read(discovery: DiscoveryService, *, now: datetime | None = None, limit: int = MONTHS_LISTED) -> SpendHistory:
+def read(
+    spend: SpendService, discovery: DiscoveryService, *, now: datetime | None = None, limit: int = MONTHS_LISTED
+) -> SpendHistory:
     """The current month and the `limit - 1` most recent others that spent anything, newest first.
 
     The current month is always listed, spent in or not, so a page opened before
     anything is spent says so ("$0.00") rather than listing nothing.
     """
-    moment = now if now is not None else discovery.now()
+    moment = now if now is not None else spend.now()
     this_month = _key(moment)
-    ledger = discovery.spend_ledger()
+    ledger = spend.spend_ledger()
     by_month: dict[tuple[int, int], list[SpendRecord]] = defaultdict(list)
     for record in ledger:
         by_month[_key(record.occurred_at)].append(record)

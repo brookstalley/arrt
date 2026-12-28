@@ -353,8 +353,8 @@ def test_an_accepted_card_says_so_in_place_of_its_controls(grid):
     grid.page.wait_for_selector("li.card .decided")
 
     _expect_controls(grid, why=0, accept=0, reject=0)
-    expect(grid.page.locator("li.card .decided p")).to_have_text("Accepted. It is in your library.", use_inner_text=True)
-    grid.page.click("li.card .decided a:text-is('Open it in Artworks')")
+    expect(grid.page.locator("li.card .decided p")).to_have_text("Accepted. It is in your collection.", use_inner_text=True)
+    grid.page.click("li.card .decided a:text-is('Open it in Collection')")
     grid.page.wait_for_function("() => window.location.hash.startsWith('#work/art-1')")
 
 
@@ -395,7 +395,7 @@ def test_a_decided_works_scans_offer_nothing_to_choose(grid):
 
 @pytest.mark.parametrize(("verdict", "shown"), [(Verdict.PENDING, True), (Verdict.ACCEPTED, False)])
 def test_a_decided_card_drops_the_notices_that_invite_a_verdict(grid, verdict, shown):
-    """ "Already in your library … Accepting it again" and "accepting is refused until you choose" both invite a verdict.
+    """ "Already in your collection … Accepting it again" and "accepting is refused until you choose" both invite a verdict.
 
     On a decided card neither can be acted on, and the first invites a second
     acquisition. The pending card is the pair that shows the fixture reaches both.
@@ -411,13 +411,13 @@ def test_a_decided_card_drops_the_notices_that_invite_a_verdict(grid, verdict, s
     card_text = grid.page.locator("li.card")
     decided = grid.page.locator("li.card .decided")
     if shown:
-        expect(card_text).to_contain_text("Already in your library", use_inner_text=True)
+        expect(card_text).to_contain_text("Already in your collection", use_inner_text=True)
         expect(card_text).to_contain_text("No scan is on offer for this work", use_inner_text=True)
         expect(decided).to_have_count(0)
     else:
         # The decided line first: it is what the card has once the notices are gone.
         expect(decided).to_have_count(1)
-        expect(card_text).not_to_contain_text("Already in your library", use_inner_text=True)
+        expect(card_text).not_to_contain_text("Already in your collection", use_inner_text=True)
         expect(card_text).not_to_contain_text("No scan is on offer for this work", use_inner_text=True)
 
 
@@ -459,6 +459,39 @@ def test_a_work_standing_on_a_scan_says_nothing_of_the_kind(grid):
     grid.page.wait_for_selector("li.card")
 
     expect(grid.view).not_to_contain_text("No scan is on offer", use_inner_text=True)
+
+
+def test_a_card_that_pictures_another_scan_than_the_one_on_offer_says_so_and_either_can_be_chosen(grid):
+    """The best copy is small and pictured, and a search has something larger on offer: accepting waits for which is meant."""
+    small = an_instance(image_id="small", width=800, height=640, is_selected=False, shows_picture=True)
+    detail = an_instance(image_id="detail", width=5000, height=4200, shows_picture=False)
+    grid.serve(
+        f"**/api/runs/{RUN_ID}/candidates*",
+        a_candidate_page([a_card(shown=small, another_on_offer=True, instances_held=2, instances_surviving=2)]),
+    )
+    grid.serve("**/api/candidates/work-1/images", an_instance_listing([detail, small]))
+    grid.serve("**/api/candidates/work-1", a_card(shown=detail, instances_held=2, instances_surviving=2).model_dump(mode="json"))
+    chosen = []
+    grid.page.route(
+        "**/api/candidate-images/*/select",
+        lambda route: (chosen.append(route.request.url), route.fulfill(content_type="application/json", body="{}")),
+    )
+    grid.open(f"#review/{RUN_ID}")
+    grid.page.wait_for_selector("li.card")
+
+    expect(grid.view).to_contain_text("The scan on offer is not the one pictured", use_inner_text=True)
+    expect(grid.view).to_contain_text("accepting is refused until you choose one", use_inner_text=True)
+    expect(grid.view).not_to_contain_text("No scan is on offer", use_inner_text=True)
+    grid.page.click("summary")
+    use = grid.page.locator("tr.alternate button", has_text="Use this one")
+    expect(use).to_have_count(2)
+
+    use.first.click()
+
+    expect(grid.view).not_to_contain_text("The scan on offer is not the one pictured", use_inner_text=True)
+    # It is the one pictured and on offer now, so there is only the other to choose instead.
+    expect(use).to_have_count(1)
+    assert [url.rsplit("/", 2)[1] for url in chosen] == ["detail"]
 
 
 # -- the re-search --------------------------------------------------------
@@ -1386,16 +1419,16 @@ def test_a_work_already_in_the_library_says_so_and_leads_with_opening_it(ui):
 
     held_card = ui.page.locator("li.card", has_text="Nighthawks")
     fresh_card = ui.page.locator("li.card", has_text="Automat")
-    expect(held_card).to_contain_text("Already in your library", use_inner_text=True)
+    expect(held_card).to_contain_text("Already in your collection", use_inner_text=True)
     # Open is the primary act and plain Accept is gone; Accept survives only as
     # the quiet "anyway", because title and artist can collide ("Untitled").
     expect(held_card.locator("button.quiet[aria-label='Accept Nighthawks anyway, as a second artwork']")).to_have_count(1)
     expect(held_card.locator("button[aria-label='Accept Nighthawks']")).to_have_count(0)
     expect(fresh_card.locator("button[aria-label='Accept Automat']")).to_have_count(1)
-    expect(fresh_card).not_to_contain_text("Already in your library", use_inner_text=True)
+    expect(fresh_card).not_to_contain_text("Already in your collection", use_inner_text=True)
     expect(fresh_card.locator("button:has-text('Accept anyway')")).to_have_count(0)
 
-    held_card.locator("a:has-text('Open it in Artworks')").click()
+    held_card.locator("a:has-text('Open it in Collection')").click()
     ui.page.wait_for_function("() => window.location.hash.startsWith('#work/artwork-held')")
 
 
@@ -1430,7 +1463,7 @@ def test_a_work_opened_from_a_review_card_returns_to_that_review(ui, service):
     ui.open(f"#review/{RUN_ID}")
     ui.page.wait_for_selector("li.card")
 
-    ui.page.click("a:has-text('Open it in Artworks')")
+    ui.page.click("a:has-text('Open it in Collection')")
     ui.page.wait_for_selector("#view a:has-text('← Review')")
     assert ui.page.evaluate("() => window.location.hash") == f"#work/{artwork.id}?from=review%2F{RUN_ID}"
 

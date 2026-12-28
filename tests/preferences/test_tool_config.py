@@ -29,6 +29,8 @@ import pathlib
 import re
 import tomllib
 
+from repository import checkout_files
+
 REPOSITORY_ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 ROOT_PYPROJECT = REPOSITORY_ROOT / "pyproject.toml"
 
@@ -92,5 +94,19 @@ def test_a_root_module_sharing_a_plane_name_is_still_formatted():
             f"the black exclusion swallows the root module `{plane}.py` as well as the "
             f"`{plane}/` plane. It needs the trailing slash."
         )
-    assert not _excluded_by_black("/config.py"), "root modules must stay under the root tool config"
-    assert not _excluded_by_black("/display.py"), "the 2024 display module must stay under the root tool config"
+
+
+def test_every_python_file_the_root_holds_stays_under_the_root_tool_config():
+    """What the root project formats and lints is every Python file outside the planes.
+
+    Today that is its own tests and its CI scripts under `.github/scripts/`; a
+    pattern that also caught one of them (a `scripts/` or `tests/` written into the
+    exclusion) would drop it from both tools with every check above still green.
+    Read from the checkout rather than named, so the file that moves in is
+    covered on the day it does.
+    """
+    planes = _ruff_planes()
+    held = [name for name in checkout_files() if name.endswith(".py") and name.split("/", 1)[0] not in planes]
+    assert held, "the checkout holds no Python file outside the planes, so this checks nothing"
+    swallowed = [name for name in held if _excluded_by_black(f"/{name}")]
+    assert not swallowed, f"the root black exclusion also drops {swallowed}, which are the root project's own"

@@ -1,6 +1,6 @@
 """What waits for the curator's verdict, counted over real HTTP and a real MCP client.
 
-*To review* is read from the run listing: `awaiting` by run, `awaiting_works` in
+*New arrivals* is read from the run listing: `awaiting` by run, `awaiting_works` in
 all, and `awaiting=true` to narrow the listing to the runs holding any. A work
 waits when it found an image and has no verdict; one with no image has nothing to
 accept and does not wait. Each work is counted on the run that first named it, so

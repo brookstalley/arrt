@@ -14,6 +14,7 @@ import httpx
 import pytest
 
 from arrt import clock as ambient
+from arrt.persistence.discovery_records import InitiatedBy
 from arrt.persistence.records import MatMethod, RenditionKind
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
 
@@ -22,6 +23,7 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from hang_sheet import hang
 from playwright.sync_api import expect
 
 REPORT = {
@@ -115,7 +117,7 @@ def test_where_it_shows_puts_the_wall_on_a_players_screen_and_none_takes_it_off(
     assert walls_read(ui)[the_wall.id]["client_id"] is None
     problem = card(ui, the_wall.name).locator(".wall-problem")
     problem.wait_for()
-    expect(problem).to_have_text(re.compile(r"^No Player shows this wall\."), use_inner_text=True)
+    expect(problem).to_have_text(re.compile(r"^No Player shows this wall yet\."), use_inner_text=True)
 
 
 FRAME = {
@@ -269,14 +271,15 @@ def test_a_label_panel_captioning_another_wall_is_not_offered(ui, services, the_
     expect(offered).to_have_text(["label panel epd-1 on Hall Pi"], use_inner_text=True)
 
 
-def test_a_rotation_set_in_the_dialog_is_on_the_card_once_it_closes(ui, services, the_wall, a_theme_to_hang):
+def test_a_rotation_set_in_the_dialog_is_on_the_card_once_it_closes(ui, services, the_wall, a_theme_to_hang, ready_work):
+    # Two works, since one alone stays up whatever the interval, and the page says that instead.
+    services.display.add_to_theme(theme_id=a_theme_to_hang.id, artwork_id=ready_work("Automat").id)
     services.display.activate_theme(a_theme_to_hang.id, wall_id=the_wall.id)
     dialog = open_edit(ui, the_wall.name)
-    changes = card(ui, the_wall.name).locator(".wall-hanging dt:text-is('Changes') + dd")
+    changes = card(ui, the_wall.name).locator(".wall-hanging")
     # What the card said before is asserted before the act, rather than read and
     # compared after it: the card is there (it says something), and not yet "7 minutes".
-    expect(changes).to_be_visible()
-    expect(changes).not_to_contain_text("7 minutes", use_inner_text=True)
+    expect(changes).to_contain_text("a new work every 3 minutes", use_inner_text=True)
     dialog.get_by_label(f"Minutes each work stays up on {the_wall.name}", exact=True).fill("7")
     dialog.get_by_role("button", name=f"Set the rotation on {the_wall.name}").click()
     dialog.locator(".wall-said", has_text="Rotation on").wait_for()
@@ -285,7 +288,7 @@ def test_a_rotation_set_in_the_dialog_is_on_the_card_once_it_closes(ui, services
     ui.page.locator("dialog.panel-dialog").wait_for(state="detached")
 
     assert services.display.get_wall(the_wall.id).rotation_interval_seconds == 7 * 60
-    card(ui, the_wall.name).locator(".wall-hanging dt:text-is('Changes') + dd", has_text="7 minutes").wait_for()
+    expect(changes).to_contain_text("a new work every 7 minutes", use_inner_text=True)
 
 
 def test_a_rotation_whose_feed_would_be_too_large_is_refused_in_the_services_words_and_nothing_changes(
@@ -318,6 +321,66 @@ def test_a_rotation_whose_feed_would_be_too_large_is_refused_in_the_services_wor
     expect(dialog.get_by_text(sentence, exact=False)).to_be_visible()
     assert services.display.get_wall(the_wall.id).rotation_interval_seconds == pace
     assert path.read_bytes() == before
+
+
+def test_dark_hours_set_with_no_time_zone_are_refused_beside_set_in_the_servers_words(ui, services, the_wall):
+    dialog = open_edit(ui, the_wall.name)
+    panel = dialog.locator(".wall-dark-hours")
+    expect(panel.locator(".facts")).to_contain_text("no time zone is set", use_inner_text=True)
+    panel.get_by_label(f"Dark from on {the_wall.name}", exact=True).fill("21:00")
+    panel.get_by_label(f"Lit again at on {the_wall.name}", exact=True).fill("07:00")
+
+    panel.get_by_role("button", name=f"Set the dark hours on {the_wall.name}").click()
+
+    said = ui.said_beside(panel.get_by_role("button", name=f"Set the dark hours on {the_wall.name}"))
+    assert "none is set. Set it in Settings › General (TIME_ZONE) first." in said
+    assert said.endswith("Nothing was changed.")
+    assert services.display.get_wall(the_wall.id).dark_from is None
+
+
+def test_dark_hours_set_in_the_dialog_are_the_walls_and_both_emptied_light_it_all_day(ui, services, the_wall):
+    services.settings.set("time_zone", "America/New_York", surface=InitiatedBy.WEB_UI)
+    dialog = open_edit(ui, the_wall.name)
+    panel = dialog.locator(".wall-dark-hours")
+    start = panel.get_by_label(f"Dark from on {the_wall.name}", exact=True)
+    end = panel.get_by_label(f"Lit again at on {the_wall.name}", exact=True)
+    set_them = panel.get_by_role("button", name=f"Set the dark hours on {the_wall.name}")
+    start.fill("21:00")
+    end.fill("07:00")
+
+    set_them.click()
+
+    expect(panel.locator(".wall-said")).to_have_text(f"{the_wall.name} is dark from 21:00 to 07:00 each night.")
+    stored = services.display.get_wall(the_wall.id)
+    assert (stored.dark_from, stored.dark_until) == ("21:00", "07:00")
+    expect(panel.locator(".facts")).to_contain_text("from 21:00 to 07:00 each night", use_inner_text=True)
+    expect(panel.locator(".facts")).to_contain_text("America/New_York", use_inner_text=True)
+    expect(panel.locator(".wall-frame-dark"), "a wall no Frame shows is told of a Frame").to_have_count(0)
+
+    start.fill("")
+    end.fill("")
+    set_them.click()
+
+    expect(panel.locator(".wall-said")).to_have_text(f"{the_wall.name} is lit all day.")
+    assert services.display.get_wall(the_wall.id).dark_from is None
+    expect(panel.locator(".facts")).to_contain_text("never: lit all day", use_inner_text=True)
+
+
+def test_a_wall_a_frame_shows_is_told_the_frame_keeps_its_last_picture_through_its_dark_hours(
+    ui, services, settings, the_wall, hall
+):
+    document = {"reported_at": ambient.now().isoformat(timespec="seconds"), "outputs": [*REPORT["outputs"], FRAME]}
+    client_heartbeat_path_in(settings.art_root, hall.id).write_text(json.dumps(document), encoding="utf-8")
+    services.clients.record_heartbeat(hall.id, document)
+    services.clients.assign_wall(the_wall.id, client_id=hall.id, output="frame")
+    services.settings.set("time_zone", "Europe/London", surface=InitiatedBy.WEB_UI)
+    services.display.set_dark_hours(the_wall.id, dark_from="22:00", dark_until="06:30")
+
+    dialog = open_edit(ui, the_wall.name)
+
+    expect(dialog.locator(".wall-dark-hours .wall-frame-dark")).to_have_text(
+        "A Frame cannot darken its screen, so it keeps its last picture up through these hours.", use_inner_text=True
+    )
 
 
 def test_close_and_cancel_change_nothing(ui, services, the_wall, hall):
@@ -419,7 +482,7 @@ def a_theme_to_hang(services, work_with_an_image, service, settings, decodable_j
 def test_a_wall_added_here_can_be_put_on_a_screen_and_hung_and_its_feed_is_published(
     ui, services, server_url, hall, a_theme_to_hang
 ):
-    """Add wall…, then its Edit… and its Hanging picker: the new wall's feed, read as
+    """Add wall…, then its Edit… and *Hang something*: the new wall's feed, read as
     its Player reads it, carries the work hung. The Player itself is arrt-player's,
     walked on the real wall by the operator."""
     ui.open("#walls")
@@ -436,9 +499,8 @@ def test_a_wall_added_here_can_be_put_on_a_screen_and_hung_and_its_feed_is_publi
     dialog.get_by_role("button", name="Show Study there").click()
     ui.page.locator("dialog.panel-dialog").wait_for(state="detached")
 
-    ui.page.select_option(f"select#hang-{study.id}", a_theme_to_hang.id)
-    ui.page.locator("dialog.confirm[open]").get_by_role("button", name="Hang").click()
-    card(ui, "Study").locator(".wall-hanging dt:text-is('Changes')").wait_for()
+    hang(ui, "Study", a_theme_to_hang.name)
+    expect(card(ui, "Study").locator(".wall-hanging")).to_contain_text(f"Hanging {a_theme_to_hang.name}", use_inner_text=True)
 
     assert walls_read(ui)[study.id]["client_id"] == hall.id
     assert services.display.hanging_on(study.id).id == a_theme_to_hang.id
@@ -511,6 +573,15 @@ def holding(ui, pattern):
     return held, stop, release
 
 
+def until(ui, done, what):
+    """Wait for something only the route handler can make true, which it does while Playwright is called."""
+    for _ in range(500):  # as `until_held`: at least five seconds
+        if done():
+            return
+        ui.page.wait_for_timeout(10)  # sleep: paces a poll of the test's own list, which only fills while Playwright runs
+    raise AssertionError(f"waited in vain for {what}")
+
+
 def test_a_second_press_while_the_read_is_out_opens_one_dialog(ui, the_wall):
     ui.open("#walls")
     held, _, release = holding(ui, "**/api/walls")
@@ -555,7 +626,8 @@ def test_a_feed_that_cannot_be_read_is_said_in_the_dialog(ui, services, the_wall
     dialog = ui.page.locator("dialog.panel-dialog")
     dialog.wait_for()
 
-    expect(dialog.locator(".panel h3")).to_have_text(["Name", "Where it shows", "Label panel", "Delete"])
+    # Dark hours are the wall's own, set with no reading of its feed, so they stay offered.
+    expect(dialog.locator(".panel h3")).to_have_text(["Name", "Where it shows", "Label panel", "Dark hours", "Delete"])
     said = dialog.locator(".wall-feed-unread")
     expect(said).to_have_text(
         re.compile("^" + re.escape("Its rotation, shapes and mat cannot be set here: the wall's feed could not be read")),
@@ -582,7 +654,7 @@ def test_a_wall_gone_since_the_page_painted_is_said_beside_its_edit_and_opens_no
     expect(ui.page.locator("dialog.panel-dialog")).to_have_count(0)
 
 
-def test_choose_its_player_and_edit_pressed_together_open_one_dialog(ui, the_wall):
+def test_choose_its_player_and_edit_pressed_together_open_one_dialog(ui, the_wall, hall):
     ui.open("#walls")
     held, _, release = holding(ui, "**/api/walls")
     head = card(ui, the_wall.name)
@@ -613,6 +685,122 @@ def test_a_read_that_returns_after_leaving_and_coming_back_opens_nothing(ui, the
     # came back to, which is the one it must not open a dialog on.
     expect(ui.page.locator("section.wall .wall-title")).to_have_text(the_wall.name, use_inner_text=True)
     expect(ui.page.locator("dialog.panel-dialog")).to_have_count(0)
+
+
+PRESSED_READS = {
+    "hang": ("Hang on Study", lambda ui, wall: card(ui, wall).get_by_role("button", name=f"Hang something on {wall}")),
+    "edit": ("Edit Study", lambda ui, wall: card(ui, wall).get_by_role("button", name=f"Edit {wall}…")),
+    "scene": ("Scene", lambda ui, wall: ui.page.get_by_role("button", name="Scene…")),
+}
+
+
+def drawn_again(ui, answer):
+    """Let the page's repaint have its walls, and wait until every button on it has been made anew.
+
+    The mark is the test's own, on the page as it was, so what is waited for is the
+    replacement and not a state that both paints share.
+    """
+    ui.page.evaluate("() => { document.querySelector('section.wall').dataset.before = '1'; }")
+    answer.continue_()
+    expect(ui.page.locator("section.wall")).not_to_have_attribute("data-before", "1")
+
+
+@pytest.mark.parametrize("pressed", PRESSED_READS)
+def test_a_press_is_answered_though_the_page_is_drawn_again_while_it_reads(ui, services, the_wall, a_theme_to_hang, pressed):
+    """*Edit…* closes on a change, and the page behind it is drawn again. A press made in
+    that moment is the person's, and the buttons being replaced under it does not unask it.
+    """
+    title, control = PRESSED_READS[pressed]
+    dialog = open_edit(ui, the_wall.name)
+    held, _, _ = holding(ui, "**/api/walls")
+    dialog.get_by_label("Name", exact=True).fill("Study")
+    dialog.get_by_role("button", name=f"Rename {the_wall.name}").click()
+    expect(ui.page.locator("dialog")).to_have_count(0)
+    until(ui, lambda: len(held) == 1, "the page to ask for its walls again")
+
+    control(ui, the_wall.name).focus()
+    ui.page.keyboard.press("Enter")
+    until(ui, lambda: len(held) == 2, "the press to ask for the walls")
+    drawn_again(ui, held[0])
+    held[1].continue_()
+
+    sheet = ui.page.locator("dialog.panel-dialog")
+    expect(sheet.get_by_role("heading", name=title)).to_be_visible()
+    # And the keyboard goes back to the button as it stands now.
+    ui.page.keyboard.press("Escape")
+    expect(sheet).to_have_count(0)
+    expect(control(ui, "Study")).to_be_focused()
+
+
+def test_a_sheet_opened_before_the_page_is_drawn_again_gives_the_keyboard_back_to_its_button(
+    ui, services, the_wall, a_theme_to_hang
+):
+    dialog = open_edit(ui, the_wall.name)
+    held, _, _ = holding(ui, "**/api/walls")
+    dialog.get_by_label("Name", exact=True).fill("Study")
+    dialog.get_by_role("button", name=f"Rename {the_wall.name}").click()
+    until(ui, lambda: len(held) == 1, "the page to ask for its walls again")
+    _, control = PRESSED_READS["hang"]
+    control(ui, the_wall.name).focus()
+    ui.page.keyboard.press("Enter")
+    until(ui, lambda: len(held) == 2, "the press to ask for the walls")
+    held[1].continue_()
+    sheet = ui.page.locator("dialog.panel-dialog")
+    expect(sheet).to_be_visible()
+    drawn_again(ui, held[0])
+
+    ui.page.keyboard.press("Escape")
+    expect(sheet).to_have_count(0)
+    expect(control(ui, "Study")).to_be_focused()
+
+
+@pytest.mark.parametrize("first", ["read", "repaint"])
+def test_a_press_whose_read_fails_is_said_beside_the_button_as_it_stands_now(ui, services, the_wall, first):
+    """Whichever ends first: the words are beside a button a person can see, and not taken off with the old one."""
+    dialog = open_edit(ui, the_wall.name)
+    held, _, _ = holding(ui, "**/api/walls")
+    dialog.get_by_label("Name", exact=True).fill("Study")
+    dialog.get_by_role("button", name=f"Rename {the_wall.name}").click()
+    until(ui, lambda: len(held) == 1, "the page to ask for its walls again")
+    _, control = PRESSED_READS["edit"]
+    control(ui, the_wall.name).click()
+    until(ui, lambda: len(held) == 2, "the press to ask for the walls")
+
+    def fail():
+        with ui.page.expect_response("**/api/walls"):
+            held[1].fulfill(status=500, content_type="application/json", body='{"error": "the catalogue is locked"}')
+
+    if first == "read":
+        fail()
+    drawn_again(ui, held[0])
+    if first == "repaint":
+        fail()
+
+    said = card(ui, "Study").locator(".act-failure")
+    expect(said).to_contain_text(f"Couldn't open {the_wall.name}'s settings", use_inner_text=True)
+    expect(control(ui, "Study").locator("xpath=following-sibling::*[1]")).to_have_class("act-failure")
+    expect(ui.page.locator("dialog")).to_have_count(0)
+
+
+def test_a_press_after_coming_back_is_answered_while_the_first_ones_read_is_still_out(ui, the_wall):
+    """Only the page the press was made on is left with it: the one come back to starts afresh."""
+    ui.open("#walls")
+    held, _, _ = holding(ui, "**/api/walls")
+    edit = card(ui, the_wall.name).get_by_role("button", name=f"Edit {the_wall.name}…")
+    edit.click()
+    until(ui, lambda: len(held) == 1, "the press to ask for the walls")
+    ui.page.evaluate("() => { location.hash = '#theme'; }")
+    ui.page.wait_for_selector("#view h1:text-is('Themes')")
+    ui.page.evaluate("() => { location.hash = '#walls'; }")
+    until(ui, lambda: len(held) == 2, "Walls to ask for its walls")
+    held[1].continue_()
+    edit.click()
+    until(ui, lambda: len(held) == 3, "the second press to ask for the walls")
+    held[2].continue_()
+    expect(ui.page.locator("dialog.panel-dialog")).to_have_count(1)
+    held[0].continue_()
+    ui.page.wait_for_load_state("networkidle")
+    expect(ui.page.locator("dialog.panel-dialog")).to_have_count(1)
 
 
 # -- Delete… -------------------------------------------------------------------
@@ -684,11 +872,18 @@ def test_the_last_wall_deleted_leaves_a_page_that_offers_add_wall_and_it_works(u
     dialog.get_by_role("button", name=f"Delete {the_wall.name}…").click()
     _confirm(ui).get_by_role("button", name=f"Delete {the_wall.name}").click()
 
-    empty = ui.page.locator("#view .empty")
+    empty = ui.page.locator("#view .walls-none")
     empty.wait_for()
-    # Its two sentences and nothing else: each on a line of its own, with only
-    # blank lines around and between them (the read dropped the empty lines).
-    sentences = ["No wall is recorded, so there is nowhere to hang anything.", "Add a wall to give art a place to hang."]
+    # What a wall is, how to have one, and the act, and nothing else: each on a
+    # line of its own, with only blank lines around and between them.
+    sentences = [
+        "No wall yet",
+        (
+            "A wall is a screen in your home that shows art: a television in its frame, or any display with a small "
+            "computer behind it. Give it a name, then choose what hangs there."
+        ),
+        "Add wall…",
+    ]
     expect(empty).to_have_text(
         re.compile(r"^\n*" + r"\n+".join(re.escape(line) for line in sentences) + r"\n*$"), use_inner_text=True
     )

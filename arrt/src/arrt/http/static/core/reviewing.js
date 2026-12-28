@@ -12,10 +12,11 @@
 import { acquisitionLine } from "./acquiring.js";
 import { attempt } from "./acting.js";
 import { api } from "./api.js";
-import { paintAwaiting, paintWanted } from "./awaiting.js";
+import { paintWanted } from "./awaiting.js";
 import { agree, counted, number } from "./counting.js";
 import {
   absentImage,
+  anotherPictureBadge,
   facts,
   fitBadge,
   pixelSize,
@@ -304,15 +305,15 @@ function scanName(instance, work) {
   return `${pictured(work)} — ${which}`;
 }
 
-function instanceRows(instance, work, after, decided = false) {
+/* `unpictured` is that the scan on offer is not the one its card pictures
+ * (`another_on_offer`): that row offers *Use this one* too, since saying which is meant is
+ * what accepting waits for. */
+function instanceRows(instance, work, after, { decided = false, unpictured = false } = {}) {
   const title = work.title;
   const act = (control, words, path, message = null) =>
     attempt(control, words, () => api(path, { method: "POST", body: JSON.stringify({}) }), {
       then: async () => {
-        // Turning a scan down can leave the work with no image to accept, which
-        // takes it off To review; choosing one can put it back. Turning down the
-        // scan on offer also makes the work wanted, which Wanted's count shows.
-        paintAwaiting();
+        // Turning down the scan on offer makes the work wanted, which Wanted's count shows.
         paintWanted();
         await after(message);
       },
@@ -335,6 +336,7 @@ function instanceRows(instance, work, after, decided = false) {
         el("div", { class: "stack-tight" }, [
           scanSize(instance) ? el("span", { class: "scan-pixels", text: scanSize(instance) }) : null,
           fitBadge(instance, "size unrecorded"),
+          anotherPictureBadge(instance),
         ]),
       ]),
       el("td", { class: "scan-source", text: museumName(instance.provider) }),
@@ -347,7 +349,7 @@ function instanceRows(instance, work, after, decided = false) {
         // overflowed a desktop card on wider fonts. The row is as tall as its
         // preview either way.
         el("div", { class: "stack-tight" }, [
-          decided || instance.rejected || instance.is_selected
+          decided || instance.rejected || (instance.is_selected && !unpictured)
             ? null
             : el("button", {
                 class: "action quiet",
@@ -414,7 +416,7 @@ function instancesNote(listing) {
   });
 }
 
-async function alternatesPanel(workId, after) {
+async function alternatesPanel(workId, after, unpictured) {
   const listing = await api(`/api/candidates/${encodeURIComponent(workId)}/images`);
   if (!listing.instances.length) {
     return el("p", { class: "muted", text: "No scans were found for this work, so there is nothing to choose between." });
@@ -429,7 +431,7 @@ async function alternatesPanel(workId, after) {
       el("table", { class: "scans" }, [
         el("caption", { text: `The scans found for ${title}.` }),
         el("thead", {}, [el("tr", {}, SCAN_COLUMNS.map((name) => el("th", { scope: "col", text: name })))]),
-        el("tbody", {}, listing.instances.flatMap((instance) => instanceRows(instance, listing.work, after, listing.work.decided))),
+        el("tbody", {}, listing.instances.flatMap((instance) => instanceRows(instance, listing.work, after, { decided: listing.work.decided, unpictured }))),
       ]),
     ]),
   ]);
@@ -557,9 +559,6 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
           keepalive,
         }),
       then: async (outcome) => {
-        // A verdict is one fewer work to review: the sidebar's count is read
-        // again as soon as it is recorded, whatever happens to the repaint.
-        paintAwaiting();
         await repaint(outcome.notice);
       },
     });
@@ -582,7 +581,7 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
   // would otherwise carry up to twelve instances each, and a curator opens the
   // alternates for the few works whose first answer they doubt.
   disclosure.addEventListener("toggle", () => {
-    if (disclosure.open) guard(async () => fill(alternates, await alternatesPanel(work.work_id, (message) => repaint(message))));
+    if (disclosure.open) guard(async () => fill(alternates, await alternatesPanel(work.work_id, (message) => repaint(message), card.another_on_offer)));
   });
   // Opening it here fires `toggle`, which is what fetches the list — so a
   // carried-over disclosure loads rather than restoring the placeholder.
@@ -606,7 +605,7 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
   const decided = work.decided;
   const acceptOrReject = () => [
     card.held_artwork_id
-      ? link({ view: "work", id: card.held_artwork_id }, { class: "action", text: "Open it in Artworks", "aria-label": `Open ${work.title} in Artworks` })
+      ? link({ view: "work", id: card.held_artwork_id }, { class: "action", text: "Open it in Collection", "aria-label": `Open ${work.title} in Collection` })
       : el("button", { class: "action", type: "button", text: "Accept", "aria-label": `Accept ${work.title}`, onclick: decide("accepted", "accept") }),
     card.held_artwork_id
       ? el("button", {
@@ -626,7 +625,6 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
       () => api(`/api/candidates/${encodeURIComponent(work.work_id)}/want`, { method: "POST", body: JSON.stringify({}) }),
       {
         then: async () => {
-          paintAwaiting();
           paintWanted();
           await repaint(WANTED_NO_SCAN);
         },
@@ -694,6 +692,7 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
         resolutionBadge(work),
         reasonBadge(work),
         card.shown ? fitBadge(card.shown, "size unrecorded") : null,
+        card.shown ? anotherPictureBadge(card.shown) : null,
       ]),
       acquisitionSlot,
       // A chosen work names the Wikidata item it was got by, which opens that
@@ -708,12 +707,14 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
       // The picture is not the one a verdict would accept on, and saying so is
       // the difference between a curator understanding the refusal and being
       // surprised by it. Accepting really is refused in this state — the service
-      // will not record a work with no primary source — so the card says which
-      // action reaches the way out.
+      // will not record a work with no primary source, nor take a scan nobody was
+      // shown — so the card says which action reaches the way out.
       card.shown && !card.shown_is_on_offer && !decided
         ? el("p", {
             class: "note",
-            text: "No scan is on offer for this work. The picture is what was found, shown so you can judge it — accepting is refused until you choose one from the scans below.",
+            text: card.another_on_offer
+              ? "The scan on offer is not the one pictured. The picture is the best copy found, which is small — accepting is refused until you choose one from the scans below."
+              : "No scan is on offer for this work. The picture is what was found, shown so you can judge it — accepting is refused until you choose one from the scans below.",
           })
         : null,
       notice ? el("p", { class: "note", text: notice }) : null,
@@ -728,7 +729,7 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
       card.held_artwork_id && !decided
         ? el("p", { class: "note already-held" }, [
             el("span", { class: "glyph", text: GLYPHS.good, "aria-hidden": true }),
-            el("span", { text: " Already in your library, by title and artist. Accepting it again acquires a second artwork." }),
+            el("span", { text: " Already in your collection, by title and artist. Accepting it again acquires a second artwork." }),
           ])
         : null,
       decided ? decidedLine(work) : controls,
@@ -754,9 +755,9 @@ function candidateCard(card, notice, alternatesOpen = false, onVerdict) {
 function decidedLine(work) {
   const accepted = work.verdict === "accepted";
   return el("div", { class: "row decided" }, [
-    el("p", { class: "muted", text: accepted ? "Accepted. It is in your library." : "Rejected. It will not be proposed again." }),
+    el("p", { class: "muted", text: accepted ? "Accepted. It is in your collection." : "Rejected. It will not be proposed again." }),
     accepted && work.artwork_id
-      ? link({ view: "work", id: work.artwork_id }, { class: "action quiet", text: "Open it in Artworks", "aria-label": `Open ${work.title} in Artworks` })
+      ? link({ view: "work", id: work.artwork_id }, { class: "action quiet", text: "Open it in Collection", "aria-label": `Open ${work.title} in Collection` })
       : null,
   ]);
 }

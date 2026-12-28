@@ -53,7 +53,30 @@ from arrt.library.sources.reading import Reader
 #: reads one from an `info.json`; and `headers=...`, for a holder with a header of
 #: its own in which a caller says who it is. A plugin written for 1.7 gives neither,
 #: and its tiles are fetched exactly as before.
-API_VERSION: Final[tuple[int, int]] = (1, 8)
+#: 1.9 added `read_preview`, the bounded preview read every built-in finder's
+#: `fetch_preview` is: the plugin's own host predicate first, no redirect, a body
+#: past the ceiling refused; `read_image_size`, `jpeg_size`, `ImageGone` and
+#: `IMAGE_HEAD_BYTES`, for an image's pixel size read from its head; and
+#: `check_fetchable` with `UrlRefused`, the host's check that a URL names a public
+#: address, for a plugin whose predicate must also keep off the LAN. A plugin
+#: written for 1.8 reads its own previews, and is loaded exactly as before.
+#: 1.10 added two defaulted fields of `FoundImage`: `culture`, the people a
+#: makerless record names in the maker's place, and `from_registry`, which says
+#: the title and artist are the work's Wikidata item's rather than a holder's
+#: record. A plugin written for 1.9 sets neither, and its images are judged and
+#: worded exactly as before. 1.10 also added `Finder.list_works`, an optional
+#: method that lists the works a holder's page shows for an artist; a finder
+#: without it is never asked, so a plugin written for 1.9 loads as before.
+#: 1.11 added `FoundImage.facts`, a defaulted field: what the record a finder read
+#: says of the work (`RecordFacts`, with `TextCredit` for a description's), and
+#: `maker_life`, `own_size`, `height_by_width` and `one_line`, which read a holder's
+#: label text for it. A plugin
+#: written for 1.10 gives none, and a work accepted on its image has its facts
+#: from Wikidata alone, as before.
+#: 1.12 added `ImageSearchFailure.retry_after`, a defaulted keyword: how long the museum
+#: asked to be left alone, which `retry_after` reads off its `Retry-After`. A plugin
+#: written for 1.11 says nothing of it, and is asked again after Arrt's own wait.
+API_VERSION: Final[tuple[int, int]] = (1, 12)
 
 
 @dataclass(frozen=True, slots=True)

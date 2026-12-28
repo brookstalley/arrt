@@ -47,8 +47,8 @@ def _open_scene(ui):
 def _pick(ui, wall_name, words, title):
     row = ui.page.locator(f"{BUILDER} .scene-wall:has(.scene-wall-name:text-is('{wall_name}'))")
     # The search says what it searches (ruling 5 of 2026-10-27); it was "Find a work".
-    row.get_by_role("searchbox", name=f"Search your library for {wall_name}").fill(words)
-    row.get_by_role("button", name=f"Search your library for {wall_name}").click()
+    row.get_by_role("searchbox", name=f"Search your collection for {wall_name}").fill(words)
+    row.get_by_role("button", name=f"Search your collection for {wall_name}").click()
     row.get_by_role("button", name=f"Pick {title} for {wall_name}").click()
     ui.page.locator(
         f"{BUILDER} .scene-wall:has(.scene-wall-name:text-is('{wall_name}')) .scene-pick:has-text('{title}')"
@@ -123,8 +123,8 @@ def test_a_refused_pick_says_why_beside_that_wall_and_keeps_the_other(ui, two_wa
     _pick(ui, "Study", "Golconda", "Golconda")
 
     row = ui.page.locator(f"{BUILDER} .scene-wall:has(.scene-wall-name:text-is('The wall'))")
-    row.get_by_role("searchbox", name="Search your library for The wall").fill("Unprepared")
-    row.get_by_role("button", name="Search your library for The wall").click()
+    row.get_by_role("searchbox", name="Search your collection for The wall").fill("Unprepared")
+    row.get_by_role("button", name="Search your collection for The wall").click()
     row.get_by_role("button", name="Pick Unprepared for The wall").click()
 
     failure = row.locator(".act-failure")

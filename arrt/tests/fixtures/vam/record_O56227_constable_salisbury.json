@@ -1,0 +1,488 @@
+{
+ "meta": {
+  "version": "2.1",
+  "_links": {
+   "self": {
+    "href": "https://api.vam.ac.uk/v2/object/O56227"
+   },
+   "collection_page": {
+    "href": "https://collections.vam.ac.uk/item/O56227/"
+   }
+  },
+  "images": {
+   "_primary_thumbnail": "https://framemark.vam.ac.uk/collections/2015HW5093/full/!100,100/0/default.jpg",
+   "_iiif_image": "https://framemark.vam.ac.uk/collections/2015HW5093/",
+   "_alt_iiif_image": [],
+   "imageResolution": "high",
+   "_images_meta": [
+    {
+     "assetRef": "2015HW5093",
+     "copyright": "© Victoria and Albert Museum, London",
+     "sensitiveImage": false
+    },
+    {
+     "assetRef": "2006AN8312",
+     "copyright": "©Victoria and Albert Museum, London",
+     "sensitiveImage": false
+    },
+    {
+     "assetRef": "2006AD0428",
+     "copyright": "©Victoria and Albert Museum, London",
+     "sensitiveImage": false
+    },
+    {
+     "assetRef": "2017JU3188",
+     "copyright": "©Victoria and Albert Museum, London",
+     "sensitiveImage": false
+    },
+    {
+     "assetRef": "2018KT1557",
+     "copyright": "© Victoria and Albert Museum, London",
+     "sensitiveImage": false
+    }
+   ]
+  },
+  "see_also": {
+   "_iiif_pres": "https://iiif.vam.ac.uk/collections/O56227/manifest.json",
+   "_alt_iiif_pres": []
+  }
+ },
+ "record": {
+  "systemNumber": "O56227",
+  "accessionNumber": "FA.33[O]",
+  "objectType": "Oil painting",
+  "titles": [
+   {
+    "title": "Salisbury Cathedral from the Bishop's Ground",
+    "type": "generic title"
+   }
+  ],
+  "summaryDescription": "<b>Object Type</b><br>Landscape painting in oils steadily became more popular during the 19th century. John Constable and his contemporary J.M.W. Turner take credit for establishing landscape as a significant subject. Until then, history paintings had been considered more important, but increasingly naturalistic paintings of picturesque views of the British landscape appealed to a wider section of the art-buying public.<br><br><b>People</b><br>Dr John Fisher, Bishop of Salisbury, commissioned this painting in 1820. He and his family were some of Constable's closest friends and the artist taught one of his daughters. There has been some confusion over the identities of the figures in the painting but they are now thought to be the Bishop and his wife at the gate, and the figure a little further down the path, one of their daughters, probably Dolly. Constable had made a series of sketches before starting work on the canvas, and after it had been exhibited at the Royal Academy in 1823, he was asked to make a smaller version and a full-scale replica.<br><br><b>Subjects Depicted</b><br>The painting embodies the full range of qualities of a quintessentially British landscape painting - the clouds, trees, a water meadow, cattle drinking at the edge of the pasture and the glorious architecture of a medieval cathedral - but all on a human scale. Paintings like this one have so conditioned our view of rural Britain that it is now difficult to imagine a time when the countryside and country life were not held in such high regard.",
+  "physicalDescription": "Painting of Salisbury Cathedral from The Bishop's Ground, with cattle, some drinking from a pond, sheltered by tall trees, and with a man and woman walking along a path on the left hand side.  Oil on canvas.",
+  "artistMakerPerson": [
+   {
+    "name": {
+     "text": "Constable, John (RA)",
+     "id": "A8267"
+    },
+    "association": {
+     "text": "painter (artist)",
+     "id": "AAT25136"
+    },
+    "note": ""
+   }
+  ],
+  "artistMakerOrganisations": [],
+  "artistMakerPeople": [],
+  "materials": [
+   {
+    "text": "oil paint",
+    "id": "AAT15050"
+   },
+   {
+    "text": "canvas",
+    "id": "AAT14078"
+   }
+  ],
+  "techniques": [
+   {
+    "text": "oil painting",
+    "id": "AAT178684"
+   }
+  ],
+  "materialsAndTechniques": "oil on canvas",
+  "categories": [
+   {
+    "text": "Images Online",
+    "id": "THES48937"
+   },
+   {
+    "text": "Paintings",
+    "id": "THES48917"
+   },
+   {
+    "text": "British Galleries",
+    "id": "THES48985"
+   },
+   {
+    "text": "Religion",
+    "id": "THES48900"
+   },
+   {
+    "text": "Christianity",
+    "id": "THES48978"
+   }
+  ],
+  "styles": [
+   {
+    "text": "British School",
+    "id": "x30967"
+   }
+  ],
+  "collectionCode": {
+   "text": "PDP",
+   "id": "THES48595"
+  },
+  "images": [
+   "2015HW5093",
+   "2006AN8312",
+   "2006AD0428",
+   "2017JU3188",
+   "2018KT1557"
+  ],
+  "imageResolution": "high",
+  "galleryLocations": [
+   {
+    "current": {
+     "text": "315",
+     "id": "THES49535"
+    },
+    "free": "",
+    "case": "R",
+    "shelf": "7",
+    "box": "R",
+    "date": null
+   },
+   {
+    "current": {
+     "text": "315",
+     "id": "THES49535"
+    },
+    "free": "",
+    "case": "R",
+    "shelf": "7",
+    "box": "R",
+    "date": null
+   }
+  ],
+  "partTypes": [
+   [
+    {
+     "text": "oil paintings",
+     "id": "AAT33799"
+    }
+   ],
+   [
+    {
+     "text": "frames (furnishings)",
+     "id": "AAT189814"
+    }
+   ]
+  ],
+  "contentWarnings": [
+   {
+    "apprise": "",
+    "note": ""
+   }
+  ],
+  "placesOfOrigin": [
+   {
+    "place": {
+     "text": "Great Britain",
+     "id": "x32019"
+    },
+    "association": {
+     "text": "made",
+     "id": "x28654"
+    },
+    "note": ""
+   }
+  ],
+  "productionDates": [
+   {
+    "date": {
+     "text": "1823",
+     "earliest": "1823-01-01",
+     "latest": "1823-12-31"
+    },
+    "association": {
+     "text": "made",
+     "id": "x28654"
+    },
+    "note": ""
+   }
+  ],
+  "associatedObjects": [],
+  "creditLine": "Given by John Sheepshanks, 1857",
+  "dimensions": [
+   {
+    "dimension": "Height",
+    "value": "87.6",
+    "unit": "cm",
+    "qualifier": "",
+    "date": {
+     "text": "",
+     "earliest": null,
+     "latest": null
+    },
+    "part": "estimate",
+    "note": ""
+   },
+   {
+    "dimension": "Width",
+    "value": "111.8",
+    "unit": "cm",
+    "qualifier": "",
+    "date": {
+     "text": "",
+     "earliest": null,
+     "latest": null
+    },
+    "part": "estimate",
+    "note": ""
+   },
+   {
+    "dimension": "Height",
+    "value": "124",
+    "unit": "cm",
+    "qualifier": "",
+    "date": {
+     "text": "",
+     "earliest": null,
+     "latest": null
+    },
+    "part": "framed",
+    "note": ""
+   },
+   {
+    "dimension": "Width",
+    "value": "150",
+    "unit": "cm",
+    "qualifier": "",
+    "date": {
+     "text": "",
+     "earliest": null,
+     "latest": null
+    },
+    "part": "framed",
+    "note": ""
+   },
+   {
+    "dimension": "Depth",
+    "value": "17.5",
+    "unit": "cm",
+    "qualifier": "",
+    "date": {
+     "text": "",
+     "earliest": null,
+     "latest": null
+    },
+    "part": "framed",
+    "note": ""
+   },
+   {
+    "dimension": "Weight",
+    "value": "45",
+    "unit": "kg",
+    "qualifier": "",
+    "date": {
+     "text": "",
+     "earliest": null,
+     "latest": null
+    },
+    "part": "",
+    "note": ""
+   }
+  ],
+  "dimensionsNote": "Dimensions taken from <i>Catalogue of the Constable Collection</i>, Graham Reynolds, Victoria and Albert Museum, London: HMSO, 1973",
+  "marksAndInscriptions": [
+   {
+    "content": "",
+    "inscriber": {
+     "name": {
+      "text": "",
+      "id": ""
+     },
+     "association": {
+      "text": "",
+      "id": ""
+     }
+    },
+    "date": {
+     "text": "",
+     "earliest": null,
+     "latest": null
+    },
+    "description": "",
+    "interpretation": "",
+    "language": "",
+    "medium": "",
+    "method": "",
+    "position": "",
+    "script": "",
+    "translation": "",
+    "transliteration": "",
+    "type": "",
+    "note": "Signed and inscribed, lower left; the inscription is no longer legible."
+   }
+  ],
+  "objectHistory": "Given by John Sheepshanks, 1857. Painted by John Constable RA  (born in East Bergholt, Suffolk, 1776, died in London, 1837)",
+  "historicalContext": "In 1823 Constable's chief exhibit at the Royal Academy was 'Salisbury Cathedral from the Bishop's Grounds' (No. 254 [FA 33] in this Catalogue).  He visited Fisher in August (see Nos. 256 [281-1888] and 257 [354-1888]) and stayed with Sir George Beaumont at Coleorton from the last week of October until the end of November (see Nos. 259-262 [835-1888, 815-1888, 266-1888, 356-1888]).\r\n\r\n[G Reynolds, 1973, p. 156]",
+  "briefDescription": "Oil painting by John Constable depicting Salisbury Cathedral in Wiltshire.  Great Britain, 1823.",
+  "bibliographicReferences": [
+   {
+    "reference": {
+     "text": "Baker, Malcolm, and Brenda Richardson (eds.), <i>A Grand Design: The Art of the Victoria and Albert Museum</i>, London: V&A Publications, 1999.",
+     "id": "AUTH348910"
+    },
+    "details": "",
+    "free": ""
+   },
+   {
+    "reference": {
+     "text": "Parris, Leslie and Fleming-Williams, Ian. <i>Constable </i> London : The Tate Gallery, 1991",
+     "id": "AUTH354806"
+    },
+    "details": "no.140",
+    "free": ""
+   },
+   {
+    "reference": {
+     "text": "Gray, Anne and John Gage, <i>Constable: impressions of land, sea and sky</i>, National Gallery of Australia, Canberra, 2006",
+     "id": "AUTH356837"
+    },
+    "details": "",
+    "free": ""
+   },
+   {
+    "reference": {
+     "text": "",
+     "id": ""
+    },
+    "details": "",
+    "free": "Graham Reynolds, <u>Catalogue of the Constable Collection</u>, London: HMSO, 1973, pp. 155-164"
+   },
+   {
+    "reference": {
+     "text": "",
+     "id": ""
+    },
+    "details": "",
+    "free": "Evans, M., with N. Costaras and C. Richardson, <u>John Constable. Oil Sketches from the Victoria and Albert Museum</u>, London: V&A, 2011, p. 22, fig. 17."
+   },
+   {
+    "reference": {
+     "text": "",
+     "id": ""
+    },
+    "details": "",
+    "free": "Timothy Wilcox, <u>Constable and Salisbury. The Soul of Landscape</u> London: Scala Publishers Ltd, 2011. ISBN: 978 1 85759 678 6."
+   },
+   {
+    "reference": {
+     "text": "",
+     "id": ""
+    },
+    "details": "",
+    "free": "From departmental notes"
+   },
+   {
+    "reference": {
+     "text": "",
+     "id": ""
+    },
+    "details": "",
+    "free": "Christine Riding(Author) Mary McMahon (Author) Jenny Gaschke (Contributor) Anne Lyles (Contributor)Emma Roodhouse (Contributor) National Gallery (Great Britain)(Host institution) <u>Discover Constable and The Hay Wain</u> London: National Gallery, 2024."
+   },
+   {
+    "reference": {
+     "text": "Concannon, Amy (editor) Tate Gallery (host institution) <u>Turner and Constable : Rivals and Originals</u> London : Tate Publishing, 2025",
+     "id": "AUTH413599"
+    },
+    "details": "p. 145",
+    "free": "As flattering as it was to have been commissioned by the Bishop of Salisbury to paint this work, it presented Constable with a series of challenges. He told his friend John Fisher, the Bishop's nephew, that he had been 'dreading' working on it and that it was the most difficult subject...[he] had ever had [upon] his easil' (Beckett, VI, p.115). Upon receipt of the finished work, the bishop (who appears at lower left with his wife) expressed his distaste at its dark clouds, prompting Constable to paint a sunnier version (Huntington Collection, San Marino). This attests to the void that had begun to open up between Constable's personal vision for an expressive, animated landscape, and the expectations of his patron.  "
+   }
+  ],
+  "production": "",
+  "productionType": {
+   "text": "",
+   "id": ""
+  },
+  "contentDescription": "",
+  "contentPlaces": [
+   {
+    "text": "Salisbury Cathedral",
+    "id": "x31219"
+   }
+  ],
+  "associatedPlaces": [],
+  "contentPerson": [],
+  "associatedPerson": [],
+  "contentOrganisations": [],
+  "associatedOrganisations": [],
+  "contentPeople": [],
+  "associatedPeople": [],
+  "contentEvents": [],
+  "associatedEvents": [],
+  "contentOthers": [
+   {
+    "text": "trees",
+    "id": "AAT132410"
+   },
+   {
+    "text": "pond",
+    "id": "AAT8688"
+   },
+   {
+    "text": "cattle",
+    "id": "x35205"
+   },
+   {
+    "text": "figures",
+    "id": "AAT189808"
+   },
+   {
+    "text": "cathedral",
+    "id": "AAT7501"
+   },
+   {
+    "text": "buildings",
+    "id": "AAT4792"
+   },
+   {
+    "text": "clouds",
+    "id": "x30091"
+   },
+   {
+    "text": "landscapes (representations)",
+    "id": "AAT15636"
+   }
+  ],
+  "contentConcepts": [],
+  "contentLiteraryRefs": [],
+  "galleryLabels": [
+   {
+    "text": "British Galleries:\nNo landscape paintings seem more British than Constable's. They are apparently presented with great directness and simplicity. In fact, they were carefully constructed images of an idealised rural life created for urban viewers and patrons. This painting was shown at the Royal Academy in London in 1823. Constable considered it 'the most difficult subject in landscape I ever had on my easel'.",
+    "date": {
+     "text": "27/03/2003",
+     "earliest": "2003-03-27",
+     "latest": "2003-03-27"
+    }
+   }
+  ],
+  "partNumbers": [
+   "FA.33[O]",
+   "FA.33[O]/2"
+  ],
+  "accessionNumberNum": "33",
+  "accessionNumberPrefix": "FA",
+  "accessionYear": null,
+  "otherNumbers": [
+   {
+    "type": {
+     "text": "Reynolds catalogue no.",
+     "id": "THES50402"
+    },
+    "number": "254, plate 192"
+   }
+  ],
+  "copyNumber": "",
+  "aspects": [
+   "WHOLE"
+  ],
+  "assets": [],
+  "recordModificationDate": "2026-12-17",
+  "recordCreationDate": "2001-02-28",
+  "availableToBook": false
+ }
+}

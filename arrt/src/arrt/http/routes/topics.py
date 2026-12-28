@@ -22,8 +22,8 @@ from arrt.http.models import (
     TopicWorksOut,
     WorkOut,
 )
-from arrt.http.routes.common import API_PREFIX, _services
-from arrt.http.routes.shapes import _work
+from arrt.http.routes.common import API_PREFIX, services_of
+from arrt.http.routes.shapes import work_out
 from arrt.library.services.topics import TopicIndex, TopicPage, TopicWorksView
 
 router = APIRouter(prefix=API_PREFIX)
@@ -36,7 +36,7 @@ def list_topics(request: Request) -> TopicsOut:
     Read from the facet rows the topic sweep writes, so it never waits on
     Wikidata. Always a 200.
     """
-    return _topics(_services(request).topics.index())
+    return _topics(services_of(request).topics.index())
 
 
 @router.get("/registry/topics")
@@ -47,7 +47,7 @@ def search_topics(request: Request, q: Annotated[str, Query()] = "") -> TopicSea
     Kept for `REGISTRY_KEPT_FOR`, like every registry answer: a typeahead asks with
     every word, and the same word asked again is answered from disk.
     """
-    found = _services(request).topics.named(q)
+    found = services_of(request).topics.named(q)
     return TopicSearchOut(
         state=str(found.state),
         note=found.note,
@@ -73,11 +73,11 @@ def get_topic(request: Request, qid: str) -> TopicPageOut:
     works rather than a 404: a Topic page reached by search is ordinary. A
     malformed QID is a 400.
     """
-    services = _services(request)
+    services = services_of(request)
     page = services.topics.page(qid)
     # Two calls composed, as a theme's works are: the topic says which works,
     # and the survey says what each is as a card.
-    return _topic_page(page, [_work(entry) for entry in services.survey.survey_works(page.work_ids)])
+    return _topic_page(page, [work_out(entry) for entry in services.survey.survey_works(page.work_ids)])
 
 
 @router.get("/topics/{qid}/registry")
@@ -87,7 +87,7 @@ def get_topic_registry(request: Request, qid: str) -> TopicRegistryOut:
     Always a 200 for a well-formed QID; a malformed one is a 400. Kept per topic
     for a week, across restarts; a missing item and a failure are not.
     """
-    view = _services(request).topics.topic(qid)
+    view = services_of(request).topics.topic(qid)
     known = view.known
     return TopicRegistryOut(
         state=str(view.state),
@@ -108,7 +108,7 @@ NDJSON: Final[str] = "application/x-ndjson"
 
 @router.get("/topics/{qid}/works", responses={200: {"content": {NDJSON: {}}}})
 def get_topic_works(request: Request, qid: str) -> Response:
-    """*Representative works*: the topic's most renowned works, each with what marks it: held, wanted, its image.
+    """*Representative works*: the topic's best known, pictures first, each with what marks it: held, wanted, its image.
 
     Asked after the page is drawn: a period's works took 7 to 26 seconds to
     ask for. Always a 200 for a well-formed QID; a malformed one is a 400.
@@ -121,8 +121,8 @@ def get_topic_works(request: Request, qid: str) -> Response:
     requests, and a stream holds it nowhere. A kept answer is one complete line
     at once. Anything else asking gets the last line alone, as JSON.
     """
-    stages = _services(request).topics.works_in_stages(qid)
-    pictured = _services(request).catalogue.pictured
+    stages = services_of(request).topics.works_in_stages(qid)
+    pictured = services_of(request).catalogue.pictured
     if NDJSON not in request.headers.get("accept", ""):
         last = next(stages)
         for view in stages:
@@ -145,6 +145,7 @@ def _topic_works(view: TopicWorksView, pictured: Callable[[Sequence[str]], str |
                 sitelinks=entry.work.sitelinks,
                 year=entry.work.year,
                 image=entry.work.image,
+                image_doubted=entry.work.image_doubted,
                 creators=[
                     RegistryCreatorOut(qid=creator.qid, name=creator.name, artist_id=view.artists.get(creator.qid))
                     for creator in entry.work.creators
@@ -167,7 +168,7 @@ def get_topic_artists(request: Request, qid: str) -> TopicArtistsOut:
     Asked after the page is drawn, as *Representative works* is. Always a 200
     for a well-formed QID; a malformed one is a 400.
     """
-    view = _services(request).topics.artists(qid)
+    view = services_of(request).topics.artists(qid)
     return TopicArtistsOut(
         state=str(view.state),
         note=view.note,

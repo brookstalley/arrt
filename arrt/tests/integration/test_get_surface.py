@@ -171,17 +171,18 @@ async def test_a_get_starts_one_run_with_a_work_per_item_and_spends_nothing(serv
 async def test_items_that_cannot_be_got_are_skipped_and_named(server_url, services, seeded_service):
     held = seeded_service.list_artworks().entries[0].artwork
     services.identity.set_work_identity(held.id, ELEPHANTS)
-    services.discovery.start_get_run(
+    under_way = services.discovery.start_get_run(
         works=[ChosenWork(qid=SWANS, title="Swans Reflecting Elephants")], initiated_by=InitiatedBy.MCP_CLIENT
     )
+    (swans,) = services.discovery.list_candidate_works(under_way.id)
 
     response = await request("POST", f"{server_url}/api/gets", json={"qids": [ELEPHANTS, SWANS, UNKNOWN, NOWHERE]})
 
     body = response.json()
     assert body["skipped"] == [
-        {"qid": ELEPHANTS, "reason": "held"},
-        {"qid": SWANS, "reason": "being_got"},
-        {"qid": UNKNOWN, "reason": "not_found"},
+        {"qid": ELEPHANTS, "reason": "held", "asked": None},
+        {"qid": SWANS, "reason": "being_got", "asked": {"run_id": under_way.id, "work_id": swans.id, "artwork_id": None}},
+        {"qid": UNKNOWN, "reason": "not_found", "asked": None},
     ]
     assert [work["wikidata_qid"] for work in await candidates(server_url, body["run"]["run_id"])] == [NOWHERE]
 
@@ -191,10 +192,12 @@ async def test_a_work_waiting_in_review_is_skipped_by_its_item_or_by_its_title(s
 
     The Elephants waits by the item a Get chose it by; Swans by its title and
     artist, proposed by name as an Ask proposes. A work given a verdict waits no
-    longer, so Nowhere, rejected, is asked for again.
+    longer, so Nowhere, rejected, is asked for again. Only the first is said to be the
+    work asked for: a title and an artist do not say which work was chosen.
     """
     first = (await request("POST", f"{server_url}/api/gets", json={"qids": [ELEPHANTS]})).json()
     await finished(server_url, first["run"]["run_id"])
+    (elephants,) = await candidates(server_url, first["run"]["run_id"])
     swans = propose("Swans Reflecting Elephants", proposed_artist="Salvador Dalí")
     discovery_store.update_candidate_work(replace(swans, resolution_status=ResolutionStatus.RESOLVED))
     judged = propose("A Painting Nobody Has", proposed_artist="Salvador Dalí")
@@ -203,7 +206,14 @@ async def test_a_work_waiting_in_review_is_skipped_by_its_item_or_by_its_title(s
 
     body = (await request("POST", f"{server_url}/api/gets", json={"qids": [ELEPHANTS, SWANS, NOWHERE]})).json()
 
-    assert body["skipped"] == [{"qid": ELEPHANTS, "reason": "in_review"}, {"qid": SWANS, "reason": "in_review"}]
+    assert body["skipped"] == [
+        {
+            "qid": ELEPHANTS,
+            "reason": "in_review",
+            "asked": {"run_id": first["run"]["run_id"], "work_id": elephants["work_id"], "artwork_id": None},
+        },
+        {"qid": SWANS, "reason": "in_review", "asked": None},
+    ]
     assert [work["wikidata_qid"] for work in await candidates(server_url, body["run"]["run_id"])] == [NOWHERE]
 
 
@@ -219,7 +229,7 @@ async def test_a_work_held_without_its_item_is_skipped_by_title_and_artist(serve
 
     body = (await request("POST", f"{server_url}/api/gets", json={"qids": [SWANS, NOWHERE]})).json()
 
-    assert body["skipped"] == [{"qid": SWANS, "reason": "held"}]
+    assert body["skipped"] == [{"qid": SWANS, "reason": "held", "asked": None}]
     assert [work["wikidata_qid"] for work in await candidates(server_url, body["run"]["run_id"])] == [NOWHERE]
 
 
@@ -230,7 +240,7 @@ async def test_a_selection_of_only_held_items_starts_nothing(server_url, service
 
     body = (await request("POST", f"{server_url}/api/gets", json={"qids": [ELEPHANTS]})).json()
 
-    assert body == {"run": None, "skipped": [{"qid": ELEPHANTS, "reason": "held"}]}
+    assert body == {"run": None, "skipped": [{"qid": ELEPHANTS, "reason": "held", "asked": None}]}
     assert len(services.discovery.list_runs()) == before
 
 
@@ -245,7 +255,7 @@ async def test_accepting_a_work_a_get_found_records_its_item_on_the_new_artwork(
     artwork = services.catalogue.get_artwork(services.discovery.get_candidate_work(work["work_id"]).artwork_id).artwork
     assert (artwork.wikidata_qid, artwork.wikidata_qid_set_by) == (ELEPHANTS, IdentitySetBy.CURATOR)
     again = (await request("POST", f"{server_url}/api/gets", json={"qids": [ELEPHANTS]})).json()
-    assert again["skipped"] == [{"qid": ELEPHANTS, "reason": "held"}], "the library now holds it"
+    assert [(one["qid"], one["reason"]) for one in again["skipped"]] == [(ELEPHANTS, "held")], "the library now holds it"
 
 
 async def test_a_get_that_finds_nothing_completes_rather_than_failing(server_url):
@@ -283,6 +293,17 @@ async def test_a_finished_get_reports_its_works_as_the_ones_chosen(server_url):
     assert payload["notice"].startswith("This Get finished: 2 of the 3 works you chose have an image."), payload["notice"]
     view = (await request("GET", f"{server_url}/api/runs/{started['run_id']}")).json()
     assert (view["tally"]["chosen"], view["tally"]["proposed"]) == (3, 0)
+
+
+async def test_an_agent_is_told_which_get_is_already_looking_for_a_work(server_url, services):
+    under_way = services.discovery.start_get_run(
+        works=[ChosenWork(qid=SWANS, title="Swans Reflecting Elephants")], initiated_by=InitiatedBy.WEB_UI
+    )
+    (swans,) = services.discovery.list_candidate_works(under_way.id)
+
+    started, _ = await call(server_url, "art_discovery", action="get", qids=[SWANS])
+
+    assert started["skipped"] == [{"qid": SWANS, "reason": "being_got", "run_id": under_way.id, "work_id": swans.id}]
 
 
 async def test_an_agent_told_every_item_was_skipped_gets_no_run(server_url, services, seeded_service):

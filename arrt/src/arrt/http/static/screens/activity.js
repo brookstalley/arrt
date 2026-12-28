@@ -1,4 +1,4 @@
-/* Activity — Queue, To review, History and Wanted.
+/* Activity — Queue, History and Wanted.
  *
  * Radarr's Activity section (`information-architecture.md` § The *arr layout):
  * Queue is the work in flight and History what has happened. Queue lists the
@@ -77,47 +77,6 @@ function truncation(runs, which) {
   });
 }
 
-/* *To review*: every Get holding works that found an image and wait for a
- * verdict, newest first, each opening Review. The one queue under Activity that
- * needs the curator rather than the machine. */
-export async function viewToReview(generation) {
-  const runs = await api("/api/runs?awaiting=true");
-  const panels = [el("h1", { text: "To review" })];
-  if (!runs.runs.length) {
-    panels.push(
-      emptyState("Nothing waits for you.", "When a Get finds images, its works wait here until you accept or reject them."),
-    );
-  } else {
-    panels.push(
-      el("div", { class: "panel" }, [
-        el("h2", { text: `${counted(runs.awaiting_works, "work")} to review` }),
-        table(
-          "Every Get with works waiting for your verdict, newest first.",
-          ["Asked for", "Kind", "To review", "Started", "Open"],
-          runs.runs.map((run) => [
-            askedFor(run),
-            runKind(run),
-            String(runs.awaiting[run.run_id] || 0),
-            el("time", stamp(run.started_at)),
-            // A Get of chosen works is reviewed on its own page; every other Get on Review.
-            link(
-              { view: run.kind === "get" ? "get" : "review", id: run.run_id },
-              {
-                class: "action quiet row-link",
-                text: "Review",
-                "aria-label": `Review the ${runKind(run)}: ${askedFor(run)}`,
-              },
-            ),
-          ]),
-          { stacked: true },
-        ),
-      ]),
-    );
-  }
-  panels.push(truncation(runs, "Checked"));
-  render(generation, ...panels);
-}
-
 /* The images being fetched: Radarr's Queue holds downloads, and this is ours.
  *
  * Two lists, because thousands of works failing for one reason are one
@@ -125,8 +84,7 @@ export async function viewToReview(generation) {
  * all, and the works still in line, in the order the queue will try them. The
  * server groups and pages both, so the page never holds more than a page of
  * either. The pause comes first when there is one, since it holds every work
- * in line. Not counted on Activity's link: that count is To review's, the one
- * queue that needs the curator, and a fetch needs only time. */
+ * in line. Not counted on Activity's link: a fetch needs only time. */
 function acquisitionPanel(listing, causes, opened, generation) {
   const owed = listing.total + listing.failing;
   return el("div", { class: "panel acquisitions" }, [
@@ -334,7 +292,7 @@ export async function viewQueue(generation) {
       emptyState(nothing, "A Get you start in Ask, or on works you chose, shows here while it works.", [
         // Quiet: a way on, and the failed fetches below may hold the page's one
         // filled act.
-        link({ view: "discover" }, { class: "action quiet", text: "Go to Ask" }),
+        link({ view: "ask" }, { class: "action quiet", text: "Go to Ask" }),
       ]),
     );
   } else {
@@ -661,7 +619,7 @@ export async function viewWanted(generation) {
         // no acceptable scan of, whether a Get found none or you turned one down.
         "Wanted holds the works you want and have no acceptable scan of: ones a Get found no scan for, " +
           "and ones whose scan you turned down. Each waits here until you get it again.",
-        [link({ view: "to_review" }, { class: "action quiet", text: "Open To review" })],
+        [link({ view: "to_review" }, { class: "action quiet", text: "Open New arrivals" })],
       ),
     );
     render(generation, ...panels);

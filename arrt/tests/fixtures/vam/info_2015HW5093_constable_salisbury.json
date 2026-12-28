@@ -1,0 +1,63 @@
+{
+ "@context": "http://iiif.io/api/image/2/context.json",
+ "@id": "https://framemark.vam.ac.uk/collections/2015HW5093",
+ "protocol": "http://iiif.io/api/image",
+ "width": 2500,
+ "height": 1942,
+ "sizes": [
+  {
+   "width": 156,
+   "height": 121
+  },
+  {
+   "width": 312,
+   "height": 242
+  },
+  {
+   "width": 625,
+   "height": 485
+  },
+  {
+   "width": 1250,
+   "height": 971
+  }
+ ],
+ "tiles": [
+  {
+   "width": 256,
+   "height": 256,
+   "scaleFactors": [
+    1,
+    2,
+    4,
+    8,
+    16
+   ]
+  }
+ ],
+ "profile": [
+  "http://iiif.io/api/image/2/level1.json",
+  {
+   "formats": [
+    "jpg"
+   ],
+   "qualities": [
+    "native",
+    "color",
+    "gray",
+    "bitonal"
+   ],
+   "supports": [
+    "regionByPct",
+    "regionSquare",
+    "sizeByForcedWh",
+    "sizeByWh",
+    "sizeAboveFull",
+    "rotationBy90s",
+    "mirroring"
+   ],
+   "maxWidth": 2500,
+   "maxHeight": 2500
+  }
+ ]
+}

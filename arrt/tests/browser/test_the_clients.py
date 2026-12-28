@@ -180,15 +180,17 @@ def test_a_row_offers_only_edit_and_never_assigns_or_captions(ui, services, sett
     expect(dialog.locator("select")).to_have_count(0)
 
 
-#: What each sidebar page paints only once it has its data, so a test that reads a
-#: page waits for it first. `#view h1` is not that: Artworks paints its heading in
+#: What each listed page paints only once it has its data, so a test that reads a
+#: page waits for it first. `#view h1` is not that: Works paints its heading in
 #: a loading state, and several pages paint it before their rows, so a test that
 #: waited for the heading and read the page read what had not arrived.
 #: A page with nothing of its own in this state anchors on the empty
-#: sentence it says instead. A sidebar page missing here fails the test below.
+#: sentence it says instead. A listed page missing here fails the test below.
 PAINTED = {
-    "collection": "#view ul.grid li[data-artwork]",
-    "discover": "#view .panel.ask",
+    "today": "#view :is(.empty, .room)",
+    "discover": "#view .empty",
+    "collection": "#view .hang li[data-artwork]",
+    "ask": "#view .panel.ask",
     "theme": "#view .page-facts",
     "topics": "#view :is(.empty, section)",
     "artist": "#view ul.artist-posters li.card, #view section[aria-label$='in the library']",
@@ -200,6 +202,8 @@ PAINTED = {
     "sources": "#view li.source-entry",
     # System › Spend is in the sidebar, and a page missing here fails the check below.
     "spend": "#view .spend-month",
+    "logs": "#view :is(.empty, table)",
+    "tasks": "#view :is(.empty, table)",
     "clients": "#view tr[data-player]",
     "watches": "#view .watches-standing",
     "general": "#view .settings-general",
@@ -212,12 +216,12 @@ PAINTED = {
 def test_no_page_calls_a_player_a_client(ui, services, settings, hall, the_wall):
     """§ Vocabulary: a Player is never a client on a screen a person reads.
 
-    Every page the sidebar lists, read with a Player that reports, shows a wall
+    Every page the masthead and the sidebar list, read with a Player that reports, shows a wall
     and captions it, so the Walls card and its dialog have something to say
     about it. The address and the routes keep `client`; only text is read.
 
     **Each page is read after its own data has painted** (`PAINTED`), never after
-    its heading alone: Artworks draws "Loading Artworks…" under an `h1` and then
+    its heading alone: Works draws "Loading your works…" under an `h1` and then
     its tiles, so a "client" in a tile painted late was passed over.
     """
     services.access.issue(hall.id)
@@ -225,12 +229,14 @@ def test_no_page_calls_a_player_a_client(ui, services, settings, hall, the_wall)
     services.clients.assign_wall(the_wall.id, client_id=hall.id, output="hdmi-a-1")
     services.clients.add_label(the_wall.id, client_id=hall.id, output="epd-0")
     ui.open("#walls")
-    views = ui.page.evaluate("() => [...document.querySelectorAll('nav.sidebar a[data-view]')].map((link) => link.dataset.view)")
+    views = ui.page.evaluate(
+        "() => [...document.querySelectorAll('.masthead a[data-view], nav.sidebar a[data-view]')].map((a) => a.dataset.view)"
+    )
     assert "clients" in views
     assert "walls" in views
     assert set(views) <= set(
         PAINTED
-    ), f"sidebar pages with nothing to wait for before reading them: {sorted(set(views) - set(PAINTED))}"
+    ), f"listed pages with nothing to wait for before reading them: {sorted(set(views) - set(PAINTED))}"
     for view in views:
         ui.open(f"#{view}")
         ui.page.locator(PAINTED[view]).first.wait_for()
@@ -572,6 +578,55 @@ def test_a_player_with_only_label_panels_reads_panel_by_panel(ui, services, sett
     expect(outputs).to_have_text(["Label panel epd-0 · ● answering", "Label panel epd-1 · ○ not connected"], use_inner_text=True)
     expect(ui.page.locator("#view .troubles")).not_to_contain_text("epd-1", use_inner_text=True)
     expect(ui.page.locator("#view .troubles")).not_to_contain_text(hall.name, use_inner_text=True)
+
+
+#: A panel that would not open, one that opened with no area to draw in (its words carrying
+#: markup, which is the Player's text and never this page's), and one that is fine.
+TROUBLED_PANELS = {
+    "outputs": [],
+    "label_outputs": [
+        {"name": "epd-0", "kind": "epaper", "connected": False, "size": None, "problem": "It did not answer when opened."},
+        {"name": "epd-1", "kind": "epaper", "connected": True, "size": [250, 122], "problem": "No <b>area</b> to draw in."},
+        {"name": "epd-2", "kind": "epaper", "connected": True, "size": [800, 480]},
+    ],
+}
+
+
+def test_a_panel_the_player_says_cannot_be_used_says_why_in_its_words_as_text(ui, services, settings, hall):
+    """The problem is said under the panel it is about, and a panel with none says nothing more.
+
+    It is a fact of the report on a panel that is reporting, not a state of its
+    own: the panel keeps its state's words, and the Player's status is unchanged.
+    """
+    services.access.issue(hall.id)
+    report(settings, hall, TROUBLED_PANELS)
+    open_players(ui)
+
+    panels = cell(ui, hall, "Label panel").locator("li")
+    expect(panels).to_have_count(3)
+    expect(panels.nth(0)).to_have_text(starting("epd-0 · ○ not connected"), use_inner_text=True)
+    expect(panels.nth(0).locator(".player-output-problem")).to_have_text(
+        f"{hall.name} says: It did not answer when opened.", use_inner_text=True
+    )
+    expect(panels.nth(1)).to_have_text(starting("epd-1 · ● answering, 250 × 122"), use_inner_text=True)
+    expect(panels.nth(1).locator(".player-output-problem")).to_have_text(
+        f"{hall.name} says: No <b>area</b> to draw in.", use_inner_text=True
+    )
+    expect(panels.nth(1).locator("b")).to_have_count(0)
+    expect(panels.nth(2).locator(".player-output-problem")).to_have_count(0)
+    expect(cell(ui, hall, "Status")).to_have_text(starting("● Reporting"), use_inner_text=True)
+
+
+def test_a_panels_problem_in_a_report_that_says_nothing_about_now_is_not_said(ui, services, settings, hall):
+    services.access.issue(hall.id)
+    old = (ambient.now() - timedelta(hours=2)).isoformat(timespec="seconds")
+    report(settings, hall, TROUBLED_PANELS | {"reported_at": old})
+    services.clients.add_label(services.display.add_wall(name="Hall").id, client_id=hall.id, output="epd-0")
+    open_players(ui)
+
+    expect(cell(ui, hall, "Status")).not_to_have_text(starting("● Reporting"), use_inner_text=True)
+    expect(cell(ui, hall, "Label panel").locator("li")).to_have_count(1)
+    expect(cell(ui, hall, "Label panel")).not_to_contain_text(f"{hall.name} says", use_inner_text=True)
 
 
 def test_a_player_whose_report_names_its_settings_page_links_to_it_and_one_without_does_not(ui, services, settings, hall):

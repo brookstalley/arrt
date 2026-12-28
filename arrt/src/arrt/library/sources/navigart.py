@@ -33,8 +33,7 @@ delaunay`, so the name is reported in reading order (`Sophie Taeuber-Arp`).
 
 import logging
 import re
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Mapping, Sequence
 from typing import Any, Final, NamedTuple
 from urllib.parse import unquote, urlsplit
 
@@ -50,6 +49,7 @@ from arrt.library.sources import (
     ImageSearchFailure,
     ItemId,
     OutgoingRequest,
+    RecordFacts,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -58,6 +58,9 @@ from arrt.library.sources import (
     SourceParts,
     SourcePlugin,
     TellFetch,
+    height_by_width,
+    one_line,
+    read_preview,
 )
 
 log = logging.getLogger(__name__)
@@ -272,13 +275,21 @@ class _Api:
         self._headers = {"User-Agent": user_agent, "Accept": "application/json"}
         self._image_headers = {"User-Agent": user_agent, "Accept": "image/*"}
 
-    @contextmanager
-    def image(self, url: str) -> Iterator[httpx.Response]:
-        """A streamed read of an image on navigart's image host, and of nothing anywhere else."""
-        if not _on_image_host(url):
-            raise ImageSearchFailure(f"{url!r} is not on navigart's image host, so it is not read.")
-        with self._http.stream("GET", url, headers=self._image_headers) as response:
-            yield response
+    def preview(self, url: str, *, max_bytes: int) -> bytes | None:
+        """An image on navigart's image host, read through the interface's bounded read, and nothing anywhere else.
+
+        The one place this plugin reads a preview, so the host check
+        `security-model.md` § Source plugins claims has one owner.
+        """
+        return read_preview(
+            self._http,
+            url,
+            max_bytes=max_bytes,
+            allowed=_on_image_host,
+            provider=PROVIDER,
+            museum=MUSEUM,
+            headers=self._image_headers,
+        )
 
     def record(self, where: Artwork) -> Mapping[str, Any] | None:
         """The artwork's `ua` section, or None when the vault says it has no such artwork."""
@@ -419,6 +430,27 @@ def _pages(registry: Registry, qid: ItemId) -> list[tuple[Artwork, str]]:
     return list(named.items())
 
 
+#: A year as navigart writes one: "1892", "vers 1892", "1954 - 1955".
+_DATE: Final[re.Pattern[str]] = re.compile(r"(?P<about>vers )?(?P<from>\d{4})(?: ?- ?(?P<to>\d{4}))?", re.IGNORECASE)
+
+#: A size as navigart writes one: "65 x 50,8 cm".
+_SIZE: Final[re.Pattern[str]] = re.compile(r"(\d+(?:,\d+)?) x (\d+(?:,\d+)?) cm")
+
+
+def _facts(artwork_record: Mapping[str, Any]) -> RecordFacts:
+    """The date and the size, which are figures. The medium and the texts are French, and Arrt's labels are not."""
+    date = _DATE.fullmatch(one_line(artwork_record.get("date_creation")) or "")
+    size = _SIZE.fullmatch(one_line(artwork_record.get("dimensions")) or "")
+    years = None
+    if date is not None:
+        years = "–".join(year for year in (date.group("from"), date.group("to")) if year)
+        years = f"c. {years}" if date.group("about") else years
+    return RecordFacts(
+        date=years,
+        dimensions=None if size is None else height_by_width(*([side.replace(",", ".")] for side in size.groups())),
+    )
+
+
 class NavigartFinder:
     """navigart's largest image of a work, found from the navigart pages the work's Wikidata item records."""
 
@@ -475,39 +507,8 @@ class NavigartFinder:
         return found
 
     def fetch_preview(self, url: str) -> bytes | None:
-        """The preview bytes, read against the preview ceiling, or `None`."""
-        try:
-            with self._api.image(url) as response:
-                if response.status_code != httpx.codes.OK:
-                    log.warning(
-                        "could not cache a navigart preview",
-                        extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "status": response.status_code},
-                    )
-                    return None
-                chunks: list[bytes] = []
-                received = 0
-                for chunk in response.iter_bytes():
-                    received += len(chunk)
-                    if received > self._preview_max_bytes:
-                        log.warning(
-                            "a preview exceeded the size ceiling and was refused",
-                            extra={"event": "phase_two.preview_too_large", "provider": PROVIDER, "preview_url": url},
-                        )
-                        return None
-                    chunks.append(chunk)
-        except ImageSearchFailure as exc:
-            log.warning(
-                "refused a navigart preview off its image host",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        except httpx.HTTPError as exc:
-            log.warning(
-                "could not cache a navigart preview",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        return b"".join(chunks)
+        """The preview bytes, read against the preview ceiling, or `None` (`read_preview`)."""
+        return self._api.preview(url, max_bytes=self._preview_max_bytes)
 
     def _found(self, where: Artwork, ua: Mapping[str, Any], *, url: str) -> FoundImage | None:
         """The artwork's image, reported under `url`; None when navigart offers none."""
@@ -535,6 +536,7 @@ class NavigartFinder:
             estimated_width=image.width,
             estimated_height=image.height,
             rights_status=_rights(record),
+            facts=_facts(record),
         )
 
 

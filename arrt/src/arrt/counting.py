@@ -27,6 +27,8 @@ pluralisation library would bring a dictionary, a dependency and a set of
 behaviours nobody here has a use for.
 """
 
+from collections.abc import Sequence
+
 
 def noun(count: int, singular: str, plural: str | None = None) -> str:
     """The form of a noun that agrees with `count` — `work`, `works`.
@@ -69,6 +71,13 @@ def figure(count: int) -> str:
 def times(count: int) -> str:
     """How often, as a phrase — `once`, `3 times`, `2,000 times`; zero takes the plural, as "0 times"."""
     return "once" if count == 1 else f"{figure(count)} times"
+
+
+def listed(names: Sequence[str]) -> str:
+    """Names in a sentence: "A", "A and B", "A, B and C"."""
+    if len(names) <= 1:
+        return "".join(names)
+    return f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def agree(count: int, singular: str, plural: str) -> str:

@@ -92,6 +92,42 @@
       "refused_because": "label_outputs[] must be an object."
     },
     {
+      "path": "fixtures/client-heartbeat.v1/invalid/label-output-problem-empty.json",
+      "schema": "schemas/client-heartbeat.v1.schema.json",
+      "valid": false,
+      "breaks": "schema",
+      "server_must_refuse": false,
+      "constraint": "schemas/client-heartbeat.v1.schema.json#/properties/label_outputs/items/properties/problem/minLength",
+      "refused_because": "label_outputs[].problem must not be empty: a panel with no problem carries none."
+    },
+    {
+      "path": "fixtures/client-heartbeat.v1/invalid/label-output-problem-not-text.json",
+      "schema": "schemas/client-heartbeat.v1.schema.json",
+      "valid": false,
+      "breaks": "schema",
+      "server_must_refuse": false,
+      "constraint": "schemas/client-heartbeat.v1.schema.json#/properties/label_outputs/items/properties/problem/type",
+      "refused_because": "label_outputs[].problem must be text."
+    },
+    {
+      "path": "fixtures/client-heartbeat.v1/invalid/label-output-problem-null.json",
+      "schema": "schemas/client-heartbeat.v1.schema.json",
+      "valid": false,
+      "breaks": "schema",
+      "server_must_refuse": false,
+      "constraint": "schemas/client-heartbeat.v1.schema.json#/properties/label_outputs/items/properties/problem/type",
+      "refused_because": "label_outputs[].problem must be text, and is absent rather than null when the panel is fine."
+    },
+    {
+      "path": "fixtures/client-heartbeat.v1/invalid/label-output-problem-over-the-bound.json",
+      "schema": "schemas/client-heartbeat.v1.schema.json",
+      "valid": false,
+      "breaks": "schema",
+      "server_must_refuse": false,
+      "constraint": "schemas/client-heartbeat.v1.schema.json#/properties/label_outputs/items/properties/problem/maxLength",
+      "refused_because": "label_outputs[].problem must be at most 500 characters."
+    },
+    {
       "path": "fixtures/client-heartbeat.v1/invalid/label-output-size-empty.json",
       "schema": "schemas/client-heartbeat.v1.schema.json",
       "valid": false,
@@ -359,6 +395,16 @@
     },
     {
       "path": "fixtures/client-heartbeat.v1/valid/frame-with-identity-and-a-panel.json",
+      "schema": "schemas/client-heartbeat.v1.schema.json",
+      "valid": true
+    },
+    {
+      "path": "fixtures/client-heartbeat.v1/valid/label-panel-that-would-not-open.json",
+      "schema": "schemas/client-heartbeat.v1.schema.json",
+      "valid": true
+    },
+    {
+      "path": "fixtures/client-heartbeat.v1/valid/label-panel-with-no-usable-area.json",
       "schema": "schemas/client-heartbeat.v1.schema.json",
       "valid": true
     },

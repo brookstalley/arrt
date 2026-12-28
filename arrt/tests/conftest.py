@@ -64,7 +64,6 @@ from arrt.config import (
 )
 from arrt.library.acquisition.direct import StreamOpener
 from arrt.library.acquisition.preparation import PreparationSettings
-from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.discovery.openrouter import KeyStatus
 from arrt.library.facade import LibraryFacade
 from arrt.library.registry import Registry
@@ -99,8 +98,12 @@ from arrt.programming.display import DisplayService, DisplaySettings
 
 if TYPE_CHECKING:
     # Named only for the fixtures' types; the fixtures import what they run, so
-    # a test that never asks for them does not depend on Heresay's modules.
+    # a test that never asks for them does not depend on Heresay's modules or the
+    # mat engine's.
+    from arrt.library.acquisition.mat import MatEngine
     from arrt.library.heresay.sender import SenderStatus
+    from arrt.library.registry.pictures import SmallPictures
+    from arrt.library.services.spend import SpendService
     from arrt.persistence.heresay_outbox import Outbox
 # prawduct:allow prawduct/test-scope -- every test runs the autouse report guard, which wraps these writers
 from arrt.programming.reports import Reports
@@ -178,7 +181,7 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, config: p
     terminalreporter.write_line(player_e2e_header.after_collection(player_e2e_header.merged(seen) if seen else None))
 
 
-# A suite's reads of the clock and the random source go to one owner (`arrt/clock.py`),
+# A suite's reads of the clock, the random source and free space go to one owner (`arrt/clock.py`),
 # and the owner answers from `fakes.pinned_sources` for every test. Production code then
 # makes no ambient read under test, so what a test returns is a function of what the test
 # does, and testament can reuse a result it has already seen.
@@ -593,6 +596,8 @@ def services(
     shared_ids: Callable[[], str],
     heresay_outbox: Outbox | None,
     heresay_sending: Callable[[], SenderStatus],
+    mat_engine: MatEngine | None,
+    small_pictures: SmallPictures | None,
 ) -> Services:
     """Every service, wired the way the entry point wires them, over the one clock and id source (`shared_clock`)."""
     return Services.bind(
@@ -626,9 +631,21 @@ def services(
         monthly_budget_usd=settings.monthly_budget_usd,
         heresay=heresay_outbox,
         heresay_sending=heresay_sending,
+        mat_engine=mat_engine,
+        small_pictures=small_pictures,
         now=shared_clock,
         mint_id=shared_ids,
     )
+
+
+@pytest.fixture
+def mat_engine() -> MatEngine | None:
+    """No mat engine, as most tests have: the container's keyless one, which never asks a model.
+
+    A module about asking the vision model overrides this with the real engine
+    over a client whose socket is `httpx.MockTransport`, so nothing is sent.
+    """
+    return None
 
 
 @pytest.fixture
@@ -676,6 +693,12 @@ def registry() -> Registry | None:
 
 
 @pytest.fixture
+def small_pictures() -> SmallPictures | None:
+    """Nowhere to read a registry work's picture, so no test reaches Commons through the container."""
+    return None
+
+
+@pytest.fixture
 def thumbnails(services: Services) -> ThumbnailService:
     return services.thumbnails
 
@@ -688,6 +711,11 @@ def service(services: Services) -> CatalogueService:
 @pytest.fixture
 def discovery(services: Services) -> DiscoveryService:
     return services.discovery
+
+
+@pytest.fixture
+def spend(services: Services) -> SpendService:
+    return services.spend
 
 
 @pytest.fixture
@@ -710,7 +738,7 @@ def runner(services: Services, engine: FakeEngine, settings: Settings) -> Discov
     and "wait for a thread" is how a suite acquires flakes. The threaded path is
     exercised where it matters, through a real server over real HTTP.
     """
-    return DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    return DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
 
 @pytest.fixture
@@ -891,14 +919,12 @@ def propose(discovery: DiscoveryService, run: DiscoveryRun):
     buries the one field the test is actually about.
     """
 
-    def _propose(title="The Persistence of Memory", *, run_id=None, dedup_key=None, **fields):
+    def _propose(title="The Persistence of Memory", *, run_id=None, **fields):
+        # No key: the service derives it from the title and artist it stores.
         return discovery.propose_work(
             run_id=run_id or run.id,
             proposed_title=title,
             rationale="The intent asked for Surrealism and this is its best-known example.",
-            # The key every writer derives from the title and artist it stores,
-            # so a test that restarts the server does not watch its rows re-keyed.
-            work_dedup_key=dedup_key or work_dedup_key(title=title, artist=fields.get("proposed_artist")),
             **fields,
         )
 
@@ -995,18 +1021,17 @@ def build_large_catalogue(
             dimensions=each.dimensions,
             description=each.description,
         )
-        # `sourced` for the two a holding institution actually publishes (who made it and what it
-        # is made of) and `inferred` for the three no collection reliably carries. That split is
-        # the corpus's job here: a fixture where every row said `inferred` could not tell a surface
-        # that marks the rare sourced value from one that marks nothing.
+        # `sourced` for what a holding institution actually publishes (what it is made of) and
+        # `inferred` for the three no collection reliably carries. That split is the corpus's job
+        # here: a fixture where every row said `inferred` could not tell a surface that marks the
+        # rare sourced value from one that marks nothing. Who made it is no row: the `artist`
+        # facet is derived from `artist_id` at every read, and the service refuses to write one.
         claims = [
             (VocabularyKind.MOVEMENT, each.movement, FacetDerivation.INFERRED),
             (VocabularyKind.ERA, _century(each.year), FacetDerivation.INFERRED),
             (VocabularyKind.SUBJECT, each.subject, FacetDerivation.INFERRED),
             (VocabularyKind.MEDIUM, each.medium, FacetDerivation.SOURCED),
         ]
-        if artist is not None:
-            claims.append((VocabularyKind.ARTIST, artist.name, FacetDerivation.SOURCED))
         for kind, value, derivation in claims:
             _record_facet_of_a_new_work(service, work.id, kind, value, derivation)
         works.append(work)

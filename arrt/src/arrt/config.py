@@ -23,6 +23,7 @@ from dotenv import load_dotenv
 
 from arrt.counting import agree
 from arrt.defaults import (
+    DEFAULT_MAT_CANDIDATES_ESTIMATE_USD,
     DEFAULT_PREVIEW_MAX_BYTES,
     DEFAULT_SOURCE_ORDER,
     DEFAULT_WALL_NAME,
@@ -97,10 +98,15 @@ DEFAULT_ACQUISITION_USER_AGENT: Final[str] = "arrt (+https://github.com/brooksta
 #: that contains it.
 DEFAULT_TILE_BINARY: Final[str] = "dezoomify-rs"
 
-#: The largest tiled image to assemble, per side. Carried forward from the 2024
-#: pipeline, which ran the wall at this ceiling for two years — a 4K canvas needs
-#: far less, and the headroom is what lets a future panel or a crop use the same
-#: master rather than re-acquiring it.
+#: The largest original to hold, per side, from either fetch route: the tiled
+#: fetch assembles no more, and a direct fetch's image over it is reduced to it
+#: if it is a JPEG and refused if not. It also sets how many pixels the process
+#: decodes at all (`imaging.bound_decodes`: four times its square, and never
+#: fewer than Pillow's default decodes, so held originals still open). Carried
+#: forward from the 2024 pipeline, which ran the wall at this ceiling for two
+#: years — a 4K canvas needs far less, and the headroom is what lets a future
+#: panel or a crop use the same master rather than re-acquiring it. The name is
+#: the tiled route's, from before it bounded both.
 DEFAULT_TILE_MAX_PIXELS: Final[int] = 8192
 
 #: How long one tiled fetch may run before it is abandoned. Generous because it
@@ -214,12 +220,13 @@ DEFAULT_PHASE2_SEARCHES_PER_WORK: Final[int] = 2
 #: tokens rather than to a separate account, so one ceiling covers both.
 #:
 #: **This is a price for one back-end, not for searching in general**, and it has
-#: to agree with `DEFAULT_DISCOVERY_SEARCH_ENGINE`. Parallel bills $0.001;
-#: Exa and Perplexity bill $0.005 for the same request. Changing the engine
-#: without changing this leaves every pre-run estimate wrong by five times in
-#: whichever direction, on the one figure a curator uses to decide whether to
-#: authorise a run.
-DEFAULT_SEARCH_COST_USD: Final[str] = "0.001"
+#: to agree with `DEFAULT_DISCOVERY_SEARCH_ENGINE`. Parallel billed $0.005 a
+#: request when it was last measured, on 2026-12-22, flat at one result and at
+#: ten (`openrouter-api-findings.md` § The paid drift probes, by hand, which the
+#: config tests read this figure from). Back-ends are priced apart, so a
+#: deployment that changes the engine re-measures this rather than assuming the
+#: same fee, or every pre-run estimate is priced for a back-end the run does not use.
+DEFAULT_SEARCH_COST_USD: Final[str] = "0.005"
 
 #: What the discovery model costs per million tokens, in USD.
 DEFAULT_INPUT_COST_USD_PER_MTOK: Final[str] = "0.14"
@@ -273,18 +280,19 @@ DEFAULT_DISCOVERY_MAX_OUTPUT_TOKENS: Final[int] = 8_000
 #: ten results, so a lower number saves nothing and sees less.
 DEFAULT_DISCOVERY_SEARCH_RESULTS: Final[int] = 10
 
-#: Which web-search back-end phase 1 pins. **Chosen on cost, because quality did
-#: not discriminate** — the reverse of what the cost analysis predicted. Across
-#: sixteen "resolve a named work to the museum that holds it" cases and a
-#: recency-bound intent, Exa, Parallel and Perplexity each found the holding
-#: institution every time and returned the same share of in-period citations.
-#: Parallel bills $0.001 per request against $0.005 for the other two, which made
-#: the measured run four times cheaper for identical results.
-#:
-#: Pinned rather than left empty because the provider's default follows the
+#: Which web-search back-end phase 1 pins. **Pinned so that a model change
+#: cannot change how the product searches**: the provider's default follows the
 #: *model*, so an unset engine makes the search back-end a side effect of
-#: `DISCOVERY_MODEL` and a model change silently changes how the product
-#: searches.
+#: `DISCOVERY_MODEL`.
+#:
+#: Why this back-end: across sixteen "resolve a named work to the museum that
+#: holds it" cases and a recency-bound intent (2026-08-02), Exa, Parallel and
+#: Perplexity each found the holding institution every time and returned the
+#: same share of in-period citations, and Parallel then cost a fifth as much a
+#: request. On 2026-12-22 it billed $0.005, the fee the other two had billed in
+#: August; theirs were not re-measured, and the same calls still cost less in
+#: total through it than through Exa, by an amount nobody recorded. So its price
+#: advantage per request is no longer measured.
 DEFAULT_DISCOVERY_SEARCH_ENGINE: Final[str] = "parallel"
 
 #: Which model chooses mat colours. A **floating** alias for the same reason
@@ -478,6 +486,10 @@ class Settings:
     mat_model: str = DEFAULT_MAT_MODEL
     mat_max_output_tokens: int = DEFAULT_MAT_MAX_OUTPUT_TOKENS
     mat_image_max_edge: int = DEFAULT_MAT_IMAGE_MAX_EDGE
+    #: What *Ask for three…* is shown to cost before it is pressed
+    #: (`MAT_CANDIDATES_ESTIMATE_USD`): a bound for the configured mat model, shown
+    #: as its tier, and never a limit (`DEFAULT_MAT_CANDIDATES_ESTIMATE_USD`).
+    mat_candidates_estimate_usd: Decimal = Decimal(DEFAULT_MAT_CANDIDATES_ESTIMATE_USD)
     #: The key everything paid runs through. Optional: a deployment without one
     #: serves the whole catalogue and refuses only to *start* a discovery run,
     #: which is a far better failure than refusing to boot.
@@ -498,6 +510,7 @@ class Settings:
     #: identifier, or a default pretending to be one, would misrepresent whoever
     #: runs this to a third party. Unset switches matching off, and the registry
     #: features say so.
+    #: Wikipedia is asked under it too.
     wikidata_user_agent: str | None = None
     #: Which model Ask's agent runs on (`ASK_MODEL`).
     ask_model: str = DEFAULT_ASK_MODEL
@@ -597,7 +610,7 @@ class Settings:
 
     @property
     def tile_cache_path(self) -> Path:
-        """Working space for tiled fetches, reclaimed per work as each completes."""
+        """Working space for tiled fetches: reclaimed per work as each completes, and swept of tiles no retry will use."""
         return self.art_root / TILE_CACHE_DIRNAME
 
     @property
@@ -693,6 +706,7 @@ class Settings:
             # request reserving nothing is refused by the provider, not run free.
             mat_max_output_tokens=_positive_int("MAT_MAX_OUTPUT_TOKENS", DEFAULT_MAT_MAX_OUTPUT_TOKENS),
             mat_image_max_edge=_positive_int("MAT_IMAGE_MAX_EDGE", DEFAULT_MAT_IMAGE_MAX_EDGE),
+            mat_candidates_estimate_usd=_priced("MAT_CANDIDATES_ESTIMATE_USD", DEFAULT_MAT_CANDIDATES_ESTIMATE_USD),
             openrouter_api_key=os.environ.get("OPENROUTER_API_KEY") or None,
             monthly_budget_usd=monthly_budget_usd,
             source_order=_names("SOURCE_ORDER", DEFAULT_SOURCE_ORDER),

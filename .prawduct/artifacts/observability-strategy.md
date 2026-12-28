@@ -236,16 +236,22 @@ between planes.
 > | `phase_two.unanswerable` | no wired image source can look a work like this one up (Commons alone, for a work named by title); the work stays pending. Kept apart from `phase_two.unreachable`, which says a source was down |
 > | `image_pool.unreachable` | one image source of several could not be asked about a work, naming the source; the others' answers stand, and the work waits unless one of them found an instance that clears the floor |
 > | `commons.not_raster` | the image a Wikidata item names on Commons is not a picture the acquisition path can decode (SVG, PDF, video), naming its type; the work is answered as having none there |
-> | `get.asked` | a Get was asked for, with the run it started (`started_run_id`), the theme its accepted works join (`destination_theme_id`, null for the default), how many works it chose and how many it skipped for each reason |
+> | `get.asked` | a Get was asked for, with the run it started (`started_run_id`), the theme its accepted works join (`destination_theme_id`, null for the default), how many works it chose, how many it skipped for each reason, and `keep`, whether it asked for what it finds to be kept on sight |
+> | `keep.settled` | what became of a work somebody pressed *Keep* on: accepted, or waiting in New arrivals with `not_kept_because`. The line to look for when a kept picture did not arrive |
+> | `keep.not_asked` | a kept work's search could not ask every museum and found no copy of the picture: which (`sources`), how often it has been asked again (`times_asked_again`) and when it is next (`asked_again_at`, null when it is not) |
+> | `keep.not_searched_again` | the searches owed to kept works could not be started (`run_id`, `works`), with why; the works stay due and the next pass tries again |
+> | `catalogue.note_set` | a work's private note was set or cleared, by the work's id; the words are never logged |
+> | `source.plugin_facts_refused` | at WARNING: a plugin's facts about a work were not of a kind Arrt can keep, with why; the image is kept without them (`source-plugins.md`) |
 > | `phase_two.verdict_stands` | a resolution finished against a work the curator had already decided; the result is reported, not applied |
 > | `phase_two.preview_too_large` | a provider's preview body passed the size ceiling and the read was abandoned, naming the URL and the ceiling. Distinct from `preview_failed`, which is a preview that could not be fetched at all — this one *was* being served, and the far end was sending more than a thumbnail. Both leave the card falling back to the source URL, so the log line is the only place the difference is visible |
 > | `picture.kept` / `picture.absent` | whether a review card will have a kept picture to show: `picture.kept` names the store path and the bytes of each tier written; `picture.absent`, at INFO, names a source's reason none was kept (it returned nothing or raised, or the bytes are not a picture). A failure of this machine's own disk is not a miss and is never logged as one: see `picture.unreadable` and `picture.unwritable` below. Replaced `preview.cached` / `preview.absent` on 2026-10-06 |
 > | `run.completed` | the run's works split into resolved, unresolved and unreachable |
 > | `look.started` | a look queued an ask at one or more image sources (`providers`) for a work (`work_title`); not logged when every source's answer is still kept, so a quiet reload is visible as the absence of this line |
-> | `look.source_answered` | one source answered a look: its `state` (`found`, `holds_none`, `refused`, `cannot`), how many finds it holds (`found`), `refused_at`, and `registry_unavailable`: true when Wikidata could not be asked which pages describe the work, or its creators' names, so the judge decided without them and a "none" is kept ten minutes rather than six hours. Phase 2's own `phase_two.not_the_work` lines appear beside it, since the look judges with phase 2's judge |
+> | `look.source_answered` | one source answered a look: its `state` (`found`, `holds_none`, `refused`, `cannot`), how many finds it holds (`found`), `refused_at`, and `registry_unavailable`: true when Wikidata could not be asked which pages describe the work, or its creators' names, so the judge decided without them and the answer, whatever it found, is kept ten minutes rather than six hours. `left_uncompared` *(2026-12-24)* is true when a scan was not compared with the work's picture for want of Commons, Wikidata or time (`likeness.compared` says which), and the answer is kept ten minutes for that too. Phase 2's own `phase_two.not_the_work` lines appear beside it, since the look judges with phase 2's judge |
 > | `look.source_unreachable` | at WARNING: a source could not be asked for a look, with its `reason`; kept for ten minutes and asked again after, never recorded as holding nothing. Also, with a traceback, when a finder or the judge raised something unexpected, and when the thread asking a source stopped or could not be started, whose waiting asks are all answered this way |
 > | `look.abandoned` | a queued ask was dropped before it started: nobody had polled the work for 20 seconds (`unwatched`), or the look was no longer kept (`forgotten`) |
 > | `look.picture_served` | a look's picture was served from the picture store, by `key` and `size`; the store's own `picture.kept` / `picture.absent` say whether it had to be fetched |
+> | `picture_mat.unavailable` | at WARNING: the small copy a registry work's mat is read off could not be fetched from Commons, with why; its page keeps the ground for a work with no mat, and the next to show it asks again |
 >
 > **The supplement's events, which are a separate subsystem.** A run may offer
 > works from a wired collection when phase 2 cannot confirm what phase 1 named,
@@ -275,6 +281,29 @@ between planes.
 > | `acquisition.source_read` | a plugin's reader turned a source's URL into what to fetch, naming the plugin, the recorded URL, the URL actually fetched, and whether it was tiles or a direct image |
 > | `acquisition.unclaimed` | a source was fetched as recorded because no installed plugin claims its URL. Ordinary for a 2024 seed row or a Commons image URL; the line that traces a source whose plugin was uninstalled, since nothing else can tell that case apart |
 > | `acquisition.deployment_fault` | acquisition refused before it started for a reason no source is at fault for — a full disk, a missing binary, a source whose plugin is installed and not loaded (`SourcePluginUnavailable`). **At ERROR, and for these three conditions it is the only journal signal there is**: unlike a failed fetch, which is recorded against the source and readable afterwards, these reach the caller as a refusal the tool boundary answers without logging — and the person who can fix them is not the one holding the tool result. **Emitted by `AcquisitionService` at the raise, so the signal follows the condition and not the route in** — every caller gets it, and a surface added later inherits it rather than inheriting silence. The operator-facing *remedy* is held once beside the conditions, in `DEPLOYMENT_REMEDIES` (`library/acquisition/service.py`): the acquisition queue pauses on these conditions (`acquisition.queue_paused`, naming the condition), and the Work page, Activity › Queue and MCP's `get` all show the pause with that remedy (since 2026-10-02, `build-plan-after-review.md` Chunk 02; until then `retry_acquisition`'s three `except` clauses wrote it). (Until 2026-08-05 the line was emitted by that binding instead, so it existed only where acquisition was driven over MCP. Harmless while MCP was the only caller and a trap the moment it was not.) |
+> | `acquisition.acquired` | INFO: a work now holds the image fetched: `artwork_id`, `provider`, `outcome` (`ok` or `partial_tiles`), `byte_size`, `width`, `height`, and `reduced`, whether it was a JPEG held at the pixel ceiling. The success count; without it, a day's acquisitions could be counted only from the queue's passes |
+> | `acquisition.kept_held` | INFO: a refetch came back partial and the complete image the work holds was kept (`artwork_id`, `provider`, `outcome`) |
+> | `acquisition.unreadable` | WARNING: the fetched bytes are not an image this server reads, with the traceback and the `error`'s type; recorded against the source as `acquisition.failed` of kind `unreadable` too. A type no museum's bytes would cause (a `TypeError`) is this server's own fault |
+> | `acquisition.tiles_partial` | INFO: a tile fetch came back with `tiles_fetched` of `tiles_expected`; the work is held and shown, and a Retry may fill it |
+> | `acquisition.tiles_uncounted` | WARNING: the tile fetcher wrote an image and said nothing of its tiles (`returncode`), so it is recorded as partial, the claim that is never silently wrong |
+> | `acquisition.direct_raised` | WARNING: a direct fetch raised (`error`, its type, and `failure_kind`), with the traceback; recorded as `acquisition.failed`. The kind says which end: the source's (`unreachable`, an HTTP kind, `url_refused`, `redirect_refused`), this server's folder (`not_written`), or neither (`unexpected`: this server's own code or wiring) |
+> | `acquisition.cleanup_failed` | WARNING: a staged or unusable file (`file`, its name) could not be removed (`errno`). Never read again, and swept when stale; a stream of these is a disk or permissions problem |
+> | `mat.model_unanswered` / `mat.model_unreachable` | INFO: the vision model's call ended with no cost said, or could not be made (`image`, and `error` for the second); the mat falls back |
+> | `mat.asked_again` | INFO: the model answered below the lightness floor (`hex_rgb`, `lab_l`) and is asked once more, a second billed call |
+> | `mat.fell_back` | INFO: the mat is the dominant colour, not the model's (`image`, and `why`, the reason's name in lower case: `not_configured`, `unanswered`, `unreachable`, `unusable`, `too_dark_twice` and the rest of `_Why`, `library/acquisition/mat.py`). How often a mat falls back, and why, is a count of this |
+> | `mat.lifted_to_floor` / `mat.held_at_ceiling` | INFO: a derived colour was moved to the lightness floor, or held at the corpus ceiling (`derived_l`, `lab_l`), which `method` cannot say |
+> | `mat.candidates_offered` | INFO: a curator's *Ask for three…* was answered (`image`, `offered`, how many colours, and `lifted`, how many were below the floor and lifted to it) *(backlog wave 2, #379)* |
+> | `mat.candidates_unusable` / `mat.candidates_unanswered` / `mat.candidates_unreachable` | INFO: asking for three answered with nothing usable, ended with no cost said, or could not be made (`image`, and `error` for the last); the curator is told, and the spend of the first two is recorded |
+>
+> **A work's commentary written** *(backlog wave 2, 2026-12-22, #126)*: INFO
+> `catalogue.commentary_set` names the work (`artwork_id`) and the commentary's
+> length (`characters`, 0 when cleared), never its words; a write of what the work
+> already carries logs nothing.
+>
+> **Every journal line acquisition writes names its event**:
+> `arrt/tests/unit/test_acquisition_events.py` reads each `log` call under
+> `library/acquisition/` and fails on one with no `extra={"event": ...}` written
+> at the call, so each question above is a count of one event.
 >
 > **`phase_two.not_the_work` is the one to read first when a run comes back
 > emptier than expected.** It carries the museum's own title and artist beside the
@@ -342,9 +371,55 @@ between planes.
 > | `topics.sweep_unavailable` | WARNING | Wikidata could not be asked; nothing was replaced, and the due works are asked again next pass. Not followed by `topics.swept` |
 > | `topics.sweep_error` | ERROR | a whole pass raised, with its traceback; the loop continues |
 > | `topics.sweep_wedged` | WARNING | shutdown asked the sweep to stop and it did not within five seconds |
+> | `identity.matched` | INFO | before each topic pass, the server matched the library's works and artists to Wikidata (`IdentityService.match`): how many of each were matched, ambiguous, unknown or unchanged since last asked, and the works with no museum identifier. Logged on every pass, including one that matched nothing; the hand-run `python -m arrt.identify` logs it too |
+> | `identity.match_unavailable` | WARNING | Wikidata could not be asked while matching. A failure among the works' questions writes no work. Any failure in the artists' half is preceded by `identity.matched`, with `interrupted` true and the counts so far (the works matched included); a failure part way through the name searches also writes and remembers the artists decided before it. The topic pass still runs, and the next pass asks what was not answered |
+> | `identity.match_error` | ERROR | matching raised, with its traceback; the topic pass still runs, and the next pass tries again |
 >
 > At a daily interval `topics.swept` is one line a day plus one per acceptance or
 > QID change, so its absence over a day is the signal that the sweep died.
+
+> **The label facts job's events, added 2026-12-23** (`library/services/fact_sweep.py`,
+> `build-plan-art-first.md` Chunk 02). It fills what a held work's label leaves
+> empty, when a work is accepted, when an item changes, and daily. Its failure mode
+> is any periodic job's: new works stay undated and undescribed.
+>
+> | Event | Level | Says |
+> |---|---|---|
+> | `facts.off` | INFO | logged **once, at start**: no image source is installed and `WIKIDATA_USER_AGENT` is unset, so there is nobody to ask |
+> | `facts.swept` | INFO | a pass finished: works asked about, works filled, facts written, works waiting for a source to answer, and whether Wikimedia's silence ended it early. Logged on every pass, including one that asked nothing |
+> | `facts.work_filled`, `facts.artist_filled` | INFO | which facts one source wrote, by field name, and to which work or artist; an acceptance logs them too |
+> | `registry.size_implausible` | INFO | Wikidata's size of a work cannot be right (a side no work has, or a shape its picture has not, where it is no sculpture or other object, whose photograph has a shape of its own), so it is left off the label, or off the page of a work not held, which logs it too: the item, and the size as recorded |
+> | `registry.last_answer` | WARNING | Wikidata could not be asked again for an answer it was time to ask for again (one with a picture Commons had not said anything of), so a page shows the last one |
+> | `facts.taken_back` | INFO | a person corrected a work's or an artist's Wikidata item, and these facts, by field name, went with the old one; the pass the correction wakes fills them from the new |
+> | `facts.lookup_unavailable` | WARNING | Wikidata or Wikipedia could not be asked about one work, which a pass within minutes asks again; three in a row end the pass |
+> | `facts.work_failed` | ERROR | one work raised, with its traceback; the pass goes on, and takes that work last from then on |
+> | `facts.sweep_error` | ERROR | a whole pass raised, with its traceback; the loop continues |
+> | `facts.sweep_wedged` | WARNING | shutdown asked the job to stop and it did not within five seconds |
+
+> **What a scan shows, added 2026-12-24** (`library/services/witness.py`,
+> `build-plan-art-first.md` Chunk 15). A scan is compared with the picture Wikidata
+> names for its work before a Keep takes it. The failure mode is Keeps
+> that all wait in New arrivals as `not_compared`, which says only that nothing could be
+> said of any scan. **Which of its causes it was is `reason` in `likeness.compared`**: one
+> work's own (`no_picture`, `picture_doubted`, `size_at_odds`, `another_side`), or something failing for every
+> work (`commons_silent`, `wikidata_silent`, or `no_preview` throughout).
+>
+> | Event | Level | Says |
+> |---|---|---|
+> | `likeness.compared` | INFO | what was said of one scan, once each time it is compared, by a Get, a look or a Keep pressed on a waiting work: the work (`qid`), the scan (`image_url`), `shows_picture` (true, false, or null when nobody can say), and the `reason` that settled it. True: `lies_over`. False: `out_of_shape` (not the shape of the work's recorded size) or `unlike` (it cannot be laid over the picture). Null: `another_side` (of a thing in the round), `size_at_odds` (the picture and the recorded size disagree, so neither is believed), `no_picture` (Wikidata names none, or no item is known), `picture_unreadable` (what Commons has cannot be opened here, or is too large to), `commons_silent`, `wikidata_silent` (while the named picture cannot be had, the recorded size, which it would have checked, refuses nothing either), `no_preview` (the scan's small copy is not kept here), `preview_unreadable`, or `out_of_time` (a look's bound). `alike` and `stretch` where the two were laid over each other, against `ALIKE` and `STRETCH` in `likeness.py`: a near miss reads apart from another picture |
+> | `likeness.no_reference` | WARNING | Commons could not give the picture a work's scans are compared with, and why; it is asked again after a minute |
+
+> **The palette's events, added 2026-12-14** (`library/acquisition/preparation.py`
+> and `queue.py`, `build-plan-artist-identity-and-facets.md` Chunk 03). A work's
+> palette is read from its master by preparation, free; its failure mode is a
+> Palette group on the Artworks rail that is missing works, with nothing else
+> wrong.
+>
+> | Event | Level | Says |
+> |---|---|---|
+> | `preparation.palettes_queued` | INFO | at start, how many accepted works with a master and no palette by today's rule were queued to have it read. Expect every prepared work on the first start after the rule ships or changes, and few after: a work whose master cannot be read, or whose every palette value is already held from another source (so no row of the rule's is written), is queued on every start, a free read each |
+> | `preparation.palette_read` | INFO | one work's palette was read from its master: the values, and how many of the rule's rows were withdrawn and written |
+> | `preparation.palette_unreadable` | WARNING | a work's master could not be read for a palette; the work is prepared anyway and is queued again at the next start |
 
 > **The acquisition queue** (`library/acquisition/queue.py`, since 2026-10-02,
 > `build-plan-after-review.md` Chunks 01-02) fetches and then prepares each
@@ -355,18 +430,37 @@ between planes.
 > | Event | Level | Says |
 > |---|---|---|
 > | `acquisition.queue_pass` | INFO | a pass finished: how many works were due, acquired, failed, given up on and waiting, and the pause it ended in if any. Logged on every pass, including one with nothing due |
-> | `acquisition.queue_failed` | INFO | one work's attempt failed; it names the try and when the next is due |
-> | `acquisition.queue_gave_up` | WARNING | a work failed its last try and waits for Retry |
+> | `acquisition.queue_failed` | INFO | one work's attempt failed; it names the try and when the next is due, and its `failure_kind` when the failure is the schedule's (below) |
+> | `acquisition.queue_gave_up` | WARNING | a work failed its last try and waits for Retry; `failure_kind` as above |
 > | `acquisition.queue_paused` | WARNING | a deployment fault (`DEPLOYMENT_FAULTS`) paused every fetch, naming the condition; Activity › Queue and the Work page show it with its remedy |
 > | `acquisition.queue_host_fault` | ERROR | a fault of the host's, met in the middle of one work (a full or read-only disk, `ENOSPC` or `EROFS`; or a `StorageFault`, which the store raises for a fault of the database itself, a lock another process holds included), with its traceback and the `condition` the pause is named by. The queue pauses and the work's failure count is left as it was, since the same fault would meet every work behind it. A locked database pauses it too, and the queue tries again after fifteen minutes or on the next wake |
 > | `acquisition.queue_unexpected` | ERROR | an error nothing anticipated, from one work's attempt, with its traceback; it counts as that work's failure |
 > | `acquisition.queue_error` | ERROR | a whole pass, or the wait for the next work, raised, with its traceback; the queue pauses and the loop continues |
 > | `acquisition.queue_retry` | INFO | a curator or an agent asked for a work again |
 > | `acquisition.queue_wedged` | WARNING | shutdown asked the worker to stop and a fetch was still running after five seconds |
+> | `acquisition.missing_files_queued` | INFO | at start, how many accepted works were queued because a file their rows name is not on disk: `originals` (fetched again from the Original's source) and `masters` (made again). Expect zero, and every work after a restore without the image tree; a work the queue already held is not counted |
+> | `acquisition.tile_cache_swept` | INFO | at start and after each pass, what the sweep of `tile-cache/` kept and removed: `kept`, `kept_bytes`, `removed`, `removed_bytes`, and `unremovable`, the entries it could not remove. Kept is the tiles of fetches the queue will retry on its own and of partial images, each changed within the week (`operational-spec.md` § Routine Operations, Add disk headroom) |
+> | `acquisition.tile_cache_unremovable` | WARNING | one source's cached tiles could not be removed (`entry`, `errno`): a permissions problem or a read-only mount. The sweep goes on with the rest and tries again after the next pass |
+> | `acquisition.tile_cache_sweep_failed` | ERROR | a sweep raised, or could not list `tile-cache/` at all (`errno`; swept as empty, so the start goes on serving), with its traceback. The queue is not paused, since a sweep costs disk and not fetches; it sweeps again after the next pass |
 >
 > `acquisition.queue_pass` is at least one line a day and one per acceptance, so
 > its absence over a day, or after an acceptance, is the signal that the worker
 > died.
+
+> **Today's finds' events, added 2026-12-23** (`library/services/finds.py`,
+> `build-plan-art-first.md` Chunk 03). A daily job gathers the works not held that
+> the first page offers. Its failure mode is that page saying *gathering* for
+> ever, or showing the last thing it had.
+>
+> | Event | Level | Says |
+> |---|---|---|
+> | `finds.off` | INFO | logged **once, at start**, when `WIKIDATA_USER_AGENT` is unset: the job is not started |
+> | `finds.gathered` | INFO | a pass finished: the days gathered with how many works each holds, and why there was nothing, when there was not. Logged on every pass, including one with nothing to do |
+> | `finds.unavailable` | WARNING | Wikidata could not be asked for some of a day's works; what the rest gave is used, and a day left short is gathered again within the hour |
+> | `finds.error` | ERROR | a whole pass raised, with its traceback; the loop continues |
+> | `finds.wedged` | WARNING | shutdown asked the job to stop and it did not within five seconds |
+> | `picture-mats.failed` | WARNING | the mat of a work not held could not be worked out, for a reason other than Commons being out of reach; its page keeps the ground for a work with no mat |
+> | `beyond.failed`, `beyond-facts.failed` | WARNING | one question of *Beyond* a work failed; the page shows the rest |
 
 > **The kept answers file's events, added 2026-10-02** (`persistence/kept.py`).
 > The file is disposable and every way it fails is a miss, so a page never
@@ -721,7 +815,7 @@ was.
 
 | Event | Level | Says |
 |---|---|---|
-| `acquisition.failed` | INFO | a fetch failed with a classified outcome, naming `outcome` and `plugin` (`library/acquisition/service.py`) |
+| `acquisition.failed` | INFO | a fetch failed with a classified outcome, naming `outcome` and `plugin` (`library/acquisition/service.py`), and `failure_kind`, the kind of failure it was (`FailureKind`, `persistence/records.py`: `unreachable`, `http_missing`, `too_large`, `url_refused` and the rest), null for an outcome that classifies it alone. A count of one kind at one plugin over a day answers "is this museum down, or its links gone, or its images too large" without reading the words, which carry each work's address |
 | `acquisition.queue_failed`, `acquisition.queue_gave_up` | as above | now carry `outcome` and `rule`, the retry rule the outcome chose (`RETRY_RULES`, `library/acquisition/queue.py`) |
 | `image_pool.link_gone` | INFO | a source answered that every page the work's Wikidata item links at it is gone (interface 1.6), named apart from could-not-be-asked |
 | `image_pool.owed` | INFO | phase 2 stopped waiting for a source at the look's 30 s window; its answer is owed to the work's search record |
@@ -734,7 +828,7 @@ was.
 | `spend.cost_unknown` | WARNING | a paid call was sent and never said what it cost; its spend row is recorded with cost unknown (`spend_id`, `category`, `model_id`, `run_id`) |
 | `feeds.reconciled` | INFO | the periodic reconciliation corrected a feed: `walls`, `republished`, `refused`, `cause`, `startup` (`programming/feeds.py`) |
 | `feed.over_bound` | WARNING | a feed would exceed the contract's `max_bytes` and was not published; the wall keeps its old feed; said once per wall |
-| `scheduler.pass` | INFO | now also once per pass for the job `feeds`, which reconciles at the first pass and every sixth (`RECONCILE_EVERY_PASSES`, thirty minutes); its counts are walls looked at, walls rewritten and works refused |
+| `scheduler.pass` | INFO | now also once per pass for the job `keeps`, which searches again for the kept works that are due, at most five a pass (`ASKED_AGAIN_PER_PASS`), and for the job `feeds`, which reconciles at the first pass and every sixth (`RECONCILE_EVERY_PASSES`, thirty minutes); its counts are walls looked at, walls rewritten and works refused |
 | `client.request_refused`, `client.token_issued` | WARNING, INFO | gain the `event` field they lacked (`programming/access.py`) |
 
 Ask's reply line (`arrt.ask`, § Signals) gains `unanswered=`: the model calls that
@@ -776,6 +870,27 @@ search record (`data-model.md` § SourceSearch).
 | `client.report_refused` | WARNING | a Player's client heartbeat was refused, with `client_id` and `problem`; once per run of one problem, so a Player sending the same refused report every cycle writes one line (`arrt/src/arrt/programming/clients.py`). uvicorn's access line for each `400` is kept as before |
 | `feed.over_bound` | WARNING | unchanged, and now beside the trouble above: said once per wall until a feed of the wall is written again |
 
+### A heartbeat is aged by when it arrived
+
+**Every heartbeat the server keeps, the wall's and the client's, carries the
+instant the server received it**, as `received_at`, written into the kept file
+over any a Player sent (`RECEIVED_AT_KEY`,
+`arrt/src/arrt/programming/manifest/heartbeat.py`). Every age the panel states,
+every Player's `since`, a silent wall's *Not heard from since*, and every showing
+Walls and *Last shown* read is counted from it, so a Pi with no clock battery,
+booted on its last saved time a week stale and reporting before NTP corrects it,
+reads as reporting from its first report. A file kept before the server wrote
+receipts is aged from its `reported_at`, as it always was. `reported_at` stays
+the Player's, required, and is read beside the receipt to tell a clock fault, which
+`player-contract.md` § Time promises the server can: the same clock picks the slot
+the Player's screen shows. A key in the file rather than its modification time,
+because a copy or a restore of `ART_ROOT` moves the second.
+
+| Event | Level | Says |
+|---|---|---|
+| `client.clock_skew` | WARNING | a Player's client heartbeat says a `reported_at` more than 120 seconds (`CLOCK_SKEW_SECONDS`) from when it arrived, with `client_id`, `skew_seconds` (negative behind), `reported_at` and `received_at`; once per episode, which ends at the first report within the bound (`arrt/src/arrt/programming/clients.py`). Kept in memory, so a restart says a clock still wrong once more |
+| `wall.clock_skew` | WARNING | the same for a wall's heartbeat, with `wall_id` in place of `client_id` (`arrt/src/arrt/programming/reports.py`) |
+
 ### What Arrt tells Heresay (2026-11-29, #451)
 
 **Status's Heresay panel, and `heresay` on `GET /api/health` and `art_display(action='status')`**
@@ -784,7 +899,7 @@ the age of the oldest; what Heresay refused, kept with its codes for the record 
 arrt heresay` lists them by code); what was sent, when last, and the bytes kept of it for a
 replay (`sent_bytes`), which no cap bounds; and whether sending is `off`, `starting`, `sending`
 (from the handshake on, and again once an item goes after a wait), `waiting` (with why, and
-when it tries again: `retry_at`, `retry_in_seconds`) or `stopped` (with why, and that a
+when it tries again: `retry_at`, `retry_in_seconds`, which hold a wait Heresay asked for, up to a day) or `stopped` (with why, and that a
 restart is what sends again). With sending off it
 is the one place a person sees how much waits, since the queue fills regardless. An
 observation with its ages, never a verdict, except one: **a stopped sender is a trouble**
@@ -806,10 +921,101 @@ never fail a read; the sender's say what it did with the queue:
 | `heresay.queue_failed` / `heresay.queue_full` / `heresay.queued` | WARNING / WARNING / INFO | the queue cannot be written, or is at its cap, so what the sources read is not kept for Heresay; then written again, with the counts missed so far. Said once per change of state, not per read (`persistence/heresay_outbox.py`) |
 | `heresay.connected` | INFO | the handshake passed, naming Heresay's `environment` and `product` (the product a deployment's key belongs to, checked at the first send) |
 | `heresay.sent` | INFO | once per pass over the queue that sent anything, with `count` |
-| `heresay.refused` | WARNING | Heresay refused one item with a code of its `caller` class, kept with its `code` for the record and never sent again, with `key` and `source` |
-| `heresay.unreachable` | WARNING | Heresay cannot take what waits for now, or the queue file is locked by another process; said once when a wait starts (again after an item has gone since), and the items stay queued |
+| `heresay.refused` | WARNING | Heresay refused one item with a code of its `caller` class, kept with its `code` for the record and never sent again, with `key` and `source`. A code the sender tries again whatever its class (`TRY_AGAIN` in `library/heresay/sender.py`) is not one |
+| `heresay.unreachable` | WARNING | Heresay cannot take what waits for now, or the queue file is locked by another process; said once when a wait starts (again after an item has gone since), and again where Heresay asks for a longer wait than the one it has; with `wait_seconds` and `retry_at`, since a wait Heresay asks for can last a day and Status forgets it at a restart. The items stay queued |
 | `heresay.stopped` | ERROR | the sender has stopped, with `problem`: Heresay refused the sender (the key, its role, its readers, the contract, the environment) or answered a code that is not retryable and not the caller's; nothing more goes until that is mended and the server restarted |
 | `heresay.sender_raised` | ERROR | the sender raised, with its traceback, and has stopped; Status says so as for `heresay.stopped` |
+| `heresay.backfill_plugin` | INFO | one line per plugin at the end of `python -m arrt heresay backfill`: `plugin`, `dry_run`, and the counts `read`, `told`, `not_told`, `gone`, `failed`, `set_aside`, `already`, `unreadable`, `would_read` (`library/heresay/backfill.py`) |
+| `heresay.backfill_page_failed` | WARNING | one page the backfill counted `failed`, with `plugin`, `page` (its address, scrubbed as every line is) and `error`: the museum could not be asked, its reader stopped at the answer it was given, or Heresay's queue was full, unwritable or held by the server; the page is not recorded as done, so the next run asks it again (`library/heresay/backfill.py`) |
+| `heresay.backfill_page_set_aside` | WARNING | the third run in which a page's reader stopped at a record that was told, in place of that run's `heresay.backfill_page_failed`, with `plugin`, `page`, `tries` and `error` (what the reader refused): no later run asks the page, and an operator puts it back (`operational-spec.md` § Telling Heresay, `library/heresay/backfill.py`) |
+
+### A wall's dark hours (2026-12-24)
+
+| Event | Level | Says |
+|---|---|---|
+| `wall.dark_hours_set` | INFO | a curator set or cleared a wall's dark hours: `wall_id`, `dark_from`, `dark_until`, both null when the wall is lit all day (`programming/walls.py`) |
+| `setting.not_followed` | ERROR | a setting was changed and what was built from the old value could not be rebuilt, with its traceback and `setting`: today the time zone, whose walls keep the nights they had until the next reconcile puts them right (`services/container.py`) |
+
+A wall republished because its nights were read in another zone says so at INFO, naming the zone and what noticed: the
+setting changing, a start, or the scheduled reconcile (`FeedPublisher.follow_time_zone`).
+
+### A household pass's neighbours (2026-12-22)
+
+A wall republished rebuilds every wall sharing a work with it (`FeedPublisher._write_v2`). A
+neighbour whose rebuild is refused (a `ServiceError`) keeps its feed and is said at WARNING
+after the pass, as before. One whose rebuild raises anything else is refused the same way, so
+the act asked for on the wall republished is still done, and said as it is caught:
+
+| Event | Level | Says |
+|---|---|---|
+| `household.neighbour_failed` | ERROR | a neighbour's rebuild raised an error nothing expected, with its traceback, `wall_id` (the neighbour) and `beside` (the wall republished); the neighbour keeps the feed it has (`_Household.build_neighbour`, `arrt/src/arrt/programming/feeds.py`) |
+
+### What the server says of itself: About, Logs and Tasks (2026-12-22)
+
+*(`build-plan-backlog-wave-2.md` Chunk 10.)* Three readings of the server's own
+state, each one service call (`arrt/src/arrt/services/system.py`) that the route
+and the MCP action both return, so the two answers are equal value for value
+(`arrt/tests/integration/test_system_reads.py`).
+
+**About** (`GET /api/system/about`, `art_display(action='about')`, the last
+section of System › Status): the package version, the commit the image was
+built from, when the server started and its uptime, the Python it runs, the
+Player manifest's schema and the source-plugin interface. The commit is the
+image's `ARRT_COMMIT` build argument, read at start (`arrt/Dockerfile`,
+`arrt/src/arrt/__main__.py`); an image built without it says *not recorded*,
+and a value that is not a hexadecimal commit is not recorded either, with one
+WARNING `system.commit_unreadable` naming its length, never the value. The art
+root is in the answer and the browser shows it only under `?debug`. Nothing else
+in it is a host, an address, a path or a key.
+
+**Logs** (`GET /api/system/logs?level=&limit=`, `art_display(action='logs')`,
+System › Logs): the newest lines since the server started, newest first, from a
+**ring of 2,000 records held in memory** (`logs.RING`, `RING_CAPACITY`),
+installed by `logs.configure()` on the root beside the journal's handler. The
+ring formats each record with the journal's own `JsonFormatter`, so `scrub` has
+already run on a line it holds: a URL's query string is cut there exactly as in
+the journal. It is bounded and drops the oldest. **It never blocks or fails a
+logging call**: a record it cannot format is dropped and counted (`unformatted`
+in the reading), and a reader parses the held lines outside the ring's lock, so
+a slow reader holds no logger up (`arrt/tests/unit/test_log_ring.py`). A
+restart empties it; the journal keeps every line, and the page says so. **The
+access line of a request the server answered (a status below 400) is left to the
+journal alone** (`logs.QuietAnsweredRequests`, a filter on the ring): the browser
+client's own requests for its scripts and readings were otherwise every line the
+page showed, as the UX walk of 2026-12-23 found; a refused or failed request
+keeps its line in both. A level
+narrows to that level and above, and a level or a limit outside 1 to 2,000 is
+refused by name.
+
+**Tasks** (`GET /api/system/tasks`, `art_display(action='tasks')`, System ›
+Tasks): every background job once it has started, in the order each started:
+its schedule in words, whether something can wake it early, the pass running now,
+the last pass's start, end, outcome (`ok`, `failed`) and what it did in the job's
+own sentence, and when the next is due. The four periodic jobs (the backup, the
+scheduler, the topic sweep, the acquisition queue) run on one loop,
+`arrt/src/arrt/periodic.py`, which reports each pass to the task board
+(`arrt/src/arrt/services/tasks.py`); the Heresay sender, which runs on the event
+loop, reports its own. A pass's detail is scrubbed as the journal is and bounded
+to 500 characters. **A task-board write that fails never stops a job**: it is
+logged and the job goes on (`arrt/tests/unit/test_periodic.py`,
+`arrt/tests/unit/test_task_board.py`). The board is in memory, so a restart
+lists each job afresh with no pass yet.
+
+**Each failure is logged once.** The loop logs a pass that raised something
+its job did not expect, with its traceback, at the job's own event; a failure
+the job names and logs itself (a backup's known failures, `backup.failed`) is
+not logged a second time, and the task board carries its outcome either way.
+
+| Event | Level | Says |
+|---|---|---|
+| `backup.pass_raised` | ERROR | a backup pass raised an error the writer does not name, with its traceback; the loop continues (a known failure is `backup.failed`, once) |
+| `backup.wedged` / `scheduler.wedged` | WARNING | shutdown asked the job to stop and its pass was still running after the job's join bound (`waited_seconds`); `topics.sweep_wedged` and `acquisition.queue_wedged` say the same, with the same field |
+| `scheduler.loop_raised` | ERROR | a scheduler pass raised outside the jobs it runs, with its traceback; the loop continues |
+| `topics.warm_error` | ERROR | warming the topics' read after a sweep raised, with its traceback; the sweep's own result stands |
+| `periodic.wait_raised` | ERROR | a job's wait for its next pass raised; the loop waits out its interval instead, so a broken wake cannot spin |
+| `periodic.on_failure_raised` | ERROR | what a job does after a failed pass (the queue's pause) raised; the loop continues |
+| `tasks.report_failed` | WARNING | the task board refused a job's report, with `task` and its traceback; the job goes on, and the page shows that pass as it last heard of it |
+| `system.commit_unreadable` | WARNING | `ARRT_COMMIT` held something that is not a commit, so About says it is not recorded |
 
 ### The panel shows staleness in absolute terms
 
@@ -1057,7 +1263,7 @@ signal exists:
 | The wired collection could not be browsed | `browse.unreachable` at WARNING, and nothing else — a supplement is swallowed so it cannot fail the run, which makes this line the only trace that one was attempted. **Distinguish it from a collection that answered and offered nothing**, which is `browse.offered` carrying `works_offered: 0` against a non-zero `collection_holds`: that is every candidate declined, and `browse.below_floor` / `work.suppressed` / `work.already_present` say which gate did it |
 | Display plane stalled or dead | Heartbeat stops advancing; panel shows its age |
 | TV unreachable | Heartbeat carries TV connectivity state; WARNING in the journal. **The panel renders the heartbeat's whole reported document as of 2026-08-05**, so this row and the two below it have a reader rather than naming a field nothing displayed |
-| E-paper panel not updating | Heartbeat carries its state, and the panel shows it — same mechanism as the row above, and no second contract. *(2026-10-08: the panel is a label output now, so its state is the client heartbeat's `label_outputs[].connected` — false for a panel that would not open or whose last draw failed — and no longer the wall heartbeat's `has_label_surface` / `label_surface_working`, which every wall reports false / null. Two things the wall heartbeat carried have no field there yet and are journal-only: why a panel would not open (`panel.unavailable`), and a geometry with no usable area (`label.unusable`, the panel still `connected`).)* **The journal answers the question the heartbeat cannot**, added 2026-08-13: the heartbeat is a snapshot of current state, so it can say the surface is working and never say *what it captioned*, and its `current_work_id` is the rotation's rather than the label's — the two disagree exactly when the label is wrong, which is the failure that matters. `label.drawn` names the work per draw, so the panel's history is reconstructable after the fact and joinable to `rotation.selected` |
+| E-paper panel not updating | Heartbeat carries its state, and the panel shows it — same mechanism as the row above, and no second contract. *(2026-10-08: the panel is a label output now, so its state is the client heartbeat's `label_outputs[].connected` — false for a panel that would not open or whose last draw failed — and no longer the wall heartbeat's `has_label_surface` / `label_surface_working`, which every wall reports false / null. Two things the wall heartbeat carried, why a panel would not open (`panel.unavailable`) and a geometry with no usable area (`label.unusable`, the panel still `connected`), are in the journal and, since contract 1.4.0, in the report too, as the label output's `problem`, which the Players screen states under the panel while the Player reports.)* **The journal answers the question the heartbeat cannot**, added 2026-08-13: the heartbeat is a snapshot of current state, so it can say the surface is working and never say *what it captioned*, and its `current_work_id` is the rotation's rather than the label's — the two disagree exactly when the label is wrong, which is the failure that matters. `label.drawn` names the work per draw, so the panel's history is reconstructable after the fact and joinable to `rotation.selected` |
 | **The panel is captioning, and nobody can read it** | `label.shrunk` at WARNING per draw, carrying the lines set below the floor as the catalogue spells them, the derived `floor_px` and the `smallest_px` actually set. **The only WARNING this plane emits about legibility, and the condition an accessibility ruling rests on.** Type never shrinks to fit — except for the facts that identify the work, which shrink rather than vanishing, because a name too small to read at 7 feet can still be read by somebody who steps closer. That exception is only safe because this line exists: illegible type fails invisibly, and a panel routinely setting names below the floor is a misconfigured device — too small a panel, or one read from further than `EPD_VIEWING_DISTANCE_INCHES` claims — which nobody discovers by eye. **INFO would have been wrong**: a dropped medium is the engine working as designed and a name below the floor is a deployment that cannot show its corpus. **Not episode-gated, unlike `label.failed`**: the shrunk set is per work rather than per device, so a gate would swallow a different label's shrink to spare a repeat of the first |
 | **The label surface has no usable area at all** | `label.unusable` at WARNING, added 2026-08-13, replacing the `label.drawn` that would otherwise claim a caption that is not there. Reachable rather than theoretical: the margin derives from the primary tier, which grows with viewing distance, so a device configured to be read from far enough away borders its own label out of existence. **It is guarded on facts having existed and not been placed**, because a work whose institution published no label text also lays out to nothing — and that is a fact about the record rather than about the device. **Episode-gated like `label.failed` and unlike `label.shrunk`**, and the split is the same one the `work_id` paragraph draws: a shrunk set belongs to one work, so a gate would swallow the next work's, while this is a statement about the surface and says the same thing whatever the wall shows. What causes it is a geometry setting, so it holds until somebody changes one — ungated, that is the same line some five hundred times a day at the default rotation, in the only channel this plane reports failure through. **The episode ends on `label.drawn` with no recovery line of its own**: a label actually placed is the proof, and that line already names it, where `label.recovered` exists only because `label.failed`'s success path is silent. **The heartbeat carries it too, added 2026-08-13, and the episode gate is why it must**: this row described the journal as the whole answer, and the one WARNING an episode emits can be hours scrolled away on a headless Pi while the panel has been blank throughout — so the condition is written to `last_error`, which the health panel reads every beat. **`label_surface_working` stays `true`** on that path, because the driver took the frame and the geometry is what failed; reporting the driver broken would send somebody to the panel wiring for a margin they can change in a config file |
 | **A name the line breaker split across rows** | `label.name_wrapped` at WARNING per draw, added 2026-08-13, carrying the line as the catalogue spells it, the row count and the wrap width. **The fault a person found by standing in front of the panel, and the channel that would have said it.** The wall drew `KATSUSHIKA,` / `Hokusai, Japanese` / `1760–1849` — every fact split mid-phrase, the comma that inverts the name stranded at a row end where the weight distinguishing it from a list separator cannot work — and nothing reported it: type was at its tier so `label.shrunk` was silent, every fact was placed so `label.truncated` was silent, and `label.drawn` said the panel was captioning the work. The name ladder exists to prevent this and normally does; reaching here means no arrangement of the name fitted, which is a fact about the *device* — too narrow a panel, or type calibrated for a reader further away — which is why it is a WARNING beside `label.shrunk` rather than an INFO beside `label.truncated`. **Load-bearing beyond its own report**: `legibility.MARGIN_TO_PRIMARY_RATIO` cites the ladder's wrap trigger to declare itself freely movable, and without this line the next margin, viewing-distance or panel change could put the fault back on the wall in silence |

@@ -1,10 +1,10 @@
-"""The product's name in the top bar goes home, as it does in every *arr app.
+"""The product's name in the masthead goes home.
 
-`information-architecture.md` § The *arr layout: the library is the home page,
-and the name in the top bar is a link to it. A link rather than a button
-(§ Direction, navigation is a link), so it opens in a new tab and copies as an
-address. Pressed on the home page itself it still returns the page to its
-unfiltered state, as the sidebar's own link does.
+`information-architecture.md` § The *arr layout: the home page is Today, and the
+name in the masthead is a link to it. A link rather than a button (§ Direction,
+navigation is a link), so it opens in a new tab and copies as an address. Pressed
+on the home page itself it still arrives there afresh, as every link to the page
+showing does.
 """
 
 import sys
@@ -27,11 +27,11 @@ import ux_walk  # tools/ is not a package; the path is inserted above
 #: routed tomorrow is in these tests the day it is routed.
 ROUTES = ux_walk.declared_routes(ux_walk.APP_JS.read_text(encoding="utf-8"))
 
-#: The home page: the first sidebar page in the table, which is where the
+#: The home page: the first listed page in the table, which is where the
 #: router decides it.
 HOME = next(key for key, route in ROUTES.items() if route.page)
 
-BRAND = ".topbar .brand a"
+BRAND = ".masthead .brand a"
 
 
 def address(route):
@@ -39,9 +39,9 @@ def address(route):
     return f"#{route.key}/not-a-real-id" if route.detail == "required" else f"#{route.key}"
 
 
-def test_home_is_artworks():
+def test_home_is_today():
     """The test's own premise, so a reordered table fails here by name."""
-    assert HOME == "collection"
+    assert HOME == "today"
 
 
 def test_the_name_is_a_link_to_the_home_page(ui, seeded_service):
@@ -53,7 +53,7 @@ def test_the_name_is_a_link_to_the_home_page(ui, seeded_service):
     expect(brand).to_have_attribute("href", f"#{HOME}")
     # Still not a heading: each screen's own heading is the page's one h1.
     # (After the brand itself is read, so the bar has been painted.)
-    expect(ui.page.locator(".topbar h1")).to_have_count(0)
+    expect(ui.page.locator(".masthead h1")).to_have_count(0)
 
 
 @pytest.mark.parametrize("route", list(ROUTES.values()), ids=list(ROUTES))
@@ -64,26 +64,20 @@ def test_the_name_goes_home_from_every_route(ui, seeded_service, route):
     ui.page.click(BRAND)
 
     ui.page.wait_for_function("(home) => window.location.hash === home", arg=f"#{HOME}")
-    ui.page.wait_for_function("() => document.title === 'Artworks - Arrt'")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_function("() => document.title === 'Today - Arrt'")
+    ui.page.wait_for_selector("#view h1:text-is('Today')", state="attached")
     # Focus on the view, as for any route change: left on the name, the next
-    # Tab would start in the top bar rather than in the page arrived at.
+    # Tab would start in the masthead rather than in the page arrived at.
     ui.page.wait_for_function("() => document.activeElement && document.activeElement.id === 'view'")
 
 
-def test_pressed_on_a_filtered_artworks_it_clears_the_filter(ui, seeded_service):
-    """No `hashchange` fires for an address already showing, so this is the
-    case only the click handler's `go` can answer: the filter must go."""
-    ui.open(f"#{HOME}?q=Nighthawks&sort=title")
-    ui.page.wait_for_selector("ul.grid li.card")
-    filtered = ui.page.locator("ul.grid li.card").count()  # one-shot: the size the cleared grid must exceed
+def test_pressed_on_home_with_something_in_its_address_it_clears_it(ui, seeded_service):
+    ui.open(f"#{HOME}?from=walls")
+    ui.page.wait_for_selector("#view h1:text-is('Today')", state="attached")
 
     ui.page.click(BRAND)
 
     ui.page.wait_for_function("(home) => window.location.hash === home", arg=f"#{HOME}")
-    ui.page.wait_for_selector("ul.grid li.card")
-    # More than the one work the search matched: the whole library is back.
-    ui.page.wait_for_function("(n) => document.querySelectorAll('ul.grid li.card').length > n", arg=filtered)
 
 
 def test_a_modified_click_is_left_to_the_browser(ui, seeded_service):
@@ -121,16 +115,12 @@ def test_on_a_phone_the_name_is_still_the_way_home(ui, seeded_service):
 
 def test_pressed_on_the_home_page_itself_it_arrives_afresh(ui, seeded_service):
     """The address does not change, so no `hashchange` fires and only the click
-    handler's `go` can repaint. A page arrived at afresh is out of Select mode,
-    with nothing ticked; one left alone keeps both."""
+    handler's `go` can repaint. A page arrived at afresh reads its day again; one
+    left alone would keep showing what was there."""
     ui.open(f"#{HOME}")
-    ui.page.wait_for_selector("ul.grid li.card")
-    ui.page.click("#view button.select-toggle")
-    ui.page.locator("ul.grid li.card input.tile-select").first.check()
-    expect(ui.page.locator("#view button.select-toggle")).to_have_text("Stop selecting", use_inner_text=True)
+    ui.page.wait_for_selector("#view h1:text-is('Today')", state="attached")
 
-    ui.page.click(BRAND)
+    with ui.page.expect_request("**/api/today"):
+        ui.page.click(BRAND)
 
-    ui.page.wait_for_function("() => document.querySelector('#view button.select-toggle')?.textContent === 'Select'")
-    expect(ui.page.locator("ul.grid li.card input.tile-select:checked")).to_have_count(0)
     assert ui.page.evaluate("() => location.hash") == f"#{HOME}"

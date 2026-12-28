@@ -14,7 +14,14 @@ import httpx
 import pytest
 
 from arrt import clock as ambient
-from arrt.persistence.records import AcquisitionMethod, FetchOutcome, QueuedAcquisition, RightsStatus, SourceClass
+from arrt.persistence.records import (
+    AcquisitionMethod,
+    FailureKind,
+    FetchOutcome,
+    QueuedAcquisition,
+    RightsStatus,
+    SourceClass,
+)
 
 
 @pytest.fixture
@@ -133,9 +140,19 @@ def test_a_failed_work_is_counted_on_the_listing_and_listed_under_its_cause_not_
     assert "Waiting" in titles
     assert not any(title.startswith("Failed") for title in titles), "a failed work was listed in line"
     assert (listing["total"], listing["failing"], listing["causes"]) == (already + 1, 3, 1)
-    # An unclassified failure (no outcome) is grouped by its words, and says it is: no outcome, plugin or museum.
+    # An unclassified failure (no outcome, no kind) is grouped by its words, and says it is: no outcome, plugin,
+    # museum or kind.
     assert causes["causes"] == [
-        {"cause": "reset.", "works": 3, "failed": 3, "gave_up": 0, "outcome": None, "plugin": None, "museum": None}
+        {
+            "cause": "reset.",
+            "works": 3,
+            "failed": 3,
+            "gave_up": 0,
+            "outcome": None,
+            "plugin": None,
+            "museum": None,
+            "kind": None,
+        }
     ]
     assert causes["total"] == 1
 
@@ -244,3 +261,28 @@ def test_what_a_failed_fetch_said_reaches_the_work_and_its_cause_names_the_outco
     ]
     members = http.get("/api/acquisitions/causes/works", params={"cause": causes[0]["cause"]}).json()
     assert sorted(entry["title"] for entry in members["works"]) == ["Unasked 0", "Unasked 1"]
+
+
+def test_works_that_failed_for_one_kind_at_one_museum_are_one_cause_naming_the_kind(http, accepted, store):
+    """Their words carry per-work detail (here, each image's address); the kind and the plugin are the group."""
+    works = [accepted(f"Missing {number}") for number in range(2)]
+    for number, work in enumerate(works):
+        store.set_queued_acquisition(
+            QueuedAcquisition(
+                artwork_id=work.id,
+                failures=1,
+                next_try_at=ambient.now() + timedelta(hours=1),
+                detail=f"the source raised HttpRefused: the source answered HTTP 404 for /iiif/{number}/full/max",
+                outcome=FetchOutcome.FAILED,
+                plugin="artic",
+                failure_kind=FailureKind.HTTP_MISSING,
+            )
+        )
+
+    causes = [each for each in http.get("/api/acquisitions/causes").json()["causes"] if each["kind"]]
+
+    assert [(each["kind"], each["outcome"], each["plugin"], each["museum"], each["works"]) for each in causes] == [
+        ("http_missing", None, "artic", "Art Institute of Chicago", 2)
+    ]
+    members = http.get("/api/acquisitions/causes/works", params={"cause": causes[0]["cause"]}).json()
+    assert sorted(entry["title"] for entry in members["works"]) == ["Missing 0", "Missing 1"]

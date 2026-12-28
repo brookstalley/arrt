@@ -39,16 +39,21 @@ from arrt import clock as ambient
 from arrt.library.acquisition.color import parse_hex, rgb_to_lab
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR
 from arrt.library.events import LibraryEvents, WorkChange, WorkChanged, WorkChangedHandler
+from arrt.library.ordering import STORED, WorkSort, in_order
+from arrt.library.repeats import work_name
+from arrt.library.services.facts import artist_with, held_facts, open_facts, without_the_items_facts, work_with
 from arrt.library.services.quality import Fit, QualityProfile
 from arrt.persistence.catalogue import CatalogueStore, WorkQuery
 from arrt.persistence.records import (
     AcquisitionMethod,
     Artist,
     Artwork,
+    ArtworkPage,
     ArtworkStatus,
     EventKind,
     EventPage,
     FacetDerivation,
+    FactLookup,
     FetchOutcome,
     FetchStatus,
     HistoryEvent,
@@ -56,6 +61,7 @@ from arrt.persistence.records import (
     MatColor,
     MatMethod,
     Original,
+    RecordFacts,
     Rendition,
     RenditionKind,
     RightsStatus,
@@ -63,7 +69,7 @@ from arrt.persistence.records import (
     SourceClass,
     VocabularyKind,
     WorkFacet,
-    WorkOrder,
+    WorkNote,
     is_current,
 )
 from arrt.services.errors import NotFound, ServiceError
@@ -71,6 +77,9 @@ from arrt.services.fields import description_markup, relative_path, require_memb
 from arrt.services.store import ActState, store_write
 
 log = logging.getLogger(__name__)
+
+#: More works than one artist can have here: a page that is every one of them.
+_EVERY_WORK: Final[int] = 1_000_000
 
 #: How many works a listing returns when the caller does not say.
 DEFAULT_LIST_LIMIT: Final[int] = 25
@@ -96,6 +105,16 @@ MAX_FACET_VALUES: Final[int] = 50
 #: and scans every work's searched text, and a pasted paragraph would compose a
 #: statement of dozens of them against a request nobody meant to make.
 MAX_SEARCH_TERMS: Final[int] = 8
+
+#: The longest commentary a work may carry, in characters. **The label's last
+#: line, and the first a small panel drops** (`accessibility-spec.md`): it is
+#: one sentence read from across the room, and at the six-inch panel's standing
+#: distance it does not fit at all. A hard cap, so a paragraph pasted into the
+#: field is refused by name rather than sent to every wall to be cut off there.
+MAX_COMMENTARY_CHARS: Final[int] = 280
+
+#: The longest private note on a work, in characters.
+MAX_NOTE_CHARS: Final[int] = 4000
 
 
 def machine_now() -> datetime:
@@ -148,6 +167,17 @@ class HeldWork:
     renditions: Sequence[Rendition]
     #: The colour in force, as `current_mat_color` answers it.
     mat_color: MatColor | None
+
+
+@dataclass(frozen=True, slots=True)
+class CardFacts:
+    """What the catalogue holds of a work that a card draws and `Artwork` does not carry."""
+
+    original: Original | None
+    #: `#rrggbb` of the mat in force, None while none is chosen.
+    mat_hex: str | None
+    #: Its colours in words, the most present first.
+    palette: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,9 +259,27 @@ class RenditionView:
     stale: bool
 
 
-def _from(facet: WorkFacet, source_note: str) -> bool:
-    """Whether this row is what one source published, and so what its next answer replaces."""
-    return facet.derivation is FacetDerivation.SOURCED and facet.source_note == source_note
+#: Why a write naming the `artist` facet is refused: it is no row, and the
+#: work's artist is the one thing it reads.
+ARTIST_FACET_REFUSAL: Final[str] = (
+    "A work's artist facet is whoever the Library says made it; it is never recorded or removed as a facet. "
+    "Change the work's artist instead."
+)
+
+
+def _work_sort(sort: str | None, last_shown: Mapping[str, datetime] | None) -> WorkSort:
+    """The order `sort` names, title when it names none. Refuses a name that is no order, and `unseen` with nothing to go by."""
+    if sort is None:
+        return WorkSort.TITLE
+    order = require_member(sort, enum=WorkSort, field="sort")
+    if order is WorkSort.UNSEEN and last_shown is None:
+        raise ServiceError("sort 'unseen' needs to be told when each work was last on a wall.")
+    return order
+
+
+def _from(facet: WorkFacet, source_note: str, derivation: FacetDerivation) -> bool:
+    """Whether this row is one source's or one rule's own answer, and so what its next answer replaces."""
+    return facet.derivation is derivation and facet.source_note == source_note
 
 
 def _offered(options: Sequence[FacetOption]) -> Sequence[FacetOption]:
@@ -250,6 +298,22 @@ def _offered(options: Sequence[FacetOption]) -> Sequence[FacetOption]:
     # order — nothing is re-sorted and the kept prefix does not move.
     kept.extend(option for option in ordered[MAX_FACET_VALUES:] if option.selected)
     return kept
+
+
+@dataclass(frozen=True, slots=True)
+class NoteAsRead:
+    """The note a caller has read and means to replace: when it was written, or None where there was none."""
+
+    updated_at: datetime | None
+
+
+class NoteChanged(ServiceError):
+    """A refusal to write over a note the caller has not read. Its message never says the note's words."""
+
+    def __init__(self, current: WorkNote | None) -> None:
+        super().__init__("The note was changed somewhere else since it was read here. Nothing was replaced.")
+        #: What is there now, or None where it was cleared.
+        self.current = current
 
 
 class CatalogueService:
@@ -281,6 +345,8 @@ class CatalogueService:
         #: the bytes, so the size under it never changes, and a picture's header
         #: is read once per process rather than on every manifest build.
         self._sizes: dict[str, tuple[int, int]] = {}
+        #: What `_ids_by_name` last read, and the file's mark when it did, as one value.
+        self._named: tuple[tuple[int, int], Mapping[str, Sequence[tuple[str, str | None]]]] | None = None
         #: Where a render's relative path points, so its bytes can be hashed.
         #: None for a catalogue that never serves media, which records renders
         #: without a content hash and serves none.
@@ -327,6 +393,31 @@ class CatalogueService:
 
     # -- reads: works ---------------------------------------------------------
 
+    def _query(
+        self,
+        *,
+        status: str | None,
+        q: str | None,
+        facets: Mapping[str, Sequence[str]] | None,
+        artist_id: str | None,
+        within: Sequence[str] | frozenset[str] | None = None,
+    ) -> WorkQuery:
+        """The one place a listing's narrowings become a `WorkQuery`.
+
+        The page, the id set a theme's count is taken over and the ordered
+        ids behind *Select all* all build their query here, so a narrowing
+        added to one reaches the others. The base set and the page are still
+        read under separate scopes, so a write landing between them can skew a
+        count by one; that is accepted at household scale.
+        """
+        return WorkQuery(
+            status=self._parse_status(status),
+            terms=self._parse_terms(q),
+            facets=self._parse_facets(facets),
+            artist_id=artist_id,
+            within=None if within is None else frozenset(within),
+        )
+
     def list_artworks(
         self,
         *,
@@ -338,6 +429,7 @@ class CatalogueService:
         sort: str | None = None,
         artist_id: str | None = None,
         within: Sequence[str] | frozenset[str] | None = None,
+        last_shown: Mapping[str, datetime] | None = None,
     ) -> ArtworkListing:
         """Page through the catalogue, narrowed by text and by facet.
 
@@ -347,9 +439,11 @@ class CatalogueService:
         `q` is free text, split on whitespace; every word must appear somewhere in
         the work's own text or its artist's name. `facets` maps a facet kind to
         the values chosen for it — several values within a kind mean *either*,
-        several kinds mean *both*. `sort` is a `WorkOrder` value (`title`, the
-        default; `artist`; `newest`) and changes only how the page is ordered,
-        never which works the total and the facet counts describe.
+        several kinds mean *both*. `sort` is a `WorkSort` value (`title`, the
+        default; `artist`; `newest`; `year`; `size`; `unseen`) and changes only
+        how the page is ordered, never which works the total and the facet counts
+        describe. `last_shown` is when each work was last on a wall, which only
+        Programming knows: `unseen` is refused without it.
 
         `within` restricts the listing to those work ids, and everything else
         narrows within it, counts included: it is how a theme's slice is listed
@@ -364,21 +458,14 @@ class CatalogueService:
         that is accepted on a loopback service serving one household, and
         `api-contract.md` records the measurement and the trigger for revisiting.
         """
-        resolved_status = self._parse_status(status)
-        resolved_order = WorkOrder.TITLE if sort is None else require_member(sort, enum=WorkOrder, field="sort")
+        resolved_order = _work_sort(sort, last_shown)
         resolved_limit = DEFAULT_LIST_LIMIT if limit is None else limit
         if not 1 <= resolved_limit <= MAX_LIST_LIMIT:
             raise ServiceError(f"limit must be between 1 and {MAX_LIST_LIMIT}, got {resolved_limit}.")
         if offset < 0:
             raise ServiceError(f"offset cannot be negative, got {offset}.")
 
-        query = WorkQuery(
-            status=resolved_status,
-            terms=self._parse_terms(q),
-            facets=self._parse_facets(facets),
-            artist_id=artist_id,
-            within=None if within is None else frozenset(within),
-        )
+        query = self._query(status=status, q=q, facets=facets, artist_id=artist_id, within=within)
         # **One read scope over the page, the total and every facet count.**
         # These are four statements or more, and the response asserts they agree:
         # the counts are offered as what the grid *would* hold, so a write
@@ -389,21 +476,15 @@ class CatalogueService:
         # reason the counts can be in this response at all rather than behind a
         # second route, so it has to be true and not merely intended.
         with self._store.reading():
-            page = self._store.list_artworks(query, limit=resolved_limit, offset=offset, order=resolved_order)
+            page = self._ordered_page(query, resolved_order, last_shown or {}, limit=resolved_limit, offset=offset)
             groups = self._facet_groups(query)
             # Attribution is the first thing anyone judges a work by, so a
             # listing that returned a bare artist id would send every caller
-            # straight back for a second read. Resolved here, memoised within the
-            # page: a page is capped at MAX_LIST_LIMIT local point lookups, and
-            # works by the same artist collapse to one. Inside the scope with
-            # the rest: a work whose artist was renamed mid-listing would
-            # otherwise be attributed to a name the same response's counts were
-            # not computed against.
-            artists: dict[str, Artist | None] = {}
-            entries = [
-                ArtworkDetail(artwork=artwork, artist=self._resolve_artist(artwork.artist_id, artists))
-                for artwork in page.artworks
-            ]
+            # straight back for a second read. Resolved here, in one read for the
+            # page. Inside the scope with the rest: a work whose artist was
+            # renamed mid-listing would otherwise be attributed to a name the
+            # same response's counts were not computed against.
+            entries = self._with_artists(page.artworks)
         return ArtworkListing(
             entries=entries,
             total=page.total,
@@ -428,13 +509,7 @@ class CatalogueService:
         ignores its own (`_facet_groups`). Programming counts each theme's
         members among these ids, so the Library never learns what a theme is.
         """
-        query = WorkQuery(
-            status=self._parse_status(status),
-            terms=self._parse_terms(q),
-            facets=self._parse_facets(facets),
-            artist_id=artist_id,
-        )
-        return self._store.artwork_ids_matching(query)
+        return self._store.artwork_ids_matching(self._query(status=status, q=q, facets=facets, artist_id=artist_id))
 
     def matching_ids_in_order(
         self,
@@ -445,29 +520,34 @@ class CatalogueService:
         artist_id: str | None = None,
         within: Sequence[str] | frozenset[str] | None = None,
         sort: str | None = None,
+        last_shown: Mapping[str, datetime] | None = None,
     ) -> Sequence[str]:
         """Every work these narrowings select, by id, in the order a listing would show them.
 
         For an act on a whole filter — *Select all* on Artworks, then Add to
         theme — where the works join a theme in the order the curator saw
         them, rather than in whatever order a set happens to iterate. The same
-        narrowings and the same `sort` as `list_artworks`, unpaged, because the
-        act is on every work the filter matches and not on the ones loaded.
+        narrowings, the same `sort` and the same `last_shown` as `list_artworks`,
+        unpaged, because the act is on every work the filter matches and not on
+        the ones loaded.
         """
-        resolved_order = WorkOrder.TITLE if sort is None else require_member(sort, enum=WorkOrder, field="sort")
-        query = WorkQuery(
-            status=self._parse_status(status),
-            terms=self._parse_terms(q),
-            facets=self._parse_facets(facets),
-            artist_id=artist_id,
-            within=None if within is None else frozenset(within),
-        )
+        resolved_order = _work_sort(sort, last_shown)
+        query = self._query(status=status, q=q, facets=facets, artist_id=artist_id, within=within)
         with self._store.reading():
             total = len(self._store.artwork_ids_matching(query))
             if not total:
                 return []
-            page = self._store.list_artworks(query, limit=total, offset=0, order=resolved_order)
+            page = self._ordered_page(query, resolved_order, last_shown or {}, limit=total, offset=0)
         return [artwork.id for artwork in page.artworks]
+
+    def _ordered_page(
+        self, query: WorkQuery, order: WorkSort, last_shown: Mapping[str, datetime], *, limit: int, offset: int
+    ) -> ArtworkPage:
+        """A page in `order`: the store's own statement, or every work the query selects, ordered here and then cut."""
+        if order in STORED:
+            return self._store.list_artworks(query, limit=limit, offset=offset, order=STORED[order])
+        every = self._store.list_artworks(query, limit=-1, offset=0)
+        return ArtworkPage(artworks=in_order(every.artworks, order, last_shown)[offset : offset + limit], total=every.total)
 
     def original_sizes(self, artwork_ids: Sequence[str] | frozenset[str]) -> Mapping[str, tuple[int, int]]:
         """The held master's pixel width and height for each of these works that has one.
@@ -552,6 +632,39 @@ class CatalogueService:
         """Return one work in full, with its artist resolved."""
         artwork = self._require_artwork(artwork_id)
         return ArtworkDetail(artwork=artwork, artist=self._resolve_artist(artwork.artist_id, {}))
+
+    def held_as(self, *, title: str, artist: str | None, qid: str | None) -> str | None:
+        """The held work something found elsewhere is, by its item, else by its title and its maker's name; None where none is.
+
+        A work in circulation before an archived one, and the oldest first. A
+        title that names nothing (*Untitled*, *Composition*) is no answer on its
+        own (`library/repeats.py`), and neither is one title where both works
+        carry an item and the items differ: two items are two works.
+        """
+        if qid is not None:
+            held = self._store.circulating_ids_by_qid().get(qid)
+            if held:
+                return held[0]
+        name = work_name(title, artist)
+        if name is None:
+            return None
+        return next((held_id for held_id, item in self._ids_by_name().get(name, ()) if None in (item, qid) or item == qid), None)
+
+    def _ids_by_name(self) -> Mapping[str, Sequence[tuple[str, str | None]]]:
+        """Every held work that its title and maker name, by that name, each with its item; read again only after a write."""
+        with self._store.reading():
+            mark, kept = self._store.written_mark(), self._named
+            if kept is not None and kept[0] == mark:
+                return kept[1]
+            works = self._store.works_by_title_and_maker()
+        named: dict[str, list[tuple[str, str | None]]] = {}
+        for work_id, title, maker, qid in works:
+            name = work_name(title, maker)
+            if name is not None:
+                named.setdefault(name, []).append((work_id, qid))
+        if mark is not None:
+            self._named = (mark, named)
+        return named
 
     def accepted_work_ids(self) -> Sequence[str]:
         """Every work in circulation, by id, oldest first: what Programming reconciles against."""
@@ -674,18 +787,41 @@ class CatalogueService:
         }
 
     def resolve_details(self, artwork_ids: Sequence[str]) -> Sequence[ArtworkDetail]:
-        """Return these works in the order given, each with its artist resolved.
+        """Return these works in the order given, each with its artist resolved: two reads, however many works.
 
-        One artist lookup per distinct artist rather than per work: a theme is
-        typically many works by few artists, and the caller is building a list to
-        put on a wall rather than reading one record.
+        An id the catalogue does not hold refuses the whole list, by name.
         """
-        artists: dict[str, Artist | None] = {}
-        entries: list[ArtworkDetail] = []
-        for artwork_id in artwork_ids:
-            artwork = self._require_artwork(artwork_id)
-            entries.append(ArtworkDetail(artwork=artwork, artist=self._resolve_artist(artwork.artist_id, artists)))
-        return entries
+        with self._store.reading():
+            held = self._store.get_artworks(artwork_ids)
+            return self._with_artists(
+                [held[artwork_id] if artwork_id in held else self._require_artwork(artwork_id) for artwork_id in artwork_ids]
+            )
+
+    def _with_artists(self, artworks: Sequence[Artwork]) -> Sequence[ArtworkDetail]:
+        """These works, each with its artist, in one read for them all."""
+        artists = self._store.get_artists({work.artist_id for work in artworks if work.artist_id is not None})
+        return [
+            ArtworkDetail(artwork=work, artist=None if work.artist_id is None else artists.get(work.artist_id))
+            for work in artworks
+        ]
+
+    def card_facts(self, artwork_ids: Collection[str]) -> Mapping[str, CardFacts]:
+        """What a card says of each of these works beyond its own record: three reads, however many works.
+
+        Every id asked about is answered; one the catalogue does not hold has none of it.
+        """
+        with self._store.reading():
+            originals = self._store.get_originals(artwork_ids)
+            mats = self._store.current_mat_colors(artwork_ids)
+            palettes = self._store.facet_values_of(artwork_ids, [VocabularyKind.PALETTE])
+        return {
+            artwork_id: CardFacts(
+                original=originals.get(artwork_id),
+                mat_hex=mats[artwork_id].hex_rgb if artwork_id in mats else None,
+                palette=tuple(value for _kind, value in palettes.get(artwork_id, ())),
+            )
+            for artwork_id in artwork_ids
+        }
 
     # -- writes: artists and works --------------------------------------------
 
@@ -855,6 +991,234 @@ class CatalogueService:
         self._announce(WorkChange.ACCEPTED, artwork_id)
         return restored
 
+    def set_commentary(self, artwork_id: str, text: str | None) -> Artwork:
+        """Write the work's commentary, its label's own line, or clear it.
+
+        **The curator's words, not the source's.** Commentary is written for the
+        wall label and fetched from nowhere, so it is the one field of a work a
+        person sets; the title, artist and dates stay what the source said
+        (`information-architecture.md` § Boundaries).
+
+        The text is trimmed at its ends, and nothing left after trimming clears
+        it: clearing and writing are one act. **A line break inside it is kept**,
+        since a label may set the line in two (the contract's label corpus holds
+        such a commentary as a case a Player must measure); `\r\n` and a lone
+        `\r` become `\n`, so one break has one spelling on the wire, and a break
+        counts as one character. Longer than `MAX_COMMENTARY_CHARS`, counted after
+        that, is refused, naming the cap. Writing what the work already carries changes nothing and
+        announces nothing; anything else is journalled and announced as
+        `work.label_changed`, so every wall carrying the work is sent its new
+        label though its picture and mat are unchanged.
+        """
+        artwork = self._require_artwork(artwork_id)
+        commentary = None if text is None else (text.replace("\r\n", "\n").replace("\r", "\n").strip() or None)
+        if commentary is not None and len(commentary) > MAX_COMMENTARY_CHARS:
+            raise ServiceError(
+                f"Commentary is {len(commentary)} characters, longer than the {MAX_COMMENTARY_CHARS} a label's line may "
+                "be. Shorten it to one sentence."
+            )
+        if commentary == artwork.commentary:
+            return artwork
+        updated = replace(artwork, commentary=commentary)
+        store_write(self._store.update_artwork, updated)
+        log.info(
+            "the commentary of %s was %s",
+            artwork_id,
+            "cleared" if commentary is None else "set",
+            extra={
+                "event": "catalogue.commentary_set",
+                "artwork_id": artwork_id,
+                # Its length, never its words: a log line carries no curator's text.
+                "characters": 0 if commentary is None else len(commentary),
+            },
+        )
+        self._announce(WorkChange.LABEL_CHANGED, artwork_id)
+        return updated
+
+    def work_note(self, artwork_id: str) -> WorkNote | None:
+        """The person's private note on this work, or None.
+
+        **For the person's own screen only.** It is never put on a wall, a
+        label, a feed, a model's prompt, an assistant's answer or anything told
+        to Heresay (`security-model.md` § The private note).
+        """
+        self._require_artwork(artwork_id)
+        return self._store.get_work_note(artwork_id)
+
+    def set_note(self, artwork_id: str, text: str, *, replacing: NoteAsRead | None = None) -> None:
+        """Write the person's private note, or clear it with blank text.
+
+        Trimmed at its ends, line breaks kept and spelled `\n`, and refused
+        past `MAX_NOTE_CHARS` counted after that. Announces and records nothing:
+        no wall, history line or listener may learn of it.
+
+        `replacing` says which note the caller last read. Where another stands
+        there now it is kept and `NoteChanged` raised, unless it says the same:
+        a save whose answer was lost is sent again. Left out, whatever stands
+        there is replaced.
+        """
+        self._require_artwork(artwork_id)
+        note = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+        if len(note) > MAX_NOTE_CHARS:
+            raise ServiceError(f"The note is {len(note)} characters, longer than the {MAX_NOTE_CHARS} a note may be.")
+        # Read and written as one, or two pages saving at once would both find the note they read.
+        with self._store.transaction():
+            current = self._store.get_work_note(artwork_id)
+            if replacing is not None and replacing.updated_at != (None if current is None else current.updated_at):
+                if note == ("" if current is None else current.text):
+                    return
+                raise NoteChanged(current)
+            store_write(self._store.set_work_note, artwork_id, WorkNote(text=note, updated_at=self._now()) if note else None)
+        # Never the words: a log is read by others than the note's writer.
+        log.info("the note on %s was %s", artwork_id, "set" if note else "cleared", extra={"event": "catalogue.note_set"})
+
+    # -- facts a source supplies ----------------------------------------------
+
+    def fill_work(
+        self,
+        artwork_id: str,
+        facts: RecordFacts | None = None,
+        *,
+        sources: Collection[str] = (),
+        qid: str | None = None,
+        through: str | None = None,
+        at: datetime | None = None,
+    ) -> frozenset[str]:
+        """Write what one source says onto the work's empty facts, and remember who was asked; the facts written.
+
+        `sources` or `qid` says which question this settles: the museum's record at
+        those addresses, or the registry's answer about that item. Neither
+        settles none, which is how a source's facts are kept while the rest of its
+        question is still open. `through` is the item these facts were learned
+        through, which they go with if it turns out to be the wrong one. One
+        transaction with the row read inside it, so a fact a person types while the
+        source is being asked is not written over, and an answer about an item they
+        have corrected meanwhile is not written at all.
+        """
+        with self._store.transaction():
+            artwork = self._require_artwork(artwork_id)
+            if any(item not in (None, artwork.wikidata_qid) for item in (qid, through)):
+                return frozenset()
+            lookup = self._store.get_fact_lookup(artwork_id)
+            filled = artwork if facts is None else work_with(artwork, facts, fillable=open_facts(artwork, lookup))
+            written = held_facts(filled) - held_facts(artwork)
+            if written:
+                store_write(self._store.update_artwork, filled)
+                self._announce(WorkChange.LABEL_CHANGED, artwork_id)
+            self._remember_asked(filled, lookup, sources=sources, qid=qid, learned=written if through else (), at=at)
+        if written:
+            log.info(
+                "filled a work's empty facts from a source's record",
+                extra={"event": "facts.work_filled", "artwork_id": artwork_id, "facts": sorted(written)},
+            )
+        return written
+
+    def fill_artist(
+        self, artist_id: str, facts: RecordFacts | None = None, *, qid: str | None = None, at: datetime | None = None
+    ) -> frozenset[str]:
+        """`fill_work`, for an artist's nationality and years; every work of theirs in circulation has a new label.
+
+        `qid` is the artist's item, which answered, and the one the facts came through.
+        """
+        with self._store.transaction():
+            artist = self._store.get_artist(artist_id)
+            if artist is None:
+                raise NotFound(f"No artist with id {artist_id!r} is in the Library.")
+            if qid not in (None, artist.wikidata_qid):
+                return frozenset()
+            lookup = self._store.get_fact_lookup(artist_id)
+            filled = artist if facts is None else artist_with(artist, facts, fillable=open_facts(artist, lookup))
+            written = held_facts(filled) - held_facts(artist)
+            if written:
+                store_write(self._store.update_artist, filled)
+                self._announce_labels_of(artist_id)
+            self._remember_asked(filled, lookup, sources=(), qid=qid, learned=written if qid else (), at=at)
+        if written:
+            log.info(
+                "filled an artist's empty facts from a source's record",
+                extra={"event": "facts.artist_filled", "artist_id": artist_id, "facts": sorted(written)},
+            )
+        return written
+
+    def take_back_item_facts(self, subject_id: str) -> None:
+        """Take off a work or an artist what its item told, for its item was the wrong one; the next is asked in its place.
+
+        Only what still reads as it was filled in: a fact someone has changed since is
+        theirs. A museum's record read because the item named its page is read again
+        too, by the page the next one names.
+        """
+        with self._store.transaction():
+            lookup = self._store.get_fact_lookup(subject_id)
+            if lookup is None:
+                return
+            artwork = self._store.get_artwork(subject_id)
+            artist = self._store.get_artist(subject_id) if artwork is None else None
+            if artwork is not None:
+                own = frozenset(source.url for source in self._store.list_sources(subject_id) if source.is_primary)
+                cleared, lookup = without_the_items_facts(artwork, replace(lookup, sources=lookup.sources & own))
+                gone = held_facts(artwork) - held_facts(cleared)
+                if gone:
+                    store_write(self._store.update_artwork, cleared)
+                    self._announce(WorkChange.LABEL_CHANGED, subject_id)
+            elif artist is not None:
+                without, lookup = without_the_items_facts(artist, lookup)
+                gone = held_facts(artist) - held_facts(without)
+                if gone:
+                    store_write(self._store.update_artist, without)
+                    self._announce_labels_of(subject_id)
+            else:
+                return
+            store_write(self._store.set_fact_lookup, lookup)
+        if gone:
+            log.info(
+                "took back the facts that came with a corrected Wikidata item",
+                extra={"event": "facts.taken_back", "subject_id": subject_id, "facts": sorted(gone)},
+            )
+
+    def _announce_labels_of(self, artist_id: str) -> None:
+        """Say that the label of every work of theirs in circulation reads differently."""
+        theirs = self._store.list_artworks(
+            WorkQuery(artist_id=artist_id, status=ArtworkStatus.ACCEPTED), limit=_EVERY_WORK, offset=0
+        )
+        with self._announcing_together():
+            for artwork in theirs.artworks:
+                self._announce(WorkChange.LABEL_CHANGED, artwork.id)
+
+    def forget_asked(self, subject_id: str) -> FactLookup | None:
+        """Let every source be asked about this work or artist again, keeping which facts it is known to have had."""
+        with self._store.transaction():
+            lookup = self._store.get_fact_lookup(subject_id)
+            if lookup is None:
+                return None
+            open_again = replace(lookup, sources=frozenset(), wikidata_qid=None)
+            store_write(self._store.set_fact_lookup, open_again)
+        return open_again
+
+    def _remember_asked(
+        self,
+        subject: Artwork | Artist,
+        lookup: FactLookup | None,
+        *,
+        sources: Collection[str],
+        qid: str | None,
+        learned: Collection[str],
+        at: datetime | None,
+    ) -> None:
+        # Read once: the record made here and the question settled on it are one moment.
+        moment = self._now() if at is None else at
+        known = lookup if lookup is not None else FactLookup(subject_id=subject.id, looked_at=moment)
+        asked = bool(sources) or qid is not None
+        now = replace(
+            known,
+            looked_at=moment if asked else known.looked_at,
+            sources=known.sources | frozenset(sources),
+            wikidata_qid=known.wikidata_qid if qid is None else qid,
+            had=known.had | held_facts(subject),
+            from_item={**known.from_item, **{name: getattr(subject, name) for name in learned}},
+        )
+        if now != lookup:
+            store_write(self._store.set_fact_lookup, now)
+
     # -- the history ----------------------------------------------------------
 
     def record_event(
@@ -934,7 +1298,12 @@ class CatalogueService:
     # -- what a work is -------------------------------------------------------
 
     def facets_for(self, artwork_id: str) -> Sequence[WorkFacet]:
-        """Everything this work is said to be, grouped by kind."""
+        """Everything this work is said to be, grouped by kind.
+
+        Its `artist` facet among them where it has an artist: derived from the
+        catalogue's record of who made it, never stored (`data-model.md` §
+        WorkFacet), so a reassignment moves it with no facet written.
+        """
         self._require_artwork(artwork_id)
         return self._store.list_facets(artwork_id)
 
@@ -964,6 +1333,9 @@ class CatalogueService:
         the one whose provenance survives, and a later pass that could silently
         relabel a museum's own value as inferred is the failure the column exists
         to prevent.
+
+        **An `artist` facet is refused**: a work's artist facet is derived from
+        its artist at every read and never written (`data-model.md` § WorkFacet).
         """
         self._require_artwork(artwork_id)
         return self._record_facet(
@@ -989,6 +1361,11 @@ class CatalogueService:
     ) -> WorkFacet:
         """`record_facet` for a work already checked, stamped with the act's instant."""
         resolved_kind = require_member(kind, enum=VocabularyKind, field="kind")
+        if resolved_kind is VocabularyKind.ARTIST:
+            # Derived from `artworks.artist_id` at every read. A row would be a
+            # second copy of who made the work, and would stand beside the
+            # derived one as a second claim of the same thing.
+            raise ServiceError(ARTIST_FACET_REFUSAL)
         resolved_derivation = require_member(derivation, enum=FacetDerivation, field="derivation")
         resolved_value = require_text(value, field="value")
         # Compared case-insensitively, because `work_facets.value` is COLLATE
@@ -1000,7 +1377,7 @@ class CatalogueService:
         held = next(
             (
                 facet
-                for facet in self._store.list_facets(artwork_id)
+                for facet in self._store.list_facet_rows(artwork_id)
                 if facet.kind is resolved_kind and facet.value.casefold() == resolved_value.casefold()
             ),
             None,
@@ -1031,11 +1408,26 @@ class CatalogueService:
         stands, which is `record_facet`'s rule: the first recording of a claim
         keeps its provenance, so an inferred value is not relabelled as sourced.
         """
+        return self._replace_facets(artwork_id, source_note=source_note, derivation=FacetDerivation.SOURCED, claims=claims)
+
+    def replace_inferred_facets(self, artwork_id: str, *, source_note: str, claims: Sequence[FacetClaim]) -> FacetReplacement:
+        """Make `claims` the work's whole set of `inferred` facets from this one rule or model, in one transaction.
+
+        `replace_sourced_facets`' rule, mirrored: only rows that are `inferred`
+        and carry exactly this `source_note` are withdrawn, so a museum's row, a
+        curator's own and another rule's are left alone, and a claim the work
+        already carries under any derivation keeps the provenance it has.
+        """
+        return self._replace_facets(artwork_id, source_note=source_note, derivation=FacetDerivation.INFERRED, claims=claims)
+
+    def _replace_facets(
+        self, artwork_id: str, *, source_note: str, derivation: FacetDerivation, claims: Sequence[FacetClaim]
+    ) -> FacetReplacement:
         self._require_artwork(artwork_id)
         # One replacement is one act: every claim it writes carries one instant.
         at = self._now()
         with self._store.transaction():
-            withdrawn = [facet for facet in self._store.list_facets(artwork_id) if _from(facet, source_note)]
+            withdrawn = [facet for facet in self._store.list_facet_rows(artwork_id) if _from(facet, source_note, derivation)]
             for facet in withdrawn:
                 store_write(self._store.remove_facet, facet.id)
             for claim in claims:
@@ -1043,12 +1435,12 @@ class CatalogueService:
                     artwork_id=artwork_id,
                     kind=claim.kind,
                     value=claim.value,
-                    derivation=FacetDerivation.SOURCED,
+                    derivation=derivation,
                     source_note=source_note,
                     value_qid=claim.value_qid,
                     at=at,
                 )
-            written = sum(1 for facet in self._store.list_facets(artwork_id) if _from(facet, source_note))
+            written = sum(1 for facet in self._store.list_facet_rows(artwork_id) if _from(facet, source_note, derivation))
         return FacetReplacement(withdrawn=len(withdrawn), written=written)
 
     def remove_facet(self, artwork_id: str, *, facet_id: str) -> None:
@@ -1056,10 +1448,16 @@ class CatalogueService:
 
         Takes the work as well as the facet so a caller cannot delete a row off
         another work by holding an id — the same reason `record_original` checks
-        that a source belongs to the work it is being recorded against.
+        that a source belongs to the work it is being recorded against. The
+        derived `artist` facet is refused by name: it is no row, and only
+        changing the work's artist changes it.
         """
         self._require_artwork(artwork_id)
-        held = next((facet for facet in self._store.list_facets(artwork_id) if facet.id == facet_id), None)
+        held = next((facet for facet in self._store.list_facet_rows(artwork_id) if facet.id == facet_id), None)
+        if held is None and any(
+            facet.id == facet_id and facet.kind is VocabularyKind.ARTIST for facet in self._store.list_facets(artwork_id)
+        ):
+            raise ServiceError(ARTIST_FACET_REFUSAL)
         if held is None:
             raise NotFound(f"Artwork {artwork_id!r} has no facet with id {facet_id!r}.")
         store_write(self._store.remove_facet, facet_id)

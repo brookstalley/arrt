@@ -20,12 +20,17 @@ import hashlib
 import itertools
 import threading
 import uuid
-from collections.abc import Callable, MutableSequence, Sequence
+from collections.abc import Callable, Mapping, MutableSequence, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from io import BytesIO
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
+
+import httpx
+from PIL import Image, ImageDraw
 
 from arrt.clock import Sources
 from arrt.library.discovery.browse import BrowseQuery, CollectionBrowseFailure, OfferedGroup
@@ -38,6 +43,7 @@ from arrt.library.discovery.engine import (
 )
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
 from arrt.library.registry import RegistryArtist, RegistryTopicsOf, RegistryTopicWorksStage, RegistryUnavailable
+from arrt.library.reproductions import MAY_HAVE_NO_PICTURE_FROM
 from arrt.library.sources.artic import claims as artic_claims
 from arrt.library.sources.loading import SourceRoster
 from arrt.library.sources.reading import FetchLocator
@@ -84,6 +90,11 @@ def _counter() -> Callable[[], int]:
 #: is never older than what the clock says is stale.
 PINNED_AT = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
 
+#: What the suite's disk answers for free space, on every path: a petabyte, far above any
+#: floor a test sets for an acquisition to clear, so only a test that raises the floor past
+#: it, or answers the read itself, sees the free-space guard refuse.
+PINNED_FREE_BYTES = 2**50
+
 #: The middle bits of every identity the pinned owner mints, so one never equals an id
 #: `counted_ids` counts from one (a migration's wall, say) in the same table. The count
 #: itself is the high bits: code names a record by the first eight characters of its id,
@@ -121,7 +132,7 @@ def pinned_sources(*, outside_a_test: bool = False) -> Sources:
     they were written and never tie. Identities (shaped as a random UUID, version 4, as the code that mints one
     expects), staging names and secrets are counted, each from its own number, so none repeats within one call of this
     function. Two tests that make the same calls in the same order get the same
-    values, whichever ran first.
+    values, whichever ran first. Free space is `PINNED_FREE_BYTES` on every disk.
 
     `outside_a_test` names the owner a fixture wider than one test draws from, which
     mints identities in a namespace of its own: a row such a fixture wrote and a row
@@ -141,6 +152,7 @@ def pinned_sources(*, outside_a_test: bool = False) -> Sources:
         new_token=lambda: f"{tokens():032x}",
         new_secret=lambda: base64.urlsafe_b64encode(secrets().to_bytes(32, "big")).rstrip(b"=").decode("ascii"),
         shuffler=pinned_shuffler,
+        free_bytes=lambda path: PINNED_FREE_BYTES,
     )
 
 
@@ -353,13 +365,40 @@ def a_decodable_jpeg(width: int = 1200, height: int = 900) -> bytes:
     only what decodes, so a stub would leave a review surface looking broken for
     a reason that is the fixture's.
     """
-    from io import BytesIO
-
-    from PIL import Image
-
     buffer = BytesIO()
     Image.new("RGB", (width, height), (84, 66, 132)).save(buffer, format="JPEG", quality=90)
     return buffer.getvalue()
+
+
+def a_painting(name: str = "a painting", *, width: int = 900, height: int = 700) -> Image.Image:
+    """A picture with something in it: a few hundred strokes, the same ones every time for one name.
+
+    What a flat colour cannot stand for wherever two pictures are compared. Two names
+    are two pictures; a crop of one is a detail of it. The strokes come from a hash of the
+    name and not from `random`: test files paint at import, where one draw keeps the
+    results of every test sharing the process out of the test runner's cache.
+    """
+    painted = Image.new("RGB", (width, height), (96, 104, 120))
+    brush = ImageDraw.Draw(painted)
+    for stroke in range(400):
+        drawn = hashlib.sha256(f"{name}:{stroke}".encode()).digest()
+        across, down = ((0.02 + 0.16 * share / 255) * side for share, side in zip(drawn[4:6], (width, height), strict=True))
+        x, y = ((int.from_bytes(two) / 65535 * 1.1 - 0.1) * side for two, side in ((drawn[0:2], width), (drawn[2:4], height)))
+        brush.ellipse((x, y, x + across, y + down), fill=(drawn[6], drawn[7], drawn[8]))
+    return painted
+
+
+def as_jpeg(picture: Image.Image) -> bytes:
+    """A picture as a source would serve it."""
+    buffer = BytesIO()
+    picture.save(buffer, format="JPEG", quality=90)
+    return buffer.getvalue()
+
+
+def a_detail(picture: Image.Image) -> Image.Image:
+    """Part of a picture, cut out of the middle: what a search finds beside the whole."""
+    width, height = picture.size
+    return picture.crop((width // 4, height // 5, width // 4 + width // 2, height // 5 + height // 2))
 
 
 @dataclass
@@ -378,6 +417,8 @@ class FakeFinder:
 
     holdings: dict[str, Sequence[FoundImage]] = field(default_factory=dict)
     unreachable: bool = False
+    #: How long it asks to be left alone while it cannot be reached, as a `Retry-After` says.
+    asks_to_wait: timedelta | None = None
     fails_for: set[str] = field(default_factory=set)
     asked: list[str] = field(default_factory=list)
     fetched: list[str] = field(default_factory=list)
@@ -385,6 +426,9 @@ class FakeFinder:
     #: source serves and refuses what is not a picture, so a stub here would leave
     #: every instance without one.
     preview_bytes: bytes | None = field(default_factory=a_decodable_jpeg)
+    #: The preview of one instance, by the instance's `preview_url`, where a test gives
+    #: a work's scans different pictures.
+    previews: dict[str, bytes | None] = field(default_factory=dict)
 
     @property
     def provider(self) -> str:
@@ -393,7 +437,7 @@ class FakeFinder:
     def find_images(self, query: ImageQuery) -> Sequence[FoundImage]:
         self.asked.append(query.title)
         if self.unreachable or query.title in self.fails_for:
-            raise ImageSearchFailure(f"could not reach the collection for {query.title!r}")
+            raise ImageSearchFailure(f"could not reach the collection for {query.title!r}", retry_after=self.asks_to_wait)
         if query.title in self.holdings:
             return self.holdings[query.title]
         # A near-match rather than an empty list, which is what the live API
@@ -403,7 +447,45 @@ class FakeFinder:
 
     def fetch_preview(self, url: str) -> bytes | None:
         self.fetched.append(url)
-        return self.preview_bytes
+        return self.previews.get(url, self.preview_bytes)
+
+
+def commons_files(
+    handler: Callable[[httpx.Request], httpx.Response],
+    filed: Mapping[str, Sequence[str]] | None = None,
+    *,
+    asked: list[str] | None = None,
+) -> Callable[[httpx.Request], httpx.Response]:
+    """`handler`, with Commons answering beside it what each file is filed under: nothing, unless `filed` says.
+
+    `filed` is by the file's title ("Guernica.jpg"), as Commons spells it, and `asked` collects the titles asked for.
+    """
+
+    def answering(request: httpx.Request) -> httpx.Response:
+        question = parse_qs(request.content.decode() or request.url.query.decode())
+        if request.url.host != "commons.wikimedia.org" or question.get("prop") != ["categories"]:
+            return handler(request)
+        titles = question["titles"][0].split("|")
+        if asked is not None:
+            asked.extend(titles)
+        pages = [
+            {
+                "title": title,
+                "categories": [{"title": f"Category:{name}"} for name in (filed or {}).get(title.removeprefix("File:"), ())],
+            }
+            for title in titles
+        ]
+        return httpx.Response(200, json={"query": {"pages": pages}})
+
+    return answering
+
+
+class FakeCommons(FakeFinder):
+    """Wikimedia Commons: a finder whose pictures come with no record of the work."""
+
+    @property
+    def provider(self) -> str:
+        return "commons"
 
 
 @dataclass
@@ -545,7 +627,15 @@ class FakeRegistry:
         pages=None,
         image_sizes=None,
         names=None,
+        work_facts=None,
+        person_facts=None,
     ):
+        #: QID → the `RegistryWorkFacts` or `RegistryPersonFacts` it answers; an
+        #: absent QID is an item the registry does not have. `facts_asked` is
+        #: every QID either was asked about, in order.
+        self.facts_of_works = work_facts or {}
+        self.facts_of_people = person_facts or {}
+        self.facts_asked: list[str] = []
         self.items = items or {}
         #: Commons file → the `RegistryImageSize` `image_size` answers; an
         #: absent file is one Commons does not have. `sizes_failing` fails only
@@ -672,13 +762,17 @@ class FakeRegistry:
         works = tuple(self.topic_works(topic, limit=limit))
         gate = self.makers_gate
         if gate is not None and works:
-            yield RegistryTopicWorksStage(
-                works=tuple(replace(work, creators=(), creator_unknown=False) for work in works), complete=False
-            )
+            yield RegistryTopicWorksStage(works=tuple(self._not_all_known(work) for work in works), complete=False)
             # Bounded, so a test that fails before setting it cannot wedge a server worker.
             gate.wait(timeout=10)
             self._check()
         yield RegistryTopicWorksStage(works=works, complete=True)
+
+    @staticmethod
+    def _not_all_known(work):
+        """A work as the first answer has it: nobody has said who made it, nor looked into the picture of a newer one."""
+        unseen = work.image is not None and (work.year is None or work.year >= MAY_HAVE_NO_PICTURE_FROM)
+        return replace(work, creators=(), creator_unknown=False, image_doubted=None if unseen else False)
 
     def topic_artists(self, topic, *, limit):
         self._check()
@@ -708,12 +802,59 @@ class FakeRegistry:
         self.names_asked.append(qid)
         return {creator: frozenset(written) for creator, written in self.names.get(qid, {}).items()}
 
+    def work_facts(self, qid):
+        self.facts_asked.append(qid)
+        self._check()
+        return self.facts_of_works.get(qid)
+
+    def person_facts(self, qid):
+        self.facts_asked.append(qid)
+        self._check()
+        return self.facts_of_people.get(qid)
+
+
+class FakeEncyclopedia:
+    """An `Encyclopedia` answering from a table: article title → its `ArticleOpening`; an absent one has none."""
+
+    def __init__(self, openings=None):
+        self.openings = openings or {}
+        self.asked: list[tuple[str, str]] = []
+        self.failing = False
+
+    def opening(self, article, *, about):
+        self.asked.append((article, about))
+        if self.failing:
+            raise RegistryUnavailable("the encyclopedia is down")
+        return self.openings.get(article)
+
+
+class FakePictures:
+    """A `SmallPictures` answering from a table: Commons file → its bytes, None, or the exception to raise."""
+
+    def __init__(self, copies):
+        self.copies = copies
+        self.asked: list[str] = []
+        #: When set, each copy waits here until the test opens it.
+        self.gate: threading.Event | None = None
+
+    def small_copy(self, image):
+        self.asked.append(image)
+        if self.gate is not None:
+            self.gate.wait(30.0)
+        copy = self.copies[image]
+        if isinstance(copy, Exception):
+            raise copy
+        return copy
+
 
 class NothingWanted:
-    """A `WantedItems` for a test about something else: no wanted work names any item."""
+    """An `AskedItems` for a test about something else: nothing is wanted, and nobody asked for anything."""
 
     def wanted_qids(self) -> frozenset[str]:
         return frozenset()
+
+    def asked_for(self, qid: str) -> None:
+        return None
 
 
 class NothingWaiting:

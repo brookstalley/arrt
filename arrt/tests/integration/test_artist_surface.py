@@ -176,7 +176,7 @@ class TestOneArtist:
         assert view["holdings"] == [{"qid": "Q214867", "name": "National Gallery of Art", "works": 1128}]
 
     def test_an_archived_work_is_not_held_here_either(self, http, services, service, held):
-        """*In your library* leaves archived works out, so *Their work* does too."""
+        """*In your collection* leaves archived works out, so *Their work* does too."""
         rothko, kept = held
         # Named by an item among the most renowned, so it is listed whatever the
         # library asks to include, and only the held lookup can mark it.

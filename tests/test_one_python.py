@@ -25,7 +25,8 @@ import re
 import tomllib
 
 import yaml
-from repository import ROOT, projects, tracked_files
+from preferences.import_graph import imported_names
+from repository import ROOT, checkout_files, git_in, projects
 
 PIN = ROOT / ".python-version"
 DOCKERFILE = ROOT / "arrt" / "Dockerfile"
@@ -115,10 +116,10 @@ def test_every_image_in_the_tree_runs_the_uv_the_deploy_image_runs():
 
     Agents run the suites on the pool, so an image that kept an older uv after a
     bump would resolve a different Python there than here and in CI — the
-    failure this file exists for, moved to where the tests run. Every tracked
-    Dockerfile, by `git ls-files`, so the next image is held with no edit here.
+    failure this file exists for, moved to where the tests run. Every Dockerfile
+    in the checkout (`dockerfiles`), so the next image is held with no edit here.
     """
-    listed = [name for name in tracked_files() if name.endswith("Dockerfile")]
+    listed = dockerfiles()
     images = [ROOT / name for name in listed]
     assert DOCKERFILE in images and len(images) >= 2, f"expected the deploy image and the pool's, found {listed}"
     for image in images:
@@ -126,3 +127,44 @@ def test_every_image_in_the_tree_runs_the_uv_the_deploy_image_runs():
         assert found == [
             _dockerfile_uv()
         ], f"{image.relative_to(ROOT)} pins uv {found}, not the deploy image's {_dockerfile_uv()}"
+
+
+def dockerfiles(root: pathlib.Path = ROOT) -> list[str]:
+    """Each Dockerfile a commit of `root` would carry: tracked, or untracked and not ignored."""
+    return [name for name in checkout_files(root) if name.endswith("Dockerfile")]
+
+
+def test_an_image_nobody_has_staged_is_held_and_an_ignored_one_is_not(tmp_path: pathlib.Path):
+    """CI reads the image once it is committed, so the check reads it before; an ignored one is never committed."""
+    git_in(tmp_path, "init", "-q")
+    (tmp_path / ".gitignore").write_text("scratch/\n", encoding="utf-8")
+    for directory in ("image", "scratch"):
+        (tmp_path / directory).mkdir()
+        (tmp_path / directory / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
+
+    assert dockerfiles(tmp_path) == ["image/Dockerfile"]
+
+
+def _floor(pyproject: pathlib.Path) -> tuple[int, ...]:
+    """The lowest Python a project admits, from `requires-python`, which here is always one `>=` bound."""
+    declared = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["requires-python"]
+    assert declared.startswith(">="), f"{pyproject} requires {declared!r}; this reads only a `>=` bound"
+    return tuple(int(part) for part in declared.removeprefix(">=").split("."))
+
+
+def test_the_root_admits_no_python_older_than_the_server_it_parses():
+    """The guards parse the server's source with the root's interpreter, which cannot read a newer grammar.
+
+    `ast.parse` reads only its own interpreter's grammar and older ones, so a
+    root that admits an older Python than the server fails on source the
+    server's own suite reads fine. The server's formatter writes 3.14-only
+    syntax by itself (`except A, B:`), so this is not hypothetical.
+    """
+    assert _floor(ROOT / "pyproject.toml") >= _floor(ROOT / "arrt" / "pyproject.toml")
+
+
+def test_the_guards_read_syntax_only_the_servers_python_has(tmp_path: pathlib.Path):
+    """A module in the unparenthesised `except` form black writes for py314 is read, not refused."""
+    module = tmp_path / "planted.py"
+    module.write_text("from arrt.library import facade\n\ntry:\n    pass\nexcept TypeError, ValueError:\n    pass\n")
+    assert "arrt.library.facade" in set(imported_names(module))

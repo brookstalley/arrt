@@ -35,7 +35,10 @@ from arrt.persistence.discovery_records import InitiatedBy
 from arrt.persistence.heresay_outbox import Kind, Outbox, Put
 
 SEARCH_URL = "https://api.artic.edu/api/v1/artworks/search"
-FIELDS = "id,title,artist_title,date_display,image_id,is_public_domain,thumbnail,api_link"
+FIELDS = (
+    "id,title,artist_title,artist_display,date_display,medium_display,dimensions,description,"
+    "image_id,is_public_domain,thumbnail,api_link"
+)
 TITLE = "A Sunday on La Grande Jatte"
 
 
@@ -589,6 +592,7 @@ def test_a_discovery_run_tells_one_search_per_work_asked_in_rank_order_and_nothi
     pool = ImageSourcePool(list(SourceRoster.of(finders=[parts.finder]).finders))
     runner = DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         settings.discovery_settings,
         images=PhaseTwoEngine(pool, profile=settings.quality_profile),

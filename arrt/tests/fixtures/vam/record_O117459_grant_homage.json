@@ -1,0 +1,219 @@
+{
+ "meta": {
+  "version": "2.1",
+  "_links": {
+   "self": {
+    "href": "https://api.vam.ac.uk/v2/object/O117459"
+   },
+   "collection_page": {
+    "href": "https://collections.vam.ac.uk/item/O117459/"
+   }
+  },
+  "images": {
+   "_primary_thumbnail": "https://framemark.vam.ac.uk/collections/2009BX4005/full/!100,100/0/default.jpg",
+   "_iiif_image": "https://framemark.vam.ac.uk/collections/2009BX4005/",
+   "_alt_iiif_image": [],
+   "imageResolution": "low",
+   "_images_meta": [
+    {
+     "assetRef": "2009BX4005",
+     "copyright": "© Victoria and Albert Museum, London",
+     "sensitiveImage": false
+    },
+    {
+     "assetRef": "2006BH9024",
+     "copyright": "© Victoria and Albert Museum, London",
+     "sensitiveImage": false
+    }
+   ]
+  },
+  "see_also": null
+ },
+ "record": {
+  "systemNumber": "O117459",
+  "accessionNumber": "E.499-2005",
+  "objectType": "Print",
+  "titles": [
+   {
+    "title": "Salisbury - Homage to Constable",
+    "type": "assigned by artist"
+   }
+  ],
+  "summaryDescription": "This etching by Duncan Grant was made as a homage to John Constable’s Salisbury Cathedral from The Bishop’s Ground which is in the Museum's collection. The original painting showed a rural British landscape, typical of Constable and the 19th-century British landscape genre.\r\n\r\nIn his early career, Duncan Grant was the leading light of the Bloomsbury Group. Grant’s work with them, as well as in the design-led Omega Workshops, leaned more towards Expressionism than this print would suggest. This etching is an interesting example of an artist taking direct inspiration from another artist’s work. It also shows the work of an artist at the twilight of his career, and in that way adds an interesting dimension to the Museum's holdings of Grant’s earlier work.",
+  "physicalDescription": "Etching showing a landscape, with the Salisbury Cathedral on the right",
+  "artistMakerPerson": [
+   {
+    "name": {
+     "text": "Grant, Duncan",
+     "id": "A3128"
+    },
+    "association": {
+     "text": "artist",
+     "id": "AAT25103"
+    },
+    "note": ""
+   }
+  ],
+  "artistMakerOrganisations": [],
+  "artistMakerPeople": [],
+  "materials": [],
+  "techniques": [],
+  "materialsAndTechniques": "Etching on paper",
+  "categories": [
+   {
+    "text": "Prints",
+    "id": "THES48903"
+   }
+  ],
+  "styles": [],
+  "collectionCode": {
+   "text": "PDP",
+   "id": "THES48595"
+  },
+  "images": [
+   "2009BX4005",
+   "2006BH9024"
+  ],
+  "imageResolution": "low",
+  "galleryLocations": [
+   {
+    "current": {
+     "text": "LVLE",
+     "id": "THES49657"
+    },
+    "free": "",
+    "case": "MP",
+    "shelf": "294",
+    "box": "A",
+    "date": null
+   }
+  ],
+  "partTypes": [
+   [
+    {
+     "text": "print",
+     "id": ""
+    }
+   ]
+  ],
+  "contentWarnings": [
+   {
+    "apprise": "",
+    "note": ""
+   }
+  ],
+  "placesOfOrigin": [
+   {
+    "place": {
+     "text": "United Kingdom",
+     "id": "x29336"
+    },
+    "association": {
+     "text": "made",
+     "id": "x28654"
+    },
+    "note": ""
+   }
+  ],
+  "productionDates": [
+   {
+    "date": {
+     "text": "1976",
+     "earliest": "1976-01-01",
+     "latest": "1976-12-31"
+    },
+    "association": {
+     "text": "made",
+     "id": "x28654"
+    },
+    "note": ""
+   }
+  ],
+  "associatedObjects": [],
+  "creditLine": "Purchased through the Julie and Robert Breckman Print Fund",
+  "dimensions": [
+   {
+    "dimension": "Height",
+    "value": "26",
+    "unit": "cm",
+    "qualifier": "",
+    "date": {
+     "text": "",
+     "earliest": null,
+     "latest": null
+    },
+    "part": "",
+    "note": ""
+   },
+   {
+    "dimension": "Width",
+    "value": "34",
+    "unit": "cm",
+    "qualifier": "",
+    "date": {
+     "text": "",
+     "earliest": null,
+     "latest": null
+    },
+    "part": "",
+    "note": ""
+   }
+  ],
+  "dimensionsNote": "",
+  "marksAndInscriptions": [],
+  "objectHistory": "",
+  "historicalContext": "",
+  "briefDescription": "'Salisbury - Homage to Constable', Duncan Grant, etching, British, 1976",
+  "bibliographicReferences": [],
+  "production": "",
+  "productionType": {
+   "text": "",
+   "id": ""
+  },
+  "contentDescription": "",
+  "contentPlaces": [
+   {
+    "text": "Salisbury Cathedral",
+    "id": "x31219"
+   }
+  ],
+  "associatedPlaces": [],
+  "contentPerson": [],
+  "associatedPerson": [],
+  "contentOrganisations": [],
+  "associatedOrganisations": [],
+  "contentPeople": [],
+  "associatedPeople": [],
+  "contentEvents": [],
+  "associatedEvents": [],
+  "contentOthers": [
+   {
+    "text": "landscapes (representations)",
+    "id": "AAT15636"
+   }
+  ],
+  "contentConcepts": [
+   {
+    "text": "homage",
+    "id": "x37957"
+   }
+  ],
+  "contentLiteraryRefs": [],
+  "galleryLabels": [],
+  "partNumbers": [
+   "E.499-2005"
+  ],
+  "accessionNumberNum": "499",
+  "accessionNumberPrefix": "E",
+  "accessionYear": 2005,
+  "otherNumbers": [],
+  "copyNumber": "",
+  "aspects": [
+   "WHOLE"
+  ],
+  "assets": [],
+  "recordModificationDate": "2025-04-16",
+  "recordCreationDate": "2005-10-04",
+  "availableToBook": false
+ }
+}

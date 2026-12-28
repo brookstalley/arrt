@@ -22,9 +22,10 @@ work, and every surface shows the pause with its remedy (`DEPLOYMENT_REMEDIES`)
 rather than letting it read as "the fetch failed unexpectedly".
 """
 
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
+
+from arrt import clock as ambient
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,13 +54,13 @@ def check_free_space(path: Path, *, required_bytes: int) -> SpaceCheck:
     Walks up to the nearest existing ancestor rather than requiring the directory
     to exist: the first acquisition on a fresh deployment is asked about a tree
     nothing has created yet, and answering "no space" because the folder is absent
-    would be a wrong answer to the question asked.
+    would be a wrong answer to the question asked. The figure comes from the owner
+    of the machine's reads (`arrt.clock`), which asks the file system.
     """
     target = path
     while not target.exists() and target != target.parent:
         target = target.parent
-    usage = shutil.disk_usage(target)
-    return SpaceCheck(free_bytes=usage.free, required_bytes=required_bytes)
+    return SpaceCheck(free_bytes=ambient.free_bytes(target), required_bytes=required_bytes)
 
 
 def require_free_space(path: Path, *, required_bytes: int) -> SpaceCheck:

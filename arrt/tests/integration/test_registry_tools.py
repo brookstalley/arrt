@@ -12,6 +12,7 @@ what else there is of theirs, so the tool answers as the held artist's own
 """
 
 import json
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -235,6 +236,30 @@ async def test_a_work_is_its_page_by_qid(server_url):
 
     assert payload == await route(server_url, f"/api/registry/works/{HUNTERS}")
     assert payload["holders"] == [{"qid": "Q95569", "name": "Kunsthistorisches Museum", "inventory": "GG_1838"}]
+
+
+@pytest.mark.parametrize("doubted", [None, True, False])
+async def test_an_agent_is_told_a_picture_was_not_looked_into_as_the_pages_are(server_url, registry, doubted):
+    """Null is not false: nobody has said that it is of the work."""
+
+    def said(work):
+        return replace(work, image=HUNTERS_FILE, image_doubted=doubted)
+
+    registry.works[HUNTERS] = said(registry.works[HUNTERS])
+    registry.artists[BRUEGEL] = replace(registry.artists[BRUEGEL], works=(said(registry.artists[BRUEGEL].works[0]),))
+    registry.matches["bruegel"] = [said(registry.matches["bruegel"][0])]
+    registry.topic_works_of[RENAISSANCE] = [said(registry.topic_works_of[RENAISSANCE][0])]
+
+    answers = {
+        "work": (await call(server_url, action="work", qid=HUNTERS)),
+        "artist": (await call(server_url, action="artist", qid=BRUEGEL))["works"][0],
+        "search": (await call(server_url, action="search", q="bruegel"))["works"][0],
+        "topic": (await call(server_url, action="topic", qid=RENAISSANCE))["works"]["works"][0],
+    }
+
+    assert {name: (work["qid"], work["image_doubted"]) for name, work in answers.items()} == dict.fromkeys(
+        answers, (HUNTERS, doubted)
+    )
 
 
 async def test_a_topic_is_the_pages_three_registry_sections_in_one(server_url):

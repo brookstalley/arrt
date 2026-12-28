@@ -171,6 +171,8 @@ def test_importing_it_loads_no_module_that_is_not_a_leaf(module: str):
 #: Where each name `arrt.defaults` owns was declared before, and so is still imported from.
 DEFAULTS_OLD_HOMES: dict[str, str] = {
     "DEFAULT_PREVIEW_MAX_BYTES": "arrt.library.discovery.images",
+    # Declared here first, and read by preparation as this same object.
+    "DEFAULT_MAT_CANDIDATES_ESTIMATE_USD": "arrt.library.acquisition.preparation",
     "DEFAULT_SOURCE_ORDER": "arrt.library.sources.loading",
     "DEFAULT_WALL_NAME": "arrt.persistence.migrations",
     "MANIFEST_V2_FILENAME_TEMPLATE": "arrt.programming.manifest.v2",

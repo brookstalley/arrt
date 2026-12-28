@@ -419,7 +419,7 @@ builder's; the choice is the owner's.
 | 4 | The spending request's name | **Get, everywhere**, as § Objects defines it. *Search* means only the free search; *run* leaves the screens. Backlog #291. |
 | 5 | Wanted in the sidebar | **Always shown**, as in every *arr app, with its count when non-zero. Backlog #292. |
 | 6 | History | **Events, from now on**: Gets, verdicts, archives, restores and hangs, in one log that also gives each wall its history. Past hangs are not recoverable. Backlog #293. |
-| 7 | Library tiles | **The work itself, at its own aspect.** The wall render, with its mat and bars, appears only on the Work page, where it is the subject. Previews of works not held are real thumbnails with a badge, not hatching. Confirmed by the owner 2026-10-07. Backlog #278. |
+| 7 | Library tiles | **The work itself, at its own aspect.** The wall render, with its mat and bars, appears only on the Work page, where it is the subject *(departed from 2026-12-23, and kept so by the owner on 2026-12-28: item 5 of the first day's entry in `owner-rulings.md`)*. Previews of works not held are real thumbnails with a badge, not hatching. Confirmed by the owner 2026-10-07. Backlog #278. |
 
 **The builder pushed back on ruling 3 in one place, and the owner kept it.**
 Without the gate, an Ask whose model proposes eighty works lands eighty cards in
@@ -492,8 +492,12 @@ Hang. Planning the Work page found nothing for it to open: no route changes a wo
 date, medium, description or artist, and ruling 8 itself places the two things a work can
 change elsewhere (the mat in its facts, the Wikidata match behind ⋯). Asked whether to leave
 it out, build editing of a work's fields, or put the mat and the match inside it,
-the owner chose to leave it out until a work has a setting. Editing a work's fields is on the
-backlog (#396); `build-plan-ui-pass-work-artworks.md` builds the page without it.
+the owner chose to leave it out until a work has a setting. *(The work's first setting is its
+commentary, and *Edit…* is in the Work page's toolbar for it: `information-architecture.md`,
+the Work row.)* Editing a work's fields was put on
+the backlog as #396, which the owner closed on 2026-12-22 (`owner-rulings.md`), so the IA's rule
+against editing artwork metadata stands; `build-plan-ui-pass-work-artworks.md` builds the page
+without it.
 
 **No *Add a work* on a theme's page** *(the owner, 2026-10-29)*. Ruling 9 lists
 a theme page's acts and does not name the picker the page had, of every work in

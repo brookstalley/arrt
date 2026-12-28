@@ -6,6 +6,12 @@ the page they drive breaks. Every builder here constructs the real `*Out` model
 and dumps it, so a change to a response either reaches the client through these
 tests or fails loudly at construction.
 
+**Every builder can be called with no arguments**, each argument defaulting to
+the plainest value it could take. That is what lets the default suite build every
+one of them (`tests/unit/test_browser_payloads.py`) without the browser group, so a
+response model that gains a required field fails there and not only here. A
+builder is a public function named `a_…` or `an_…`; helpers are named otherwise.
+
 A sibling module rather than fixtures on the conftest: these are values, and
 threading half a dozen builder fixtures through every signature would say
 nothing the import does not.
@@ -14,11 +20,11 @@ nothing the import does not.
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from arrt.http import api as http_api
 from arrt.http.models import (
     AffinityListOut,
     AffinityOut,
     ArtistOut,
+    BeyondOut,
     CandidateCardOut,
     CandidatePageOut,
     CandidateWorkOut,
@@ -32,6 +38,8 @@ from arrt.http.models import (
     LookOut,
     LookPictureOut,
     LookSourceOut,
+    OfferedWorkOut,
+    ReasonOut,
     RunOut,
     RunTallyOut,
     RunViewOut,
@@ -41,17 +49,23 @@ from arrt.http.models import (
     SpendMonthOut,
     SpendOnGetOut,
     SpendOut,
+    TasksOut,
     ThemeDetailOut,
     ThemeOut,
+    TodayFindsOut,
+    TodayOut,
     UnknownCostCallOut,
     VerdictOut,
     WorkOut,
     WorkPageOut,
 )
-from arrt.library.services.discovery import SpendTotal
+from arrt.http.routes.shapes import source_plugin_out
+from arrt.http.routes.system import about_out, logs_out, task_out
 from arrt.library.services.quality import Fit
+from arrt.library.services.spend import SpendTotal
 from arrt.library.services.spending import cost_tier
 from arrt.library.sources.loading import PluginIdentity, PluginPart, PluginReading, PluginState
+from arrt.periodic import Outcome
 from arrt.persistence.discovery_records import (
     AffinityDerivation,
     AffinitySentiment,
@@ -66,6 +80,8 @@ from arrt.persistence.discovery_records import (
 )
 from arrt.persistence.records import ArtworkStatus, VocabularyKind
 from arrt.services.health import SourceHealth
+from arrt.services.system import About, LogLine, LogsReading
+from arrt.services.tasks import TaskReading
 
 
 def a_catalogue_work(**overrides) -> WorkOut:
@@ -86,11 +102,47 @@ def a_catalogue_work(**overrides) -> WorkOut:
         "fit": None,
         "fit_note": None,
         "image": ImageOut(available=False, note="No image held."),
+        "year": 1942,
+        "height_cm": None,
+        "width_cm": None,
+        "palette": [],
+        "mat": None,
+        "picture": None,
     }
     return WorkOut(**(fields | overrides))
 
 
-def a_listing(works, *, total=None, truncated=False, offset=0, facets=()) -> dict:
+def a_day(**parts) -> dict:
+    """What Today is on one day, with nothing on it but the parts asked for."""
+    nothing = {"lead": None, "detail": None, "thread": None, "unseen": [], "anniversary": None, "waiting": 0}
+    return TodayOut(**({"date": "2026-12-24"} | nothing | parts)).model_dump(mode="json")
+
+
+def an_offered_work(qid="Q45585", **overrides) -> OfferedWorkOut:
+    """A work the library does not hold, offered because it holds one by the same artist."""
+    fields = {
+        "qid": qid,
+        "title": f"Offered {qid}",
+        "artist": "Vincent van Gogh",
+        "artist_qid": "Q5582",
+        "year": 1889,
+        "image": f"https://commons.wikimedia.org/wiki/Special:FilePath/{qid}.jpg",
+        "state": "image_found",
+        "in_review": None,
+        "reasons": [ReasonOut(kind="artist", value="Vincent van Gogh")],
+    }
+    return OfferedWorkOut(**(fields | overrides))
+
+
+def a_finds_answer(*finds, state="ready", reason=None) -> dict:
+    return TodayFindsOut(finds=list(finds), state=state, reason=reason).model_dump(mode="json")
+
+
+def a_beyond_answer(*beyond, state="ready", reason=None, complete=True) -> dict:
+    return BeyondOut(beyond=list(beyond), state=state, reason=reason, complete=complete).model_dump(mode="json")
+
+
+def a_listing(works=(), *, total=None, truncated=False, offset=0, facets=()) -> dict:
     """One page of the catalogue, as `/api/works` answers it.
 
     `facets` defaults to none rather than to all six kinds. The server always
@@ -109,7 +161,7 @@ def a_listing(works, *, total=None, truncated=False, offset=0, facets=()) -> dic
     ).model_dump(mode="json")
 
 
-def a_facet_option(value, count, *, selected=False, disabled=None) -> FacetOptionOut:
+def a_facet_option(value="Baroque", count=1, *, selected=False, disabled=None) -> FacetOptionOut:
     """One value a facet control offers.
 
     `disabled` follows the count unless a test names it, because that is the
@@ -125,7 +177,7 @@ def a_facet_option(value, count, *, selected=False, disabled=None) -> FacetOptio
     )
 
 
-def a_facet_group(kind, options, *, total_values=None, truncated=False) -> FacetGroupOut:
+def a_facet_group(kind="movement", options=(), *, total_values=None, truncated=False) -> FacetGroupOut:
     """One facet kind as the rail renders it."""
     options = list(options)
     return FacetGroupOut(
@@ -139,7 +191,7 @@ def a_facet_group(kind, options, *, total_values=None, truncated=False) -> Facet
 def a_run(*, unknown_cost_calls: int = 0, **overrides) -> RunOut:
     """A run, defaulting to one stopped at the approval gate.
 
-    Its `summary` is derived as `DiscoveryService.run_summary` derives it, from
+    Its `summary` is derived as `SpendService.run_summary` derives it, from
     `actual_cost_usd` and the count of its own calls whose cost is unknown
     (`unknown_cost_calls`, none by default), so a fixture cannot word a figure
     the server would not.
@@ -284,7 +336,7 @@ def a_card(work: CandidateWorkOut | None = None, shown: InstanceOut | None = ...
     return CandidateCardOut(**(fields | overrides))
 
 
-def a_candidate_page(cards, *, run: RunOut | None = None, total=None, truncated=False, offset=0) -> dict:
+def a_candidate_page(cards=(), *, run: RunOut | None = None, total=None, truncated=False, offset=0) -> dict:
     """One page of a run's works, as `/api/runs/{id}/candidates` answers it."""
     cards = list(cards)
     return CandidatePageOut(
@@ -371,11 +423,12 @@ def a_theme(**overrides) -> ThemeOut:
         "created_at": "2026-08-12T09:00:00+00:00",
         "is_default": False,
         "hidden": False,
+        "cover_work_id": None,
     }
     return ThemeOut(**(fields | overrides))
 
 
-def a_theme_detail(works, *, theme: ThemeOut | None = None) -> dict:
+def a_theme_detail(works=(), *, theme: ThemeOut | None = None) -> dict:
     """A theme and its works in curated order, as every membership write answers.
 
     The order in this body is the whole point of the shape: `POST`/`DELETE` on a
@@ -483,7 +536,7 @@ def a_look_source(provider="smk", state="asking", **overrides) -> LookSourceOut:
     return LookSourceOut(**(fields | overrides))
 
 
-def a_look(qid, sources=(), pictures=(), *, state=None, note=None, held=()) -> dict:
+def a_look(qid="Q1", sources=(), pictures=(), *, state=None, note=None, held=()) -> dict:
     """`GET /api/registry/works/{qid}/look`: `asking` while any source is, else `answered`, unless `state` says."""
     if state is None:
         state = "asking" if any(source.state == "asking" for source in sources) else "answered"
@@ -574,10 +627,10 @@ def a_spend_history(*months, older_months=0) -> dict:
 def a_searched_source(
     name="artic",
     *,
-    searched,
-    answered,
-    with_images,
-    median_latency_seconds,
+    searched=0,
+    answered=0,
+    with_images=0,
+    median_latency_seconds=None,
     faults=0,
     unasked=0,
     owed=0,
@@ -609,4 +662,79 @@ def a_searched_source(
         median_latency_seconds=median_latency_seconds,
     )
     health = SourceHealth(reading=reading, last_fault_age_seconds=12.0 if faults else None, searches=tally)
-    return http_api._source_plugin(health).model_dump()
+    return source_plugin_out(health).model_dump()
+
+
+def an_about(*, commit=None, uptime_seconds=3 * 3600 + 120, art_root="/art") -> dict:
+    """`GET /api/system/about`, through the route's own projection (`about_out`) over the service's `About`."""
+    about = About(
+        version="0.11.0",
+        commit=commit,
+        started_at=datetime(2026, 12, 22, 6, 0, tzinfo=UTC),
+        uptime_seconds=float(uptime_seconds),
+        python_version="3.14.2",
+        manifest_schema="2.0",
+        plugin_interface="1.10",
+        art_root=art_root,
+    )
+    return about_out(about).model_dump(mode="json")
+
+
+def a_log_line(
+    message="Backed up the catalogue", *, level="INFO", logger="arrt.persistence.backup", event=None, fields=None, at=None
+):
+    """One line as `GET /api/system/logs` carries it: the service's `LogLine`, for `a_logs_reading`."""
+    when = at or datetime(2026, 12, 22, 9, 0, tzinfo=UTC)
+    return LogLine(time=when.isoformat(), level=level, logger=logger, event=event, message=message, fields=fields or {})
+
+
+def a_logs_reading(*lines, level=None, limit=200, held=None, capacity=2000, unformatted=0) -> dict:
+    """`GET /api/system/logs`, newest first as given, through the route's own projection (`logs_out`)."""
+    reading = LogsReading(
+        lines=tuple(lines),
+        level=level,
+        limit=limit,
+        held=len(lines) if held is None else held,
+        capacity=capacity,
+        unformatted=unformatted,
+    )
+    return logs_out(reading).model_dump(mode="json")
+
+
+def a_task(
+    task="backup",
+    *,
+    title="Catalogue backup",
+    schedule="Every day, and at start unless a recent backup stands",
+    interval_seconds=86_400.0,
+    wakes_early=False,
+    outcome=None,
+    detail=None,
+    seconds=2.0,
+    running=False,
+    next_due_at=None,
+):
+    """One job as the task board reads it (`TaskReading`), for `a_tasks_reading`.
+
+    With no outcome it has not run a pass; `running` starts one that has not ended.
+    """
+    started = datetime(2026, 12, 22, 8, 0, tzinfo=UTC)
+    ended = None if outcome is None else datetime.fromtimestamp(started.timestamp() + seconds, tz=UTC)
+    return TaskReading(
+        task=task,
+        title=title,
+        schedule=schedule,
+        interval_seconds=interval_seconds,
+        wakes_early=wakes_early,
+        running_since=started if running else None,
+        last_started_at=started if (outcome is not None or running) else None,
+        last_ended_at=ended,
+        last_outcome=None if outcome is None else Outcome(outcome),
+        last_detail=detail,
+        next_due_at=next_due_at,
+    )
+
+
+def a_tasks_reading(*tasks) -> dict:
+    """`GET /api/system/tasks`, through the route's own projection (`task_out`)."""
+    return TasksOut(tasks=[task_out(each) for each in tasks]).model_dump(mode="json")

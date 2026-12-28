@@ -10,12 +10,14 @@ found a held work's topic deciding its kind.
 """
 
 import json
+import logging
 import pathlib
 import re
 from urllib.parse import parse_qs
 
 import httpx
 import pytest
+from fakes import commons_files
 
 from arrt.library.registry import ItemId, RegistryText, RegistryTopic, TopicKind
 from arrt.library.registry.wikidata import WikidataRegistry
@@ -38,7 +40,8 @@ def _answering(*answers, asked=None):
             asked.append(_sent_query(request))
         return httpx.Response(200, json={"results": {"bindings": queue.pop(0) if queue else []}})
 
-    return WikidataRegistry(user_agent=UA, client=httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=False))
+    answering = commons_files(handler)
+    return WikidataRegistry(user_agent=UA, client=httpx.Client(transport=httpx.MockTransport(answering), follow_redirects=False))
 
 
 def _topic(qid, *kinds, start=None, end=None):
@@ -117,7 +120,11 @@ def test_the_kind_roots_are_asked_for_from_the_item_upwards():
 @pytest.mark.parametrize(
     ("topic", "pattern"),
     [
-        (_topic("Q40415", TopicKind.MOVEMENT), "?maker wdt:P135 wd:Q40415 . ?work wdt:P170 ?maker ."),
+        # Its artists' works and the works said to be in it themselves.
+        (
+            _topic("Q40415", TopicKind.MOVEMENT),
+            "{ ?maker wdt:P135 ?movement . ?work wdt:P170 ?maker } UNION { ?work wdt:P135 ?movement }",
+        ),
         (_topic("Q1311", TopicKind.SUBJECT), "{ ?work wdt:P180 wd:Q1311 } UNION { ?work wdt:P136 wd:Q1311 }"),
         (_topic("Q18219090", TopicKind.MEDIUM), "?work wdt:P31 wd:Q18219090 ."),
         (
@@ -133,7 +140,11 @@ def test_a_topics_works_are_found_by_its_kind(topic, pattern):
 
     assert pattern in asked[0]
     assert "ORDER BY DESC(?links)" in asked[0]
-    assert "LIMIT 50" in asked[0]
+    # Impressionism's are its American, Californian and Dutch painters' too.
+    if topic.kind is TopicKind.MOVEMENT:
+        assert "VALUES ?movement { wd:Q40415 wd:Q2477787 wd:Q5020754 wd:Q478717 }" in asked[0]
+    # A movement's are read twice over, to choose the ones it is known for.
+    assert f"LIMIT {100 if topic.kind is TopicKind.MOVEMENT else 50}" in asked[0]
 
 
 def test_a_period_is_read_as_a_range_of_the_inception_index():
@@ -149,7 +160,7 @@ def test_an_item_with_two_kinds_finds_its_works_as_its_first():
     asked = []
     _answering([], asked=asked).topic_works(_topic("Q37853", TopicKind.MOVEMENT, TopicKind.PERIOD, start=1590, end=1750), limit=5)
 
-    assert "wdt:P135 wd:Q37853" in asked[0]
+    assert "VALUES ?movement { wd:Q37853 " in asked[0]
     assert "rangeSafe" not in asked[0]
 
 
@@ -204,12 +215,157 @@ def test_a_maker_recorded_as_unknown_is_an_unknown_maker_never_its_url():
     assert not any(work.creator_unknown for work in works if work.qid != ANSWERS["unknown maker"]["work"])
 
 
-def test_a_work_with_no_readable_title_is_titled_by_its_qid():
-    """As on the Artist page, which shows it as *No English title (Q…)*."""
-    works = _answering(ANSWERS["works label-less"], []).topic_works(_topic("Q4", TopicKind.SUBJECT), limit=50)
+#: The recorded list, as the works the service had a title for and one it had none for. Fewer than
+#: the limit of fifty, so no more pictures are asked for between the list and its titles.
+TITLED = [row for row in ANSWERS["works label-less"] if not re.fullmatch(r"Q\d+", row["workLabel"]["value"])]
+NAMELESS = next(row for row in ANSWERS["works label-less"] if row["workLabel"]["value"] == ANSWERS["label-less work"])
 
-    nameless = next(work for work in works if work.qid == ANSWERS["label-less work"])
-    assert nameless.title == nameless.qid
+
+def _called(work, *labels, title=None, language=None, spoken=None):
+    """What the service says a work is called, one row a name, as the titles question returns them."""
+    uri = {"value": f"http://www.wikidata.org/entity/{work}"}
+    rows = [{"work": uri, "label": {"value": value, "xml:lang": tag}} for tag, value in labels]
+    rows += [{"work": uri, name: {"value": value}} for name, value in [("language", language), ("spoken", spoken)] if value]
+    return rows + ([{"work": uri, "title": {"value": title, "xml:lang": "xx"}}] if title else [])
+
+
+@pytest.mark.parametrize(
+    ("said", "title"),
+    [
+        pytest.param(
+            _called("QX", ("de", "Bootsfahrer"), ("fr", "Les Périssoires"), title="Périssoires sur l'Yerres"),
+            "Périssoires sur l'Yerres",
+            id="the title recorded on the work",
+        ),
+        pytest.param(
+            _called("QX", ("fr", "La Chute"), ("sv", "Fallet"), language="sv", spoken="fr"),
+            "Fallet",
+            id="the language the work is in",
+        ),
+        pytest.param(_called("QX", ("fr", "La Chute"), ("pl", "Upadek"), spoken="pl"), "Upadek", id="its maker's language"),
+        pytest.param(_called("QX", ("it", "La caduta"), ("de", "Der Sturz")), "Der Sturz", id="German before Italian"),
+        pytest.param(_called("QX", ("ja", "鶴"), ("ar", "رافعة")), "鶴", id="Japanese before any other"),
+        pytest.param(_called("QX", ("sv", "Fallet"), ("pl", "Upadek")), "Upadek", id="any other"),
+        pytest.param(_called("QX", ("fr", "Le Port"), ("en-gb", "The Harbour")), "The Harbour", id="English by another tag"),
+        pytest.param([], "Untitled", id="called nothing anywhere"),
+    ],
+)
+def test_a_work_with_no_english_title_has_the_one_in_its_own_language_and_never_its_item(said, title):
+    """Seven Caillebottes were captioned with the numbers of their Wikidata items."""
+    nameless = ANSWERS["label-less work"]
+    said = [{**row, "work": {"value": f"http://www.wikidata.org/entity/{nameless}"}} for row in said]
+    asked = []
+
+    works = _answering([*TITLED, NAMELESS], said, [], asked=asked).topic_works(_topic("Q4", TopicKind.SUBJECT), limit=50)
+
+    assert next(work for work in works if work.qid == nameless).title == title
+    # Asked of that work alone: the others have their titles.
+    assert f"VALUES ?work {{ wd:{nameless} }}" in asked[1]
+
+
+def test_no_title_is_asked_for_twice_where_every_work_has_one():
+    asked = []
+    _answering(TITLED, [], asked=asked).topic_works(_topic("Q4", TopicKind.SUBJECT), limit=50)
+
+    assert not any("wdt:P1476" in query for query in asked)
+
+
+IMPRESSIONISM, SURREALISM, PRE_RAPHAELITES = "Q40415", "Q39427", "Q184814"
+
+
+def _uri(qid):
+    return {"value": f"http://www.wikidata.org/entity/{qid}"}
+
+
+def _listed(work, year, *, links="9"):
+    return {
+        "work": _uri(work),
+        "workLabel": {"value": f"Work {work}"},
+        "links": {"value": links},
+        "year": {"value": str(year)},
+        "img": {"value": f"http://commons.wikimedia.org/wiki/Special:FilePath/{work}.jpg"},
+    }
+
+
+def _known(maker, movement, works):
+    named = {"value": f"the movement {movement}"}
+    return {"item": _uri(maker), "movement": _uri(movement), "movementLabel": named, "works": {"value": str(works)}}
+
+
+def test_a_movements_works_are_the_ones_it_is_known_for():
+    """*The Lady of Shalott* stood for Impressionism, and Klee's pictures of 1930 for Color Field."""
+    ranked = [
+        _listed("Q1", 1888),  # by a Pre-Raphaelite once called an Impressionist
+        _listed("Q2", 1872),  # by an Impressionist
+        _listed("Q3", 1940),  # by the same, long after
+        _listed("Q4", 1880),  # itself said to be Impressionist, whoever made it
+        _listed("Q5", 1880),  # by the Impressionist, and itself said to be something else
+        _listed("Q6", 1875),  # by somebody of whose works nothing is said
+    ]
+    said = [
+        {"work": _uri("Q1"), "maker": _uri("Q71")},
+        {"work": _uri("Q2"), "maker": _uri("Q72")},
+        {"work": _uri("Q3"), "maker": _uri("Q72")},
+        {"work": _uri("Q4"), "maker": _uri("Q71")},
+        {"work": _uri("Q4"), "own": _uri(IMPRESSIONISM)},
+        {"work": _uri("Q5"), "maker": _uri("Q72")},
+        {"work": _uri("Q5"), "own": _uri(SURREALISM)},
+        {"work": _uri("Q6"), "maker": _uri("Q73")},
+    ]
+    known = [
+        _known("Q71", IMPRESSIONISM, 0),
+        _known("Q71", PRE_RAPHAELITES, 115),
+        _known("Q72", IMPRESSIONISM, 40),
+        _known("Q73", IMPRESSIONISM, 0),
+    ]
+    stages = list(_answering(ranked, said, known, []).topic_works_in_stages(_topic(IMPRESSIONISM, TopicKind.MOVEMENT), limit=50))
+
+    # From the first answer on: a work shown and then taken away would be worse than late.
+    assert [[work.qid for work in stage.works] for stage in stages] == [["Q2", "Q4", "Q6"]] * 2
+
+
+def test_the_pictures_that_bring_a_movement_up_are_ones_it_is_known_for_too():
+    sculpture = {"said": {"value": "http://www.wikidata.org/entity/Q860861"}}
+    ranked = [{**_listed(qid, 1880), **sculpture} for qid in ("Q1", "Q2")]
+    pictures = [_listed("Q3", 1880), _listed("Q4", 1888)]
+    own = [{"work": _uri(qid), "own": _uri(IMPRESSIONISM)} for qid in ("Q1", "Q2", "Q3")]
+    of_the_ranked = [row for row in own if row["work"] != _uri("Q3")]
+    of_the_pictures = [own[-1], {"work": _uri("Q4"), "own": _uri(PRE_RAPHAELITES)}]
+
+    # Neither maker is said, so what each maker is known for is not asked.
+    answers = [ranked, of_the_ranked, pictures, of_the_pictures]
+    works = _answering(*answers).topic_works(_topic(IMPRESSIONISM, TopicKind.MOVEMENT), limit=1)
+
+    assert [work.qid for work in works] == ["Q1", "Q3"]
+
+
+def test_a_held_works_own_movement_is_asked_for_and_each_artists_with_how_many_of_their_works_are_in_it():
+    asked = []
+    own = [{"item": _uri("Q1"), "movement": _uri(SURREALISM), "movementLabel": {"value": "surrealism"}}]
+    known = [_known("Q71", IMPRESSIONISM, 3)]
+
+    answer = _answering(own, known, asked=asked).topics_of(["Q1"], ["Q71"])
+
+    assert "UNION { ?item wdt:P135 ?movement }" in asked[0]
+    assert "?work wdt:P170 ?item ; wdt:P135 ?movement" in asked[1]
+    assert [(ref.qid, ref.kind) for ref in answer.works["Q1"]] == [(SURREALISM, TopicKind.MOVEMENT)]
+    assert [(ref.qid, ref.works) for ref in answer.artists["Q71"]] == [(IMPRESSIONISM, 3)]
+
+
+def test_a_diagram_is_not_a_works_picture_and_another_of_its_files_is():
+    """Johns's *Three Flags* was offered as a drawing of three flags."""
+    files = "http://commons.wikimedia.org/wiki/Special:FilePath/"
+    rows = [
+        {**_listed("Q1", 1958), "img": {"value": f"{files}Three%20Flags.svg"}},
+        {**_listed("Q2", 1961), "img": {"value": f"{files}Black-fire-i-mock-up.png"}},
+        {**_listed("Q3", 1961), "img": {"value": f"{files}Diagram%20of%20it.jpg {files}Seen%20in%202019.jpg"}},
+        {**_listed("Q4", 1961), "workLabel": {"value": "Diagram"}, "img": {"value": f"{files}Diagram%20by%20Somebody.jpg"}},
+    ]
+
+    works = _answering(rows, []).topic_works(_topic("Q4", TopicKind.SUBJECT), limit=50)
+
+    shown = [work.image and work.image.rsplit("/", 1)[-1] for work in works]
+    assert shown == [None, None, "Seen%20in%202019.jpg", "Diagram%20by%20Somebody.jpg"]
 
 
 def test_a_topic_with_no_works_asks_nothing_more():
@@ -376,6 +532,148 @@ def test_an_unknown_subject_and_an_item_not_asked_about_are_left_out():
     found = _answering(rows).topics_of(["Q1"], [])
 
     assert {qid: [ref.label for ref in refs] for qid, refs in found.works.items()} == {"Q1": ["kept"]}
+
+
+def test_a_topic_with_no_name_in_a_language_we_read_is_left_out():
+    """The Great Wave depicts a town named only in Japanese and Korean, and *Q66686028* stood among its subjects."""
+    rows = [
+        {"item": _uri("Q1"), "subject": _uri("Q66686028"), "subjectLabel": {"value": "Q66686028"}},
+        {"item": _uri("Q1"), "subject": _uri("Q39231"), "subjectLabel": {"value": "Mount Fuji"}},
+    ]
+
+    found = _answering(rows).topics_of(["Q1"], [])
+
+    assert [ref.label for ref in found.works["Q1"]] == ["Mount Fuji"]
+
+
+def _uri(qid):
+    return {"type": "uri", "value": f"http://www.wikidata.org/entity/{qid}"}
+
+
+def _century(item, qid, label, year):
+    return {"item": _uri(item), "period": _uri(qid), "periodLabel": {"value": label}, "year": {"value": str(year)}}
+
+
+def _born(item, year):
+    return {"item": _uri(item), "bornYear": {"value": str(year)}}
+
+
+def _died(item, year):
+    return {"item": _uri(item), "diedYear": {"value": str(year)}}
+
+
+def test_an_implausible_year_sets_no_century_and_leaves_the_works_other_topics():
+    """After today (the suite's clock is in 2026), before its maker's birth, sixty years after their death: no century."""
+    rows = [
+        _century("Q1", "Q6939", "21st century", 2031),
+        {"item": _uri("Q1"), "subject": _uri("Q1311"), "subjectLabel": {"value": "winter"}},
+        _century("Q2", "Q6955", "19th century", 1850),
+        _born("Q2", 1900),
+        _century("Q3", "Q6927", "20th century", 1960),
+        _born("Q3", 1840),
+        _died("Q3", 1900),
+    ]
+
+    found = _answering(rows).topics_of(["Q1", "Q2", "Q3"], [])
+
+    assert {qid: [ref.label for ref in refs] for qid, refs in found.works.items()} == {"Q1": ["winter"]}
+
+
+def test_a_century_is_believed_against_the_earliest_makers_birth_and_the_latest_makers_death():
+    """Two makers: a year before the younger's birth, or long after the elder's death, is still inside one of their lives."""
+    rows = [
+        _century("Q4", "Q6955", "19th century", 1850),
+        _born("Q4", 1900),
+        _born("Q4", 1840),
+        _century("Q5", "Q6927", "20th century", 1960),
+        _died("Q5", 1900),
+        _died("Q5", 1950),
+        # Two inceptions: the believed one keeps its century, the other's goes.
+        _century("Q6", "Q7016", "17th century", 1650),
+        _century("Q6", "Q6927", "20th century", 1990),
+        _born("Q6", 1600),
+        _died("Q6", 1660),
+    ]
+
+    found = _answering(rows).topics_of(["Q4", "Q5", "Q6"], [])
+
+    assert {qid: [ref.label for ref in refs] for qid, refs in found.works.items()} == {
+        "Q4": ["19th century"],
+        "Q5": ["20th century"],
+        "Q6": ["17th century"],
+    }
+
+
+def _ranked(qid, year, **lives):
+    return {
+        "work": _uri(qid),
+        "workLabel": {"value": qid},
+        "links": {"value": "5"},
+        "year": {"value": str(year)},
+        **{name: {"value": str(value)} for name, value in lives.items()},
+    }
+
+
+def test_a_periods_list_leaves_out_a_work_whose_year_is_not_believed():
+    """Found by an inception sixty years after its maker died, it is not of the period at all."""
+    ranked = [_ranked("Q1", 1560, bornYear=1500, diedYear=1570), _ranked("Q2", 1590, bornYear=1450, diedYear=1530)]
+
+    works = _answering(ranked, []).topic_works(_topic("Q7017", TopicKind.PERIOD, start=1501, end=1600), limit=50)
+
+    assert [(work.qid, work.year) for work in works] == [("Q1", 1560)]
+
+
+#: A painter born 1480; the work's inceptions are 1305, a data error, and 1505,
+#: as the ranked query sends every inception of a work back in its one row.
+_TWO_INCEPTIONS = {"year": "1305␞1505", "bornYear": 1480, "diedYear": 1540}
+
+
+def test_a_periods_list_keeps_a_work_its_believed_inception_places_in_it_beside_a_wrong_one():
+    works = _answering([_ranked("Q1", **_TWO_INCEPTIONS)], []).topic_works(
+        _topic("Q7017", TopicKind.PERIOD, start=1501, end=1600), limit=50
+    )
+
+    assert [(work.qid, work.year) for work in works] == [("Q1", 1505)]
+
+
+def test_a_periods_list_leaves_out_a_work_only_its_wrong_inception_places_in_it():
+    """Found in the 14th century by its 1305, which is not believed: its believed 1505 is not of that period."""
+    works = _answering([_ranked("Q1", **_TWO_INCEPTIONS)], []).topic_works(
+        _topic("Q7015", TopicKind.PERIOD, start=1301, end=1400), limit=50
+    )
+
+    assert works == []
+
+
+def test_any_other_topics_work_with_a_wrong_inception_beside_a_believed_one_shows_the_believed_year():
+    works = _answering([_ranked("Q1", **_TWO_INCEPTIONS)], []).topic_works(_topic("Q1311", TopicKind.SUBJECT), limit=50)
+
+    assert [(work.qid, work.year) for work in works] == [("Q1", 1505)]
+
+
+def test_a_centurys_wrong_inception_beside_a_believed_one_is_logged_as_passed_over(caplog):
+    """The century route judges each year, as the work's page does, and logs as it does."""
+    rows = [
+        _century("Q6", "Q7015", "14th century", 1305),
+        _century("Q6", "Q7017", "16th century", 1505),
+        _born("Q6", 1480),
+        _died("Q6", 1540),
+    ]
+
+    with caplog.at_level(logging.INFO, logger="arrt.library.registry.wikidata"):
+        found = _answering(rows).topics_of(["Q6"], [])
+
+    assert {qid: [ref.label for ref in refs] for qid, refs in found.works.items()} == {"Q6": ["16th century"]}
+    events = [(record.event, record.qid) for record in caplog.records if hasattr(record, "event")]
+    assert events == [("registry.inception_passed_over", "Q6")]
+
+
+def test_any_other_topics_work_with_an_implausible_year_is_listed_with_no_year_from_the_first_stage():
+    ranked = [_ranked("Q1", 1560, bornYear=1500, diedYear=1570), _ranked("Q2", 2031)]
+
+    stages = list(_answering(ranked, []).topic_works_in_stages(_topic("Q1311", TopicKind.SUBJECT), limit=50))
+
+    assert [[(work.qid, work.year) for work in stage.works] for stage in stages] == [[("Q1", 1560), ("Q2", None)]] * 2
 
 
 @pytest.mark.parametrize(

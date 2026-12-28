@@ -74,7 +74,7 @@ database. Adding a second channel is a departure requiring a recorded decision.
 > mount that hangs on a NAS reboot is exactly the failure the norm prevents |
 > user can veto/override]`
 >
-> **Status:** `in-transition`. The tracking ref is `re-architecture.md` (waves
+> **Status from 2026-09-30 to 2026-10-02:** `in-transition`. The tracking ref is `re-architecture.md` (waves
 > 2–3; the backlog items are not yet filed). **Interim rule:** until wave 2 lands,
 > the file channel as built is the only channel, and
 > `tests/preferences/test_plane_isolation.py` keeps enforcing it unchanged. Wave 2
@@ -106,10 +106,12 @@ database. Adding a second channel is a departure requiring a recorded decision.
 > **AMENDED 2026-10-05 (the owner, at the Norm Health sweep).** The target
 > statement's "exactly three kinds of request" was written before the client
 > routes existed. It now reads: **the Player makes only the requests
-> `contract/routes.json` names** (today the manifest, media by hash, the wall
-> heartbeat, `GET /client` and `POST /client/heartbeat`). The contract file is
-> the list, so a sixth route is a contract change rather than an edit to this
-> sentence. **Status: steady-state.** The transition ended when the Player
+> `contract/routes.json` names** (today six: the manifest, media by hash, a
+> label by its id, the wall heartbeat, `GET /client` and `POST /client/heartbeat`;
+> the label route joined them on 2026-10-08). The contract file is the list, so
+> another route is a contract change rather than an edit to this sentence.
+>
+> **Status:** steady-state. The transition ended when the Player
 > retired the file channel on 2026-10-02; `arrt-player:tests/test_plane_isolation.py`
 > holds the statement as amended.
 
@@ -227,6 +229,14 @@ result. A handler that validates, orders, or decides is the violation.
 > anything, so "call one service method" had stopped describing the norm the Why
 > protects, while the Player's token gate, which did branch, was the one shape
 > the Why is about. The handlers' departures row is retired with this amendment.
+>
+> **The same sweep drew the import boundary beneath it (the owner, 2026-10-05, on
+> issue #24; recorded in `project-state.yaml`, that sweep's `rulings`).** A surface
+> (`arrt.http`, `arrt.mcp`) may import persistence's record types and enums, and
+> never a store, the backup writer or the storage driver, which it reaches through
+> a service. Unlike the rest of this norm that half is structural, and
+> `arrt/tests/unit/test_persistence_boundary.py::test_the_surfaces_import_persistence_records_and_never_a_store`
+> holds it; its row is in `project-preferences.md` § Enforcement.
 
 **The Library/Programming seam: four norms, born 2026-09-30 and `in-transition`.**
 They come from the owner's ruling to "collapse the first two [roles], design with
@@ -256,7 +266,7 @@ convenience would otherwise make that split a migration.
 > **Status:** `in-transition`, tracked by `re-architecture.md` § Order of work,
 > except rule 3, which has no wave and is not being built toward: a
 > Library/Programming split is not a requirement now (ruling 9 of 2026-11-19,
-> `.prawduct/owner-rulings.md`), so its store split (#216) is not scheduled.
+> `.prawduct/owner-rulings.md`), so its store split is not scheduled and no item tracks it (#216 was closed on 2026-12-22, citing that ruling).
 > **Interim rule:** new code that touches themes,
 > walls, directives (until wave 4g) or manifests is written against the rules above wherever it
 > can be without the package split: no new cross-seam foreign keys, no new direct
@@ -266,7 +276,8 @@ convenience would otherwise make that split a migration.
 > `programming/display.py` / `programming/manifest/builder.py` reading catalogue records
 > directly. Rules 1, 2 and 4 migrate in wave 2, ahead of the HTTP manifest
 > endpoint, which is the facade's first consumer. Rule 3, the store split,
-> migrates at the start of wave 3, so the data moves to the NAS once.
+> was to migrate at the start of wave 3, so that the data would move to the NAS
+> once; it has had no wave since ruling 9 of 2026-11-19, below.
 >
 > **Rules 1 and 2 migrated 2026-09-30** (wave 2b Chunk 01). The packages are
 > `arrt.library` and `arrt.programming`. Programming reads the Library
@@ -281,8 +292,9 @@ convenience would otherwise make that split a migration.
 > naming a Library record type. Programming's store hands it only its own
 > tables, which is what prevents that in practice until rule 3 moves the records.
 > **Rule 4 migrated 2026-09-30** (wave 2b Chunk 02). The Library announces
-> `work.accepted`, `work.archived`, `work.image_changed` and `work.mat_changed`
-> through `library/events.py`, only after the change commits
+> `work.accepted`, `work.archived`, `work.image_changed`, `work.mat_changed` and,
+> since backlog wave 2 (2026-12-22, #126), `work.label_changed` (a commentary
+> written) through `library/events.py`, only after the change commits
 > (`CatalogueStore.after_commit`). *(Since 2026-11-19 an announcement names every
 > work one commit changed the same way, `WorkChanged.work_ids`, so a bulk archive of
 > fifty works reaches Programming once: it reconciles every wall once and writes
@@ -311,7 +323,8 @@ convenience would otherwise make that split a migration.
 > Programming's own change commits, and the facade refuses any other kind;
 > `work_exclusions` holds its work ids with no foreign key, as rule 3 asks.
 > 2026-10-15: so does `showings`, what each wall has shown, written from the
-> Players' heartbeats.)* **Still in the
+> Players' heartbeats. 2026-12-24: and `asked_works`, the work last asked for by
+> name on each wall.)* **Still in the
 > inventory:** the two foreign keys (rule 3), and one migration:
 > `mark_the_default_theme` (`persistence/migrations.py`) reads the Library's
 > `artworks` to back-fill Programming's `default_theme_offers` on a file that
@@ -354,20 +367,24 @@ convenience would otherwise make that split a migration.
 > `retire_directives` migration (`persistence/migrations.py`) drops the
 > `directives` table, which removes `directives.pinned_work_id` from the
 > inventory above, and with it the pin withdrawal named in rule 4's handler. The
-> one cross-seam foreign key left is `theme_memberships.artwork_id`, and the
-> store split that removes it is #216. The `mark_the_default_theme` migration's
+> one cross-seam foreign key left is `theme_memberships.artwork_id`. The store
+> split that would have removed it was #216, which was closed on 2026-12-22
+> without the split (ruling 9 of 2026-11-19, below). The `mark_the_default_theme` migration's
 > read of `artworks` is unchanged. Rules 1, 2 and 4 are as migrated above;
 > readiness now rests on the presentation master, still answered only through
 > the facade.
 >
-> **Enforcement:** Critic until each rule migrates. Wave 2 adds a static import
-> guard in the style of `tests/preferences/test_plane_isolation.py` for rule 1.
-> Rule 3's schema test arrives with its store split (#216). Rows are in `project-preferences.md`
+> **Enforcement:** `tests/preferences/test_seam_imports.py` holds rule 1, a static
+> import guard added in wave 2. Rule 3's schema test,
+> `tests/preferences/test_seam_foreign_keys.py`, holds the count of foreign keys
+> that cross; it landed on 2026-11-19 without the store split, and #216 was closed
+> on 2026-12-22 without it. Rules 2 and 4 are held by the tests named above, and
+> what no test reads is the Critic's. Rows are in `project-preferences.md`
 > § Enforcement.
 >
 > *(2026-11-19: both guards are stricter than that paragraph says. The import
 > guard counts the Library's five storage modules in `arrt.persistence` as the
-> Library's, which it had not, so Programming importing a storage adapter is now
+> Library's (six since 2026-12-22, with the Heresay outbox), which it had not, so Programming importing a storage adapter is now
 > reported. A test of rule 3 exists ahead of the store split:
 > `tests/preferences/test_seam_foreign_keys.py` builds the file's schema, asks
 > SQLite for every table's foreign keys, requires every table to be classified as
@@ -497,7 +514,9 @@ network.
   sides**, which neither side imports: `container.py` wires every service;
   `health.py` states the health panel from Library and Programming readings;
   `works_filter.py` joins the Library's narrowings with Programming's theme
-  members, walls and showings, as sets of opaque ids. The compositions are how
+  members, walls and showings, as sets of opaque ids, and resolves a selection
+  (by id, or a filter less the works unticked) to the works it means, refusing
+  one that names both or neither. The compositions are how
   the thin-binding norm's "a composition both surfaces need lives in a service"
   is met without either role importing the other: they stand on the surfaces'
   side of the seam, with `arrt.http` and `arrt.mcp`, and the seam's rule that
@@ -610,7 +629,12 @@ network.
         │                                     │          because two would drift. Absent, unreadable
         │                                     │          and aged are three answers, never an
         │                                     │          exception — a panel that raised where an age
-        │                                     │          belongs would be an outage of its own
+        │                                     │          belongs would be an outage of its own.
+        │                                     │          `Observation` is the base of both readings,
+        │                                     │          and `ObservedOut` of both answers, each
+        │                                     │          adding only its sentence and its instant's
+        │                                     │          name, so a fact either document reports is
+        │                                     │          added once and reaches both
   Discovery ── ReviewService                  │          the pre-acceptance twin of SurveyService
   Service      │                              │          answered from the PictureStore, never a museum
         │       │   AcquisitionService        │          fetches the master a work was accepted for.
@@ -692,12 +716,23 @@ network.
 
   **`DiscoveryRunner` and the engine seam were added 2026-08-02, and the split
   between the runner and `DiscoveryService` is the load-bearing part.**
-  `DiscoveryService` owns the *records* — both state machines, the verdicts, the
-  spend rows — and is deliberately synchronous with no notion of a process.
+  `DiscoveryService` owns the *records* — both state machines, the verdicts — and
+  is deliberately synchronous with no notion of a process.
   `DiscoveryRunner` sits above it and owns everything that has one: a worker per
   run behind the handle `start` returns, the `status` hold, the estimates and
   their tiers, and spend reporting. A record layer that also knew
   about worker threads would be untestable without them.
+
+  **The spend ledger is `SpendService`'s** (`library/services/spend.py`), apart
+  from `DiscoveryService`, because discovery is one of its writers among three:
+  a run's calls (through the runner), an Ask reply's (`app.py`) and a mat colour's
+  (`PreparationService`, through its one-method `SpendLedger` protocol) are all
+  written there, and a run's cost, a month's figure, the unattended allowance, a
+  Watch's cap and the Spend page (`spend_history.read`) are all read there.
+  `SpendTotal` and `RunCost`, the figures and their words, live beside it. It
+  holds the discovery store, to read the spend rows and the runs they name, and
+  the catalogue, to check a mat's work exists; it reaches no engine, so the two
+  paid paths above still share nothing but the transport.
 
   **`DiscoveryEngine` is a Protocol, and every call that can cost money is behind
   it.** That placement is the structural half of the ratified norm that spend
@@ -773,6 +808,16 @@ network.
   reverse is incoherent, so they are genuinely separable. They are implemented by
   two classes over the same museum, wired independently from the same
   identifier.
+
+  **What a run does with a browse is policy above the seam, beside phase 2's.**
+  `CollectionSupplement` (`library/discovery/supplement.py`) decides which
+  artists are asked about (those of the works phase 2 left unresolved, each
+  once), spreads the answers round the artists, bounds them per run, and declines
+  a work below the quality minimum, already in the run or rejected before.
+  `DiscoveryRunner` holds it and decides only *when*: after phase 2, on a
+  discovery run, with a collection wired and a bound above zero, and a
+  collection that cannot be browsed costs the run a log line, never the run. It
+  is tested without a runner (`test_collection_supplement.py`).
 
   **What is deliberately *not* behind it: the judgement.** A provider reports
   what its collection holds; whether any of it is the work that was asked for is
@@ -876,7 +921,7 @@ network.
 
   **The layer is split by concern, and the split runs all the way down.** The
   catalogue owns works already accepted; discovery owns runs, proposals, image
-  instances, spend and verdicts; display owns themes, the standing directive, and
+  instances and verdicts, and the spend ledger beside it is `SpendService`'s; display owns themes, the standing directive, and
   the manifest built from them. **Both discovery and display depend on the
   catalogue and neither is depended on by it** — acceptance is a promotion *into*
   the catalogue (a candidate becomes a work and its instances become that work's
@@ -989,7 +1034,7 @@ them, all in the server process:
 | 4 | UI HTTP API | HTTP JSON at `/api/*` | browser → server | sync | `api-contract.md` |
 | 5 | Model + search | HTTPS | server → OpenRouter | sync | Foreign API |
 | 6 | Sources | HTTPS | server → museum APIs | sync | Foreign API |
-| 7 | **Registry** *(2026-10-01)* | HTTPS to two constant endpoints, no redirects followed: POST to the query service, and since 2026-10-05 GET to the Commons API for a picture's pixel size | server → Wikidata's query service; Commons | sync | `wikidata-findings.md`; `library/registry/` |
+| 7 | **Registry** *(2026-10-01)* | HTTPS to constant endpoints, no redirects followed: POST to the query service, since 2026-10-05 GET to the Commons API for a picture's pixel size, and since 2026-12-23 GET to Wikipedia's for an article's opening. Since 2026-12-24 also GET for a small copy of a picture, whose redirects are followed by hand among Commons' own hosts (`security-model.md` § Registry text) | server → Wikidata's query service; Commons; Wikipedia | sync | `wikidata-findings.md`; `library/registry/` |
 | 8 | **Heresay** *(2026-11-29, #451)*: the museum documents and searches the sources read, from a queue on disk | HTTP(S) to the operator's own Heresay at `HERESAY_URL`, through `heresay-client`, with its consumer key; only when the owner turns sending on | server → Heresay | async (a task drains the queue oldest first) | Heresay's contract, which `heresay-client` states; `library/heresay/` |
 
 *(Renumbered 2026-11-19. The table before then numbered the file channels 1, 2
@@ -1011,6 +1056,34 @@ Channel 8 carries out only what channels 6 and 7 already brought in, and reads
 back only Heresay's ids and codes, never a document; it goes to a service the
 operator runs, under a key of its own (`security-model.md` § Credentials and
 Secrets).
+
+`[DECISION: for now, channel 8 runs on Arrt's own queue and sender
+(arrt/src/arrt/persistence/heresay_outbox.py, arrt/src/arrt/library/heresay/sender.py).
+The TellQueue and Sender that heresay-client ships since 0.12.0 are to replace them once
+they can | read and compared 2026-12-24, and theirs run against Arrt's mock Heresay. One
+owner has both products, so there is no lasting reason for two queues: what theirs lacks
+is asked of Heresay, not kept here. It would retire most of these two modules, and it
+does four things better: it takes up again by itself once a refusal is mended, sets aside
+a tell that fails for ever, lets one sender at a time have the file, and forgets readers'
+ids at a replay.
+Asked of Heresay first, both filed 2026-12-24 with the owner's word:
+(1) https://github.com/brookstalley/hearsay/issues/627, open: a way in for tells already
+sent, each with its key and its answer. Arrt keeps what it sent for a replay (owner,
+2026-11-26), and TellQueue takes a tell only as waiting.
+(2) https://github.com/brookstalley/hearsay/issues/628, closed as done the same day, though
+in no published client yet (0.12.0 is the latest): a refusal of the product as a whole must
+hold the sender. In 0.12.0 it holds, with why and when it tries again, only where the key,
+the contract or the role is refused. Measured against a mock: audience_not_allowed refuses
+every waiting tell at its first try, with the sender still sending; reader_not_allowed is
+counted against each tell, as reader_unknown, and refuses it after some tries. Once the
+cause is mended and the refused are sent again, fetches whose searches were refused go
+without them for good.
+The change waits for a client release that has both. Every code Arrt stops on
+(`SENDER_REFUSED`) is to be compared with what that release does before it.
+Arrt's to do in the same change: show a held sender, and refused tells, as the trouble in
+the top bar (owner, 2026-11-29); keep the backfill's record of each page, and whether an
+address was already told, in a small table of its own; and move what waits and what was
+sent across once, by key | user can veto/override]`
 
 ### The theme manifest
 
@@ -1752,11 +1825,11 @@ is no network between planes.
 | 6 | E-paper | SPI | display → panel | sync | Foreign API |
 | 7 | Model + search | HTTPS | curation → OpenRouter | sync | Foreign API |
 | 8 | Sources | HTTPS | curation → museum APIs, GA&C | sync | Foreign API |
-| 9 | **Registry** *(2026-10-01)* | HTTPS to two constant endpoints, no redirects followed: POST to the query service, and since 2026-10-05 GET to the Commons API for a picture's pixel size | curation → Wikidata's query service; Commons | sync | `wikidata-findings.md`; `library/registry/` |
+| 9 | **Registry** *(2026-10-01)* | HTTPS to constant endpoints, no redirects followed: POST to the query service, since 2026-10-05 GET to the Commons API for a picture's pixel size, and since 2026-12-23 GET to Wikipedia's for an article's opening. Since 2026-12-24 also GET for a small copy of a picture, whose redirects are followed by hand among Commons' own hosts (`security-model.md` § Registry text) | curation → Wikidata's query service; Commons; Wikipedia | sync | `wikidata-findings.md`; `library/registry/` |
 
 **Trust boundaries.** Channels 3 and 4 are the only inbound ones, and both are
-reached over an overlay network (Tailscale/VPN) rather than public exposure — the
-network layer carries the trust boundary, which is what keeps
+reached on the LAN, through the house's LAN-only reverse proxy, rather than by
+public exposure — the network layer carries the trust boundary, which is what keeps
 `security-model.md` short. Channel 5 crosses onto the LAN. Channels 7 and 8 reach
 the open internet and are where prompt-injection content enters; bounds are in
 `security-model.md`. Channel 9 reaches it too, and what comes back is

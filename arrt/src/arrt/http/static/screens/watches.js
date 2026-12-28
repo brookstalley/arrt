@@ -3,7 +3,7 @@
  * **As Radarr's Settings › Lists**: the things the server checks on its own and
  * adds from (`information-architecture.md` § Where the re-architecture's new
  * objects live). A Watch is words, how often, and an optional monthly cap; what
- * it finds waits in To review, because a Watch never accepts anything
+ * it finds waits in New arrivals, because a Watch never accepts anything
  * (`security-model.md` § The unattended trigger fired).
  *
  * **Each Watch says where it stands in the server's sentence** (`WatchOut.sentence`):
@@ -55,7 +55,7 @@ export async function viewWatches(generation) {
     newWatch(),
     ...(watches.length
       ? watches.map(watchPanel)
-      : [emptyState("No Watch is written yet.", "Write what to look for above, and Arrt looks for it on its own, leaving what it finds in To review.")]),
+      : [emptyState("No Watch is written yet.", "Write what to look for above, and Arrt looks for it on its own, leaving what it finds in New arrivals.")]),
   );
 }
 
@@ -205,7 +205,7 @@ function forgetButton(watch) {
   button.addEventListener("click", async () => {
     const yes = await confirmAct({
       title: `Forget the Watch “${watch.intent_text}”?`,
-      consequence: "Nothing restores it. What it has already found stays in To review. To stop it for a while, switch it off instead.",
+      consequence: "Nothing restores it. What it has already found stays in New arrivals. To stop it for a while, switch it off instead.",
       confirmLabel: "Forget",
     });
     if (!yes) return;

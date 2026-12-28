@@ -54,7 +54,7 @@ def _http_walls(server_url):
 
 #: Which of `test_surface_parity.WALL_RENAMES`' records each field is: MCP's wall
 #: answers say `artwork_id` where `/api/walls` says `work_id` (ruling 3 of 2026-11-19).
-_RECORDS = {"last_shown": "LastShown", "upcoming": "Upcoming"}
+_RECORDS = {"last_shown": "LastShown", "scheduled": "Slot", "upcoming": "Slot"}
 
 
 async def _both(server_url, wall_id, field):
@@ -94,37 +94,61 @@ def _report(at, state, work_id=None, since=None):
     }
 
 
-async def test_a_dark_wall_says_what_it_showed_last_and_until_when(server_url, services, hung, wall_id, a_player_shows_the_wall):
+async def test_a_dark_wall_says_what_it_showed_last_and_until_when(
+    server_url, services, hung, wall_id, shared_clock, a_player_shows_the_wall
+):
+    """Reports a minute apart from a Player whose clock is right; a showing is seen when each report arrives."""
     first, second, _ = hung
-    now = _now()
-    services.display.record_heartbeat(wall_id, _report(now - 3 * MINUTE, "showing_art", first.id))
-    services.display.record_heartbeat(wall_id, _report(now - 2 * MINUTE, "showing_art", second.id))
-    services.display.record_heartbeat(wall_id, _report(now - MINUTE, "showing_art", second.id, since=now - 2 * MINUTE))
-    services.display.record_heartbeat(wall_id, _report(now, "dark"))
+    start = _now()
+    services.display.record_heartbeat(wall_id, _report(start, "showing_art", first.id))
+    shared_clock.advance(MINUTE)
+    services.display.record_heartbeat(wall_id, _report(start + MINUTE, "showing_art", second.id))
+    shared_clock.advance(MINUTE)
+    services.display.record_heartbeat(wall_id, _report(start + 2 * MINUTE, "showing_art", second.id, since=start + MINUTE))
+    shared_clock.advance(MINUTE)
+    services.display.record_heartbeat(wall_id, _report(start + 3 * MINUTE, "dark"))
 
     assert await _both(server_url, wall_id, "last_shown") == {
         "work_id": second.id,
-        "started_at": (now - 2 * MINUTE).isoformat(),
-        "until": now.isoformat(),
+        "started_at": (start + MINUTE).isoformat(),
+        "until": (start + 3 * MINUTE).isoformat(),
         "ended": True,
     }
 
 
 async def test_a_wall_showing_a_work_now_says_it_until_its_last_report(
-    server_url, services, hung, wall_id, a_player_shows_the_wall
+    server_url, services, hung, wall_id, shared_clock, a_player_shows_the_wall
 ):
+    """Until the last report arrived: the server's receipt, which the wall's reading is aged from."""
     first, _, _ = hung
-    now = _now()
-    services.display.record_heartbeat(wall_id, _report(now - MINUTE, "showing_art", first.id))
-    services.display.record_heartbeat(wall_id, _report(now, "showing_art", first.id, since=now - MINUTE))
+    start = _now()
+    services.display.record_heartbeat(wall_id, _report(start, "showing_art", first.id))
+    shared_clock.advance(MINUTE)
+    services.display.record_heartbeat(wall_id, _report(start + MINUTE, "showing_art", first.id, since=start))
+    [seen] = [entry for entry in services.display.survey_wall_status() if entry.wall.id == wall_id]
 
     shown = await _both(server_url, wall_id, "last_shown")
 
-    assert (shown["work_id"], shown["until"], shown["ended"]) == (first.id, now.isoformat(), False)
+    assert (shown["work_id"], shown["until"], shown["ended"]) == (first.id, seen.heartbeat.reported_at.isoformat(), False)
+    assert seen.heartbeat.reported_at > start + MINUTE
 
 
 async def test_a_wall_that_has_shown_nothing_says_so(server_url, hung, wall_id):
     assert await _both(server_url, wall_id, "last_shown") is None
+
+
+async def test_a_wall_nobody_shows_says_the_work_its_schedule_has_up_now(server_url, hung, wall_settings, wall_id, shared_clock):
+    """What the wall holds this minute, with no Player to put it up; the second work once the first's slot is over."""
+    slots = read_published(wall_settings.manifest_v2_path(wall_id)).slots
+    for at in (0, 1):
+        [slot] = [slot for slot in slots if slot.covers(_now())]
+        assert slot == slots[at]
+        assert await _both(server_url, wall_id, "scheduled") == {"work_id": slot.work_id, "starts_at": slot.start.isoformat()}
+        shared_clock.advance(timedelta(seconds=SLOT))
+
+
+async def test_a_wall_with_no_feed_published_has_nothing_up(server_url, wall_id):
+    assert await _both(server_url, wall_id, "scheduled") is None
 
 
 async def test_the_next_three_are_the_schedules_slots_after_the_one_on_the_wall(server_url, hung, wall_settings, wall_id):
@@ -175,3 +199,33 @@ def test_a_change_to_the_wall_reads_back_the_same_last_shown_and_next_three(
     assert answered["last_shown"] == listed["last_shown"]
     assert len(answered["upcoming"]) == 3
     assert answered["upcoming"] == listed["upcoming"]
+
+
+def _dark_hours_put(server_url, wall_id, body):
+    return httpx.put(f"{server_url}/api/walls/{wall_id}/dark-hours", json=body, timeout=30.0)
+
+
+def _time_zone_set(server_url, zone):
+    httpx.post(f"{server_url}/api/settings/time_zone", json={"value": zone}, timeout=30.0).raise_for_status()
+
+
+async def test_a_wall_dark_by_schedule_says_until_when_on_both_surfaces_once_its_hours_are_put(
+    server_url, services, hung, wall_id
+):
+    """Dark hours put through `PUT /api/walls/{id}/dark-hours` around now: both walls answers say when it is lit again."""
+    hours = {"dark_from": "11:00", "dark_until": "13:00"}
+    refused = _dark_hours_put(server_url, wall_id, hours)
+    _time_zone_set(server_url, "Europe/London")
+    # The suite's clock is noon on 1 January 2026, so London's 13:00 is 13:00 UTC.
+    lit = datetime.fromisoformat("2026-01-01T13:00:00+00:00")
+
+    answered = _dark_hours_put(server_url, wall_id, hours)
+
+    assert refused.status_code == 400
+    assert "TIME_ZONE" in refused.json()["error"]
+    assert answered.status_code == 200
+    assert answered.json()["dark_hours"] == {**hours, "time_zone": "Europe/London", "not_applied": None}
+    over_http = _http_walls(server_url)[wall_id]["dark_by_schedule_until"]
+    over_mcp = (await _mcp_walls(server_url))[wall_id]["dark_by_schedule_until"]
+    assert datetime.fromisoformat(over_http) == datetime.fromisoformat(over_mcp) == lit
+    assert answered.json()["dark_by_schedule_until"] == over_http

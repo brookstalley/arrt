@@ -105,12 +105,11 @@ const FRESH_MS = 60_000;
 let readAt = 0;
 let reading = null;
 
-/* Paint what is left this month into the sidebar's budget slot. `force` reads
- * again whatever the last read's age, as after an act that spent. */
-export async function paintBudget({ force = false } = {}) {
+/* Paint what is left this month into the sidebar's budget slot. */
+export async function paintBudget() {
   const slot = document.getElementById("budget");
   if (!slot) return;
-  if (!force && (reading || Date.now() - readAt < FRESH_MS)) return;
+  if (reading || Date.now() - readAt < FRESH_MS) return;
   readAt = Date.now();
   reading = api("/api/budget").catch(() => {
     // Not kept: the next navigation asks again rather than standing on a failure.

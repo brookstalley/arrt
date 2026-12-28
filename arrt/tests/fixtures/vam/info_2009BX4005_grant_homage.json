@@ -1,0 +1,53 @@
+{
+ "@context": "http://iiif.io/api/image/2/context.json",
+ "@id": "https://framemark.vam.ac.uk/collections/2009BX4005",
+ "protocol": "http://iiif.io/api/image",
+ "width": 768,
+ "height": 594,
+ "sizes": [
+  {
+   "width": 192,
+   "height": 148
+  },
+  {
+   "width": 384,
+   "height": 297
+  }
+ ],
+ "tiles": [
+  {
+   "width": 256,
+   "height": 256,
+   "scaleFactors": [
+    1,
+    2,
+    4
+   ]
+  }
+ ],
+ "profile": [
+  "http://iiif.io/api/image/2/level1.json",
+  {
+   "formats": [
+    "jpg"
+   ],
+   "qualities": [
+    "native",
+    "color",
+    "gray",
+    "bitonal"
+   ],
+   "supports": [
+    "regionByPct",
+    "regionSquare",
+    "sizeByForcedWh",
+    "sizeByWh",
+    "sizeAboveFull",
+    "rotationBy90s",
+    "mirroring"
+   ],
+   "maxWidth": 2500,
+   "maxHeight": 2500
+  }
+ ]
+}

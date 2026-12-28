@@ -174,7 +174,7 @@ function empty() {
   return emptyState(
     "Nothing is known about your taste yet.",
     "Any of the ways above records the first judgment; asking in Ask is the quickest.",
-    [link({ view: "discover" }, { class: "action", text: "Ask for something" })],
+    [link({ view: "ask" }, { class: "action", text: "Ask for something" })],
   );
 }
 

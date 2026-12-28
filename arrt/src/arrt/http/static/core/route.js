@@ -39,28 +39,36 @@
  * like a routing bug three files away from the typo. */
 export const OPTIONAL_ID = "optional";
 
-/* The fragments the surface answered to before its navigation was reshaped.
+/* The addresses this surface has answered to and no longer writes.
  *
- * Kept rather than dropped, and the reason is not nostalgia: `pages.py` has been
- * serving `/works`, `/discovery`, `/themes` and `/manifest` as real paths since
- * the client was built, the IA promises an agent can link to a screen, and a
- * bookmark that 404s teaches a curator the collection moved. Each maps onto the
- * screen that took over its job, so an old address arrives at the new screen
- * rather than at the default one.
+ * Kept rather than dropped, and the reason is not nostalgia: `pages.py` serves
+ * `/works`, `/discovery`, `/themes` and `/manifest` as real paths, the IA
+ * promises an agent can link to a screen, and a bookmark that 404s teaches a
+ * curator the collection moved. Each maps onto the screen that took over its
+ * job, so an old address arrives at the new screen rather than at the default
+ * one.
  *
  * They are aliases, never routes of their own: `formatRoute` never writes one, so
  * following an old link rewrites the address bar to the new spelling. */
 export const FRAGMENT_ALIASES = {
   works: "collection",
   manifest: "walls",
-  discovery: "discover",
+  discovery: "ask",
   themes: "theme",
   // Every spending request is a Get (`ia-proposal.md` § Rulings 2026-10-07,
   // ruling 4); its page was addressed `#run/<id>` before that.
   run: "get",
 };
 
-export function resolveAlias(head) {
+/* The screen an address's first word names.
+ *
+ * **`discover` is one word with two screens behind it**, told apart by what the
+ * address carries: Ask answered there, with the words to ask in `term`, and
+ * Discover has no such parameter. So an address with words still opens the
+ * conversation with them filled in, and a bare `#discover` opens Discover, which
+ * links to Ask. */
+export function resolveAlias(head, params = {}) {
+  if (head === "discover" && params.term) return "ask";
   return FRAGMENT_ALIASES[head] || head;
 }
 
@@ -151,14 +159,14 @@ export function parseRoute(fragment, routes, { path = "", fallback } = {}) {
   const params = parseParams(mark === -1 ? "" : raw.slice(mark + 1));
 
   const slash = locator.indexOf("/");
-  const head = resolveAlias(slash === -1 ? locator : locator.slice(0, slash));
+  const head = resolveAlias(slash === -1 ? locator : locator.slice(0, slash), params);
   const tail = slash === -1 ? null : decode(locator.slice(slash + 1));
   const entry = routes[head];
 
   if (entry && entry.detail && tail !== null && tail !== "") return { view: head, id: tail, params };
   if (entersWithoutAnId(entry)) return { view: head, id: null, params };
 
-  const typed = resolveAlias(String(path || "").replace(/^\//, ""));
+  const typed = resolveAlias(String(path || "").replace(/^\//, ""), params);
   if (entersWithoutAnId(routes[typed])) return { view: typed, id: null, params };
   return { view: fallback, id: null, params };
 }

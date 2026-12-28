@@ -61,8 +61,10 @@ from arrt.library.sources import (
     ImageQuery,
     ImageSearchFailure,
     JpegTiles,
+    MakerLife,
     OfferedGroup,
     OutgoingRequest,
+    RecordFacts,
     RightsStatus,
     SearchHit,
     SourceClass,
@@ -71,7 +73,12 @@ from arrt.library.sources import (
     SourcePlugin,
     TellFetch,
     TellSearch,
+    TextCredit,
     jpeg_tiles,
+    maker_life,
+    one_line,
+    own_size,
+    read_preview,
 )
 
 log = logging.getLogger(__name__)
@@ -100,8 +107,18 @@ _OBJECT_ID: Final[re.Pattern[str]] = re.compile(r"/artworks/(\d+)(?:/|$|\?|#)")
 
 #: The fields asked for. Explicit rather than taking the default projection: the
 #: default omits `image_id` and the dimensions, which are the two things an
-#: instance cannot be recorded without.
-_FIELDS: Final[str] = "id,title,artist_title,date_display,image_id,is_public_domain,thumbnail,api_link"
+#: instance cannot be recorded without. `artist_display` is the maker as the
+#: museum prints it, which for a record naming no maker is the place or people
+#: it attributes the work to (`artic-api-findings.md` § A record no named
+#: person made).
+_FIELDS: Final[str] = (
+    "id,title,artist_title,artist_display,date_display,medium_display,dimensions,description,"
+    "image_id,is_public_domain,thumbnail,api_link"
+)
+
+#: What the museum's API states of its own data: every field is CC0 but the
+#: description, which is CC BY 4.0 (`info.license_text`, in every answer).
+_DESCRIPTION_LICENCE: Final[str] = "CC BY 4.0"
 
 #: Where the IIIF service lives if a response does not say. Every measured
 #: response carried `config.iiif_url`, so this is a fallback for a field going
@@ -164,6 +181,11 @@ _SOURCE_FIELDS: Final[tuple[str, ...]] = (
     "id",
     "title",
     "artist_title",
+    "artist_display",
+    "date_display",
+    "medium_display",
+    "dimensions",
+    "description",
     "image_id",
     "is_public_domain",
     "thumbnail",
@@ -296,58 +318,41 @@ class ArticFinder:
         return found
 
     def fetch_preview(self, url: str) -> bytes | None:
-        """The preview bytes, or `None` when they could not be got.
+        """The preview bytes, or `None` when they could not be got (`read_preview`).
 
         A missing preview degrades a review card rather than invalidating an
         instance, so this reports absence instead of raising: the instance is
         still real and still carries a source-side URL to fall back on. An
-        over-ceiling body takes that same route — it is one more preview that
-        did not arrive, and there is nothing a curator could do differently.
+        over-ceiling body takes that same route.
 
-        **Streamed against a ceiling rather than read whole.** The URL comes out
-        of the museum's own JSON and redirects are followed, so the body is
-        foreign in both size and origin, and `response.content` on a
-        non-streaming request materialises all of it before any caller can look.
-        Reading in chunks and stopping at the ceiling means an endless body
-        costs `preview_max_bytes` instead of the box — the failure this guards
-        is an unbounded allocation on a Pi whose memory is the one input that
-        could exhaust it.
+        Read only on the image service's own host, the one `_iiif_base` lets a
+        preview URL be built on, and with no redirect followed: the preview URL
+        is the one size the service answers in place
+        (`artic-api-findings.md` § The preview URL answers in place).
         """
-        try:
-            with self._http.stream("GET", url, headers=self._headers, follow_redirects=True) as response:
-                response.raise_for_status()
-                chunks: list[bytes] = []
-                received = 0
-                for chunk in response.iter_bytes():
-                    received += len(chunk)
-                    if received > self._preview_max_bytes:
-                        # Refused, not truncated. Half a JPEG is not a smaller
-                        # preview; it is a corrupt one that nothing downstream
-                        # can tell from a whole one, and the card degrades far
-                        # better on no image than on a broken one.
-                        log.warning(
-                            "a preview exceeded the size ceiling and was refused; "
-                            "the review card will fall back to the source URL",
-                            extra={
-                                "event": "phase_two.preview_too_large",
-                                "provider": PROVIDER,
-                                "preview_url": url,
-                                "ceiling_bytes": self._preview_max_bytes,
-                            },
-                        )
-                        return None
-                    chunks.append(chunk)
-        except httpx.HTTPError as exc:
-            log.warning(
-                "could not cache a preview; the review card will fall back to the source URL",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        return b"".join(chunks)
+        return read_preview(
+            self._http,
+            url,
+            max_bytes=self._preview_max_bytes,
+            allowed=_on_image_host,
+            provider=PROVIDER,
+            museum=MUSEUM,
+            headers=self._headers,
+        )
 
     def _get(self, url: str, *, what: str) -> Mapping[str, Any]:
         """One GET, with every transport and shape failure named as one kind."""
         return _request(self._http, self._headers, "GET", url, what=what, failure=ImageSearchFailure)
+
+
+def _on_image_host(url: object) -> bool:
+    """Whether `url` is on the museum's own host, the one `_iiif_base` lets a preview URL be built on.
+
+    The prefix pins the scheme, the host and the absence of a port and of
+    credentials together: a URL's authority ends at its first `/`, and the prefix
+    carries that `/`.
+    """
+    return isinstance(url, str) and url.startswith(_IIIF_TRUSTED_PREFIX)
 
 
 def _request(
@@ -813,6 +818,7 @@ def _instance(entry: object, *, iiif: str, scored: bool = True) -> FoundImage | 
         width, height = _size(thumbnail.get("width")), _size(thumbnail.get("height"))
     if width is None or height is None:
         return None
+    artist = _text(entry.get("artist_title")) or None
     return FoundImage(
         # The museum's page for the object, not the image file: this is the
         # instance's identity and what a curator follows to check provenance.
@@ -825,7 +831,8 @@ def _instance(entry: object, *, iiif: str, scored: bool = True) -> FoundImage | 
         # advertised maxArea says a full-resolution GET is allowed and it is not.
         acquisition_method=AcquisitionMethod.DEZOOMIFY,
         title=title,
-        artist=_text(entry.get("artist_title")) or None,
+        artist=artist,
+        culture=None if artist else _culture(entry.get("artist_display")),
         preview_url=f"{iiif.rstrip('/')}/{image_id}/full/{_PREVIEW_WIDTH},/0/default.jpg",
         estimated_width=width,
         estimated_height=height,
@@ -833,7 +840,45 @@ def _instance(entry: object, *, iiif: str, scored: bool = True) -> FoundImage | 
         # it is not" rather than "nobody checked" — which is `in_copyright`, not
         # `unknown`. The field being absent altogether is the honest `unknown`.
         rights_status=_rights(entry.get("is_public_domain")),
+        facts=_facts(entry),
     )
+
+
+def _facts(entry: Mapping[str, object]) -> RecordFacts:
+    """What the record's label says of the work, with the description credited to its page."""
+    # A record naming no person prints a place or a people where the maker goes.
+    life = maker_life(entry.get("artist_display")) if entry.get("artist_title") else MakerLife()
+    description, number = _text(entry.get("description")), _number(entry.get("id"))
+    return RecordFacts(
+        date=one_line(entry.get("date_display")),
+        medium=one_line(entry.get("medium_display")),
+        dimensions=own_size(entry.get("dimensions")),
+        description=description or None,
+        credit=(
+            TextCredit(source=MUSEUM, url=f"https://www.artic.edu/artworks/{number:.0f}", licence=_DESCRIPTION_LICENCE)
+            if description and number is not None
+            else None
+        ),
+        nationality=life.nationality,
+        born=life.born,
+        died=life.died,
+    )
+
+
+def _culture(display: object) -> str | None:
+    """What a makerless record prints where a maker goes, from the first line of it, or None.
+
+    With no `artist_title`, the museum prints a place or a people there:
+    "Japan", "India\nNagapattinam, Tamil Nadu", "Greek; possibly Apulia or
+    Campania, Italy". The first line is the attribution and the rest is where
+    within it, so only the first is reported. A culture the museum keeps as an
+    agent ("Moche") is the record's `artist_title` instead, and never reaches here.
+    """
+    text = _text(display)
+    if not text:
+        return None
+    # `_text` trimmed it, so its first line holds its first printed character and is never blank.
+    return text.splitlines()[0].strip()
 
 
 def _rights(raw: object) -> RightsStatus:

@@ -58,6 +58,7 @@ ROUTES = {
     "walls": {},
     "collection": {},
     "discover": {},
+    "ask": {},
     "work": {"detail": True},
     "get": {"detail": True},
     "theme": {"detail": OPTIONAL_ID},
@@ -66,7 +67,7 @@ ROUTES = {
 
 
 #: The fallback these tests pass, as the router passes the real home (the first
-#: sidebar page in `app.js`'s table). The home is decided there, not defaulted
+#: page in `app.js`'s table). The home is decided there, not defaulted
 #: inside `route.js`, so what is tested here is that the parser lands on whatever
 #: it is given. `health` because no test in this file asks for it: landing on it
 #: can only mean falling back, where the real home would also be what several
@@ -285,7 +286,7 @@ def test_a_cleared_field_is_the_absence_of_state_rather_than_empty_state():
 
 @pytest.mark.parametrize(
     ("old", "now"),
-    [("#works", "collection"), ("#manifest", "walls"), ("#discovery", "discover"), ("#themes", "theme")],
+    [("#works", "collection"), ("#manifest", "walls"), ("#discovery", "ask"), ("#themes", "theme")],
 )
 def test_an_address_from_before_the_reshape_opens_the_screen_that_took_over(old, now):
     """These have been real, reloadable paths since the client was built.
@@ -294,6 +295,20 @@ def test_an_address_from_before_the_reshape_opens_the_screen_that_took_over(old,
     what they saved is gone.
     """
     assert parse(old)["view"] == now
+
+
+def test_an_address_that_asked_something_at_discover_still_asks_it():
+    """`#discover` was the conversation, and is the page for wandering now.
+
+    What tells the two apart is what the address carries: a link that hands over
+    words to ask about means the conversation, by either spelling of an address,
+    and one with nothing to ask is a visit to Discover.
+    """
+    asked = {"view": "ask", "id": None, "params": {"term": "hokusai"}}
+    assert parse("#discover?term=hokusai") == asked
+    assert parse("#discover")["view"] == "discover"
+    assert parse("#discover?term=")["view"] == "discover"
+    assert parse("#discover?from=walls")["view"] == "discover"
 
 
 def test_an_old_address_keeps_its_state_across_the_rename():

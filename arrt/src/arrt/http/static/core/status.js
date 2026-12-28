@@ -1,12 +1,19 @@
-/* The top bar's status indicator, and the System badge beside it in the sidebar.
+/* The masthead's status indicator, and the System badge in the sidebar behind Manage.
  *
- * **The indicator is always present and never silent.** It reads "Well" or names
- * what is wrong, on every page and at every width, and opens System › Status.
+ * **Behind Manage it is always there and never silent.** It reads "Well" or names
+ * what is wrong, at every width, and opens System › Status.
  * `information-architecture.md` § The *arr layout keeps it beside Sonarr's
  * badge rather than replacing it with one: the badge is a number, and a state
  * shown by a number alone has no word, which `accessibility-spec.md` counts as a
- * bug at every viewport. The drawer also hides the badge on a phone, where the
- * indicator is the only status on screen.
+ * bug at every viewport.
+ *
+ * **At the front of the house it speaks only when something stops a picture reaching
+ * a person** (`experience-vision.md`, rule 8): a wall that is not showing, a Player not
+ * reporting, a museum that cannot be asked. Then its glyph and its state in a word
+ * stand beside *Manage*. Everything else that wants doing waits behind Manage, and
+ * `AT_THE_FRONT` says which is which, kind by kind. So the front may be silent while
+ * Manage is not well; it is never silent about a wall. The stylesheet hides a front
+ * with nothing to say (`styles/frame.css`).
  *
  * **The badge is Sonarr's**: a count of the problems on the System link, shown
  * only when there is one, with the link's name saying the count in words — or
@@ -31,7 +38,7 @@
  * `HealthReading.setup_steps`), each in the household's words, and leaves them
  * out of `troubles`. The indicator therefore has three readings: troubles
  * (counted, in the server's words, ▲), setup to finish (not counted, ○, "Setting
- * up" on a phone, in the server's words, in the indicator's own `--text`: a step
+ * up" in short, in the server's words, in the indicator's own `--text`: a step
  * to take is no fault's colour), and well (●). A household whose only open items
  * are setup steps is not well, and a household with no wall never is: the server
  * always states that step. When there are troubles and steps both, the
@@ -58,8 +65,46 @@
 import { api } from "./api.js";
 import { counted } from "./counting.js";
 import { GLYPHS } from "./glyphs.js";
+import { plainPress } from "./pressing.js";
 import { el, fill } from "./render.js";
 import { go } from "./router.js";
+
+/* Which kinds of trouble and of setup step stand at the front of the house, by the
+ * server's `TroubleKind` and `SetupKind` (`services/health.py`). Every kind is here
+ * with a side: `test_client_vocabulary.py` fails for one that has not been given one.
+ * One this does not know, from a server newer than the page, is said at the front,
+ * since the mistake that can be seen is the one that is put right. */
+export const AT_THE_FRONT = {
+  troubles: {
+    wall: true,
+    player: true,
+    // Two Players claim one screen, so neither shows its wall.
+    display_fault: true,
+    // The wall keeps what it had, so what was hung on it is not there.
+    feed: true,
+    source: true,
+    // One work's picture, said on that work and in Activity: the rest still arrive.
+    failed_fetches: false,
+    backup: false,
+    watch: false,
+    heresay: false,
+  },
+  // Each of them is a wall with nothing on it.
+  steps: { no_wall: true, wall: true, player: true },
+};
+
+const stands = (sides, { about }) => !Object.hasOwn(sides, about) || sides[about];
+
+/* The part of a reading the front of the house is told. A reading missing a part is
+ * left as it is, for `statusReading` to say so. */
+export function forTheFront(health) {
+  if (!health || !Array.isArray(health.troubles) || !Array.isArray(health.setup_steps)) return health;
+  return {
+    ...health,
+    troubles: health.troubles.filter((trouble) => stands(AT_THE_FRONT.troubles, trouble)),
+    setup_steps: health.setup_steps.filter((step) => stands(AT_THE_FRONT.steps, step)),
+  };
+}
 
 /* The indicator's reading: `state` is `well`, `unwell` or `setup`; `count` is
  * how many troubles the badge shows; `words` what the indicator says of them
@@ -91,7 +136,7 @@ function unwell(count, words) {
   return { state: "unwell", well: false, count, words, steps: [] };
 }
 
-/* The indicator's glyph, and its state in one word for a phone's top bar. A
+/* The indicator's glyph, and its state in one word. A
  * setup step is drawn as one (○: there is none yet), never as a fault, and is
  * given no colour of its own: the indicator's own `--text`. */
 const SHOWN = {
@@ -110,7 +155,21 @@ function stepsAfter(reading) {
  * every badge on this surface follows, on the one element that is on every
  * screen. `data-state` is what the stylesheet colours from, so the colour is a
  * third carrier rather than the only one. */
-function paint(reading) {
+const OPENS = "Open System › Status";
+
+/* The last answer to `GET /api/health`, or the reading that stands for its failure. */
+let last = null;
+
+/* The indicator says its frame's reading, and the badge, which is only ever behind
+ * Manage, the whole one. */
+function paint() {
+  const whole = last.failed || statusReading(last.health);
+  paintBadge(whole);
+  const front = document.body.dataset.frame === "front";
+  paintIndicator(front && !last.failed ? statusReading(forTheFront(last.health)) : whole);
+}
+
+function paintIndicator(reading) {
   const indicator = document.getElementById("status");
   const state = reading.state;
   // The indicator is a live region, and every navigation reads the panel
@@ -118,17 +177,16 @@ function paint(reading) {
   // on every page (`accessibility-spec.md`: a live region is not rewritten
   // with content it already holds). Only a change is written.
   const said = stepsAfter(reading);
-  if (indicator.dataset.state === state && indicator.dataset.words === reading.words && indicator.dataset.setup === said) {
-    paintBadge(reading);
-    return;
-  }
+  if (indicator.dataset.state === state && indicator.dataset.words === reading.words && indicator.dataset.setup === said) return;
   indicator.dataset.state = state;
   indicator.dataset.words = reading.words;
   indicator.dataset.setup = said;
-  // Two wordings: the whole sentence, and its state in one word for a phone's
-  // top bar, which has room for a word and not for "The hall has not
-  // reported". The stylesheet shows one; a screen reader always reads the
-  // sentence (`app.css`, `.status-short`).
+  // Two wordings: the whole sentence, and its state in one word for a phone and
+  // for the front of the house, which have room for a word and not for "The hall
+  // has not reported". The stylesheet shows one; a screen reader always reads the
+  // sentence, and so does a mouse resting on the word (`styles/frame.css`,
+  // `.status-short`).
+  indicator.title = state === "well" ? OPENS : `${reading.words}. ${OPENS}`;
   fill(indicator,
     el("span", { class: "glyph", text: SHOWN[state].glyph, "aria-hidden": true }),
     el("span", { class: "status-words", text: reading.words }),
@@ -137,7 +195,6 @@ function paint(reading) {
     said ? el("span", { class: "status-setup", text: said }) : null,
     el("span", { class: "status-short", text: SHOWN[state].short, "aria-hidden": true }),
   );
-  paintBadge(reading);
 }
 
 function paintBadge(reading) {
@@ -164,14 +221,15 @@ function paintBadge(reading) {
  * could not run is not a refusal of whatever the curator just did. It is a fact
  * about the indicator, and it belongs in the indicator. */
 export async function paintStatus() {
-  let health = null;
+  // The page may have changed frame, and the two are told different things: what was
+  // last read is said for this one now, not once the server has been asked again.
+  if (last) paint();
   try {
-    health = await api("/api/health");
+    last = { health: await api("/api/health") };
   } catch (failure) {
-    paint(unwell(1, `The health reading could not be fetched: ${failure.message}`));
-    return;
+    last = { failed: unwell(1, `The health reading could not be fetched: ${failure.message}`) };
   }
-  paint(statusReading(health));
+  paint();
 }
 
 /* A plain click goes through the router, as the sidebar's links do, so the
@@ -179,7 +237,7 @@ export async function paintStatus() {
  * the browser's, a new tab. */
 export function installStatus() {
   document.getElementById("status").addEventListener("click", (event) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!plainPress(event)) return;
     event.preventDefault();
     go("health");
   });

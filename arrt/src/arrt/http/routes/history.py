@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 
 from arrt.http.models import HistoryEventOut, HistoryPageOut
-from arrt.http.routes.common import API_PREFIX, _services
+from arrt.http.routes.common import API_PREFIX, services_of
 from arrt.library.services.catalogue import DEFAULT_LIST_LIMIT
 from arrt.persistence.records import HistoryEvent
 
@@ -30,7 +30,7 @@ def list_history(
     and what kept it off walls; both together are what both name. Events are
     recorded from the day the history arrived, and nothing earlier is recovered.
     """
-    page = _services(request).catalogue.list_events(
+    page = services_of(request).catalogue.list_events(
         kinds=kind or (), wall_id=wall_id, work_id=artwork_id, limit=limit, offset=offset
     )
     return HistoryPageOut(

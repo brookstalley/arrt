@@ -1,7 +1,8 @@
-"""The one place Arrt reads the moment and draws an identity.
+"""The one place Arrt reads the moment, draws an identity and asks how much disk is free.
 
-Code that stamps a row, ages a file or names a new record asks here instead of
-reading the system clock or the random source itself. Production reads the
+Code that stamps a row, ages a file, names a new record or checks for headroom
+asks here instead of reading the system clock, the random source or the file
+system's free space itself. Production reads the
 machine, exactly as a direct read would. A suite replaces the one owner
 (`install`), so a test's result depends on what it passes in rather than on the
 moment it ran, and a test runner can reuse a result it has already seen.
@@ -13,11 +14,13 @@ dispatchers, so replacing the owner reaches them too.
 
 import random
 import secrets
+import shutil
 import time
 import uuid
 from collections.abc import Callable, MutableSequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +42,10 @@ class Sources:
     #: from one seed put the same lists in the same orders, call for call, which is what lets
     #: a wall rebuilt from the same inputs play the same pictures.
     shuffler: Callable[[str], Callable[[MutableSequence[str]], None]]
+    #: The bytes free on the file system holding a path that exists, as an unprivileged writer
+    #: may use them. It changes with everything else written to that disk, so a test that read
+    #: it would answer differently from one run to the next.
+    free_bytes: Callable[[Path], int]
 
 
 def _system_now() -> datetime:
@@ -61,7 +68,11 @@ def _system_shuffler(seed: str) -> Callable[[MutableSequence[str]], None]:
     return random.Random(seed).shuffle  # noqa: S311 -- an order for pictures, not a secret
 
 
-#: This machine's clock and random source: what runs unless a suite installs its own.
+def _system_free_bytes(path: Path) -> int:
+    return shutil.disk_usage(path).free
+
+
+#: This machine's clock, random source and disks: what runs unless a suite installs its own.
 SYSTEM = Sources(
     now=_system_now,
     wall_seconds=time.time,
@@ -69,6 +80,7 @@ SYSTEM = Sources(
     new_token=_system_new_token,
     new_secret=_system_new_secret,
     shuffler=_system_shuffler,
+    free_bytes=_system_free_bytes,
 )
 
 
@@ -123,4 +135,21 @@ def new_secret() -> str:
     return _owner.sources.new_secret()
 
 
-__all__ = ["SYSTEM", "Sources", "current", "install", "new_id", "new_secret", "new_token", "now", "shuffler", "wall_seconds"]
+def free_bytes(path: Path) -> int:
+    """The bytes free on the file system holding `path`, which must exist."""
+    return _owner.sources.free_bytes(path)
+
+
+__all__ = [
+    "SYSTEM",
+    "Sources",
+    "current",
+    "free_bytes",
+    "install",
+    "new_id",
+    "new_secret",
+    "new_token",
+    "now",
+    "shuffler",
+    "wall_seconds",
+]

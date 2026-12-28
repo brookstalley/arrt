@@ -1,6 +1,6 @@
 """No screen shows a machine timestamp outside a Details disclosure.
 
-To review and History once showed
+New arrivals and History once showed
 `2026-10-05T14:46:52.225416+00:00`, wrapping every row. Every moment a screen
 shows is written by `core/dates.js` as a readable date and how long ago; the
 instant itself lives only in a `<time datetime>`, which nobody reads, or inside
@@ -62,11 +62,13 @@ def screens(records):
     met by the first paint (the heading, the placeholder) would read the page
     before the dates the records put there were drawn."""
     return [
-        ("#to_review", "#view tbody time[datetime]"),
+        # Shows no date of its own: when its Get ran is in *How it was found*, whose
+        # date `test_new_arrivals.py` reads.
+        ("#to_review", "#view .arrival .label-title"),
         ("#queue", "#view tbody time[datetime]"),
         ("#history", "#view .history-events li time[datetime]"),
         ("#wanted", "#view .wanted tbody tr:has-text('Lobster Telephone')"),
-        ("#discover", "#ask-words"),
+        ("#ask", "#ask-words"),
         ("#clients", "#view tbody tr:has-text('Hall Pi')"),
         ("#walls", "#view section.wall .wall-controls"),
         ("#health", "#view .wall-reading .reading-sentence"),
@@ -89,8 +91,9 @@ def test_no_screen_shows_an_iso_timestamp_outside_details(ui, records, a_health_
     for fragment, settled in screens(records):
         ui.open(fragment)
         ui.page.locator(settled).first.wait_for()
-        # And the top bar's indicator, which paints from its own read of Status.
-        ui.page.wait_for_selector("#status[data-state]")
+        # And the masthead's indicator, which paints from its own read of Status, and
+        # at the front of the house shows nothing while all is well.
+        ui.page.wait_for_selector("#status[data-state]", state="attached")
         # Every request a screen makes after its anchor, settled.
         ui.page.wait_for_load_state("networkidle")
         text = ui.page.evaluate(READ_OUTSIDE_DETAILS)

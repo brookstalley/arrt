@@ -27,14 +27,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from enum import StrEnum
+from functools import partial
 from typing import Final, Protocol
 
 from arrt.library.registry import Registry, RegistryArtist, RegistryPerson, RegistrySimilar, RegistryUnavailable
 from arrt.library.services.identity import open_to_match, years_agree
-from arrt.library.services.remembered import NOT_CONFIGURED_NOTE, REMEMBERED, checked_qid
+from arrt.library.services.remembered import NOT_CONFIGURED_NOTE, REMEMBERED, answered, asked_again_in, checked_qid
 from arrt.library.services.twins import AwaitingReview, InReview, Twins
 from arrt.persistence.catalogue import CatalogueStore, WorkQuery
-from arrt.persistence.folding import search_fold
+from arrt.persistence.folding import search_fold, surname_fold
 from arrt.persistence.kept import JsonCodec, Kept, KeptAnswers
 from arrt.persistence.records import Artist, ArtworkStatus, IdentitySetBy
 from arrt.services.errors import NotFound
@@ -171,8 +172,14 @@ class ArtistService:
         self._registry = registry
         self._wanted = wanted
         self._awaiting = awaiting
+        # Named for the rule: an answer kept before its pictures were looked into
+        # (`library/reproductions.py`) is never read as one after.
         self._known_artists: Kept[tuple[str, tuple[str, ...]], RegistryArtist] = kept.namespace(
-            "registry.artist", codec=JsonCodec(RegistryArtist), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
+            "registry.artist.looked_into",
+            codec=JsonCodec(RegistryArtist),
+            max_age=REGISTRY_KEPT_FOR,
+            size=REMEMBERED,
+            sooner=lambda artist: asked_again_in(artist.works),
         )
         self._similar: Kept[str, tuple[RegistrySimilar, ...]] = kept.namespace(
             "registry.similar", codec=JsonCodec(tuple[RegistrySimilar, ...]), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
@@ -281,6 +288,23 @@ class ArtistService:
             held={person.qid: ours[person.qid] for person in people if person.qid in ours},
         )
 
+    def qid_of(self, name: str) -> str | None:
+        """The registry's item for an artist known only by name, where exactly one person there answers to it.
+
+        For a name the household gave, which may belong to nobody the library
+        holds. Two people of one name are nobody: guessing between them would
+        offer one's works for love of the other. `RegistryUnavailable` is the
+        caller's to answer.
+        """
+        if self._registry is None:
+            return None
+        people = self._people.get(name)
+        if people is None:
+            people = tuple(self._registry.people_named(name))
+            self._people.put(name, people)
+        same = {person.qid for person in people if search_fold(person.label) == search_fold(name)}
+        return same.pop() if len(same) == 1 else None
+
     def _unlinked_view(self, artist: Artist) -> RegistryView:
         """The registry half for an artist with no QID: who they might be, or why nobody is offered."""
         if artist.wikidata_qid_set_by is IdentitySetBy.CURATOR:
@@ -328,7 +352,7 @@ class ArtistService:
             log.warning("Could not ask Wikidata about %s: %s", qid, exc)
             return RegistryView(state=RegistryState.UNAVAILABLE, note=unavailable)
         wanted = self._wanted.wanted_qids()
-        # "Held" means in circulation, as *In your library* does, so an archived
+        # "Held" means in circulation, as *In your collection* does, so an archived
         # work is neither listed there nor marked here. Matched by QID, or by
         # title and this artist for a held work with none (`twins.py`).
         twins = Twins(self._store, self._awaiting)
@@ -351,19 +375,8 @@ class ArtistService:
         # Keyed by what the library holds as well as by the artist, so a work
         # matched since the last visit is listed rather than served from memory.
         key = (qid, tuple(mine))
-        kept = self._known_artists.get(key)
-        if kept is not None:
-            return kept
-        # Asked between `get` and `put`, under no lock: a query takes seconds, and
-        # another artist's page must not wait for this one's.
-        known = registry.artist(qid, works=WORKS_SHOWN, holdings=HOLDINGS_SHOWN, include=mine)
-        self._known_artists.put(key, known)
-        return known
-
-
-#: What follows a name and is not its surname: "the Younger" in Hans Holbein
-#: the Younger. Matched as whole trailing words, folded.
-GENERATIONAL_SUFFIXES: Final = (("the", "elder"), ("the", "younger"), ("jr",), ("sr",), ("jr.",), ("sr.",))
+        ask = partial(registry.artist, qid, works=WORKS_SHOWN, holdings=HOLDINGS_SHOWN, include=mine)
+        return answered(self._known_artists, key, ask)
 
 
 def surname_key(artist: Artist) -> tuple[str, str, str]:
@@ -376,17 +389,7 @@ def surname_key(artist: Artist) -> tuple[str, str, str]:
     the last word, so it never decides), and a single name such as *Moche*
     under itself. Folded, so accents and case do not move anyone.
     """
-    folded = search_fold(artist.name)
-    if artist.family_name:
-        surname = search_fold(artist.family_name)
-    else:
-        words = folded.replace(",", " ").split()
-        for suffix in GENERATIONAL_SUFFIXES:
-            if tuple(words[-len(suffix) :]) == suffix:
-                words = words[: -len(suffix)]
-                break
-        surname = words[-1] if words else folded
-    return (surname, folded, artist.id)
+    return (surname_fold(artist.name, artist.family_name), search_fold(artist.name), artist.id)
 
 
 def artist_ids_by_qid(store: CatalogueStore) -> dict[str, str]:

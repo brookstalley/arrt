@@ -7,12 +7,14 @@ object). The settings' own rules are in that module's docstring; what is declare
 here is only the tuple and the way a value is read, checked and written.
 """
 
+import functools
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import Final
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from arrt.library.dimensions import Units
 
@@ -103,6 +105,52 @@ LABEL_UNITS: Final[Setting[Units]] = Setting(
     choices=tuple(str(member) for member in Units),
     parse=_choice(Units),
     render=str,
+)
+
+
+#: Every zone name the zone database holds (the `tzdata` package's, or the
+#: machine's), read once: a setting is read at every use, and listing them walks
+#: the database.
+_known_zones: Final[Callable[[], set[str]]] = functools.cache(available_timezones)
+
+
+def _zone(raw: str) -> str:
+    """An IANA time zone the zone database holds, spelled as it spells it, or empty for none set.
+
+    Held to the database's own list as well as opened, because opening a zone
+    is a file lookup: on a filesystem that ignores case "utc" opens, and on the
+    server's it would not.
+    """
+    name = raw.strip()
+    if not name:
+        return ""
+    refusal = f"must be a time zone such as Europe/London or America/New_York, or empty, got {raw!r}."
+    if name not in _known_zones():
+        raise SettingRefused(refusal)
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise SettingRefused(refusal) from exc
+    return name
+
+
+#: The household's time zone, which a wall's dark hours are read in. **No
+#: default**: a server in a container runs in UTC, and dark hours read in a zone
+#: nobody chose would darken a wall at midday, so they cannot be saved until
+#: this is set (`Walls.set_dark_hours`).
+TIME_ZONE: Final[Setting[str]] = Setting(
+    key="time_zone",
+    label="Time zone",
+    environment_variable="TIME_ZONE",
+    default="",
+    description=(
+        "The household's time zone, as a name such as Europe/London, which a wall's dark hours are read in. "
+        "Until it is set, no wall can be given dark hours."
+    ),
+    choices=(),
+    parse=_zone,
+    render=str,
+    kind=SettingKind.TEXT,
 )
 
 
@@ -242,6 +290,7 @@ UNATTENDED_MODEL: Final[Setting[str]] = Setting(
 #: Every setting, in the order the screen and the tool list them.
 SETTINGS: Final[tuple[Setting[object], ...]] = (  # type: ignore[assignment]
     LABEL_UNITS,
+    TIME_ZONE,
     UNATTENDED_WORK,
     UNATTENDED_ALLOWANCE,
     UNATTENDED_CADENCE,

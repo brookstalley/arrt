@@ -1,7 +1,7 @@
 """`arrt.library.sources.testing`: a plugin tested as the host runs it, shown on the misbehaving fixture plugins.
 
 The fixture distribution of `tests/integration/test_a_misbehaving_plugin.py`
-(`tests/fixtures/plugins/misbehaving/`, six plugins declaring 1.4 to 1.9) is
+(`tests/fixtures/plugins/misbehaving/`, six plugins declaring 1.4 to 1.13) is
 what the helper is shown on: each plugin gets, through the helper alone and with
 no server, the outcome that end-to-end test already proves for it over `/api`.
 The helper's own claim is that it runs the host's code, so the second half of
@@ -186,6 +186,11 @@ def test_a_fifth_call_while_four_are_still_running_is_not_made(fixture):
 
     answers = [gallery.ask(asked_for(f"Study No. {n}")) for n in range(5)]
 
+    # `never_in_time` gives up without waiting, so `ask` can return before the
+    # plugin's thread has started and counted itself: wait for the four.
+    ends = time.monotonic() + SETTLE
+    while fixture.CONTROL.entered < 4 and time.monotonic() < ends:
+        time.sleep(0.01)
     assert fixture.CONTROL.entered == 4, "the fifth call was made while four were still running"
     assert {each.outcome for each in answers} == {AskOutcome.UNREACHABLE}
     assert answers[4].failure == (
@@ -303,10 +308,10 @@ def test_a_deadline_past_the_ceiling_is_refused_at_load_by_name(fixture):
         overdue.ask(asked_for("The Elephants"))
 
 
-def test_a_plugin_needing_interface_1_9_is_refused_at_load_by_name(fixture):
+def test_a_plugin_needing_interface_1_10_is_refused_at_load_by_name(fixture):
     newer = host(fixture.NEWER, name="newer")
 
-    assert (newer.reading.state, newer.reading.reason) == ("failed", "it needs source interface 1.9, and this Arrt is 1.8")
+    assert (newer.reading.state, newer.reading.reason) == ("failed", "it needs source interface 1.13, and this Arrt is 1.12")
 
 
 def test_an_entry_point_is_loaded_the_way_the_host_loads_it_so_a_typo_in_one_fails_here():

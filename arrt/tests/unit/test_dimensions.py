@@ -148,6 +148,23 @@ def test_a_part_not_wholly_read_is_left_as_the_source_wrote_it(source):
     assert for_label(source, Units.IMPERIAL) == source
 
 
+@pytest.mark.parametrize(
+    ("source", "first"),
+    [
+        # The second line is a frame, which a read first part would drop too.
+        ("30 cm × 40 cm\nFrame: 50 × 60 cm", "30 cm × 40 cm"),
+        ("irregular; Frame: 50 × 60 cm", "irregular"),
+        # The line breaks a renderer honours that are not a line feed.
+        ("30 cm × 40 cm\rFrame: 50 × 60 cm", "30 cm × 40 cm"),
+        ("30 cm × 40 cm\u2028Frame: 50 × 60 cm", "30 cm × 40 cm"),
+        ("; \n ;", ""),
+    ],
+)
+def test_a_part_not_wholly_read_is_sent_without_the_parts_after_it(source, first):
+    """Only the first part, as the source wrote it, so no dimension a label is sent carries a line break."""
+    assert for_label(source, Units.IMPERIAL) == first
+
+
 def test_a_value_too_small_to_state_is_never_stated_as_nothing():
     assert for_label("0.01 × 5 cm", Units.IMPERIAL) == "0.1 × 2 in"
 

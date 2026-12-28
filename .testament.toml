@@ -8,6 +8,13 @@
 # The live suites (`live_*`, `llm_eval`) are not here: they reach museums or
 # spend money, the curation plane's addopts deselect them, and they are run by
 # hand on this machine (CLAUDE.md, `docs/testing.md`).
+#
+# `fly = true` lets a suite's batches run on a cloud machine the pool rents (Fly or
+# Azure) when its own runners' queue is long. The worktree then goes to that provider as
+# it stands, uncommitted and untracked files too, so work is read there before it is
+# public; ignored files, `.env` among them, never leave this machine. The owner agreed to
+# it on 2026-12-24 (`.prawduct/owner-rulings.md`). Not `browser`, which needs Chrome, and not `image`, which runs on
+# the host: testament refuses the key on a host suite.
 
 manifest_version = 3
 name = "arrt"
@@ -33,6 +40,7 @@ steps = [
 adapter = "pytest"
 command = ["uv", "run", "--frozen", "pytest", "-q"]
 default_selection = ["tests"]
+fly = true
 
 # The curation plane. `-n 0` because testament is the parallelism: its addopts
 # ask for `-n auto`, which inside one batch would fight the runner's own slots.
@@ -43,6 +51,7 @@ adapter = "pytest"
 command = ["uv", "run", "--frozen", "--project", "arrt", "pytest", "-c", "arrt/pyproject.toml", "--rootdir=.", "-n", "0", "-q"]
 default_selection = ["arrt/tests/unit", "arrt/tests/integration", "arrt/tests/contract", "arrt/tests/system", "arrt/tests/eval", "arrt/tests/test_scaffold.py"]
 default_for_paths = true
+fly = true
 
 # The curation suite's areas, one per test directory (`testament guide project`, "Areas
 # within a suite"). They change nothing about how the suite runs: no cache key, batch or
@@ -90,12 +99,14 @@ requires = ["chrome"]
 adapter = "pytest"
 command = ["uv", "run", "--frozen", "--project", "arrt", "pytest", "-c", "arrt/pyproject.toml", "--rootdir=.", "-n", "0", "-q", "-m", "player_e2e"]
 default_selection = ["arrt/tests/system/test_a_real_player.py"]
+fly = true
 
 # The contract package Arrt Player pins.
 [suites.contract]
 adapter = "pytest"
 command = ["uv", "run", "--frozen", "--project", "contract", "pytest", "-c", "contract/pyproject.toml", "--rootdir=.", "-q"]
 default_selection = ["contract/tests"]
+fly = true
 
 # The server image's test stage: `arrt/Dockerfile`'s `test` target, built as `image.yml`
 # builds it, by `tests/the_image_test_stage.py` (`docs/testing.md` § The image's test stage
@@ -133,8 +144,8 @@ steps = [["uv", "sync", "--frozen"]]
 # -- governance --------------------------------------------------------------------------
 
 [[suites.governance.uncacheable]]
-site = "tests/repository.py:tracked_files"
-why = "the guards' subject is which files this checkout tracks, and git's index is the only place that says; read once per process"
+site = "tests/repository.py:checkout_files"
+why = "the guards' subject is which files a commit of this checkout would carry, and only git's index and ignore rules say; read once per process"
 
 [[suites.governance.uncacheable]]
 site = "tests/preferences/test_citations_resolve.py:_check_ignore"

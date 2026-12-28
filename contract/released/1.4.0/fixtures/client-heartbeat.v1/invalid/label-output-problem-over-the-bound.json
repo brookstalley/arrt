@@ -1,0 +1,23 @@
+{
+  "reported_at": "2026-12-22T09:30:00Z",
+  "outputs": [
+    {
+      "name": "frame",
+      "kind": "frame",
+      "connected": true,
+      "screen": [
+        3840,
+        2160
+      ]
+    }
+  ],
+  "label_outputs": [
+    {
+      "name": "epd-0",
+      "kind": "epaper",
+      "connected": false,
+      "size": null,
+      "problem": "The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The panel would not open. The pan"
+    }
+  ]
+}

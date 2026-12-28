@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Request
 
 from arrt.http.models import SetSetting, SettingListOut, SettingOut, UnattendedOut
-from arrt.http.routes.common import API_PREFIX, _services
+from arrt.http.routes.common import API_PREFIX, services_of
 from arrt.library.services.settings import SettingState
 from arrt.library.services.unattended import Standing
 from arrt.persistence.discovery_records import InitiatedBy
@@ -14,19 +14,19 @@ router = APIRouter(prefix=API_PREFIX)
 @router.get("/settings")
 def list_settings(request: Request) -> SettingListOut:
     """Every household setting, its value and where that came from."""
-    return SettingListOut(settings=[_setting(state) for state in _services(request).settings.describe()])
+    return SettingListOut(settings=[_setting(state) for state in services_of(request).settings.describe()])
 
 
 @router.post("/settings/{key}")
 def set_setting(request: Request, key: str, body: SetSetting) -> SettingOut:
     """Change one setting. Refused, by name, for an unknown key, a value it cannot take, or one the environment locks."""
-    return _setting(_services(request).settings.set(key, body.value, surface=InitiatedBy.WEB_UI))
+    return _setting(services_of(request).settings.set(key, body.value, surface=InitiatedBy.WEB_UI))
 
 
 @router.get("/unattended")
 def unattended_standing(request: Request) -> UnattendedOut:
     """Whether unattended work may start now, and what it has spent this UTC month against its allowance."""
-    return _unattended(_services(request).unattended.standing())
+    return _unattended(services_of(request).unattended.standing())
 
 
 def _unattended(standing: Standing) -> UnattendedOut:

@@ -1,10 +1,10 @@
 """The Library's scheduler: one thread that wakes on an interval and runs each job's pass.
 
 **It knows jobs, not Watches.** A job is anything with a name and a `run_pass` that
-says what it did. There are two: the Watch job, which is here because it is the
-Library's own, and Programming's feed reconcile (`FeedsJob`), which
-`services/container.py` hands in because the scheduler imports nothing of
-Programming. Upgrades are meant to be a third.
+says what it did. There are three: the Watch job and the kept works', which are here
+because they are the Library's own, and Programming's feed reconcile (`FeedsJob`),
+which `services/container.py` hands in because the scheduler imports nothing of
+Programming. Upgrades are meant to be a fourth.
 
 **A positive line on every pass, empty ones included** (`scheduler.pass`, one per
 job), because a scheduler that stopped is the new "down looks like up"
@@ -18,17 +18,18 @@ attribution: the scheduler checks permission because it is what starts
 unattended work, never because of what a run is labelled.
 
 **A Watch's run is an ordinary discovery run**, started `unattended` with the
-Watch's id and the household's unattended model. Its finds stop in To review:
+Watch's id and the household's unattended model. Its finds stop in New arrivals:
 nothing here writes a verdict (`security-model.md` § The unattended trigger fired).
 """
 
 import logging
-import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final, Protocol
 
+from arrt import periodic
+from arrt.library.services.discovery import DiscoveryService, SearchedAgain
 from arrt.library.services.runner import DiscoveryRunner
 from arrt.library.services.settings import UNATTENDED_MODEL, SettingsService
 from arrt.library.services.unattended import UnattendedAllowance
@@ -43,8 +44,14 @@ log = logging.getLogger(__name__)
 #: due costs a read of a handful of rows.
 PASS_SECONDS: Final[float] = 300.0
 
-#: What the scheduler's thread is called, in a stack dump and in the tests.
+#: The most works one pass starts a search for by itself. Works that waited out one
+#: museum's trouble come due together, and a museum just back is not met by all of them;
+#: the rest are due still at the next pass.
+ASKED_AGAIN_PER_PASS: Final[int] = 5
+
+#: What the scheduler's thread is called, in a stack dump and in the tests, and its key on the task board.
 SCHEDULER_THREAD_NAME: Final[str] = "scheduler"
+SCHEDULER_TASK: Final[str] = "scheduler"
 
 #: How long a shutdown waits for a pass in flight. A pass only starts runs, whose
 #: work happens on threads of their own, so it is short.
@@ -65,6 +72,43 @@ class Job(Protocol):
     def name(self) -> str: ...
 
     def run_pass(self) -> PassResult: ...
+
+
+class KeepsJob:
+    """Searches again for the works somebody asked to keep that a museum could not be asked about.
+
+    **This is what makes good the time a page gives** ("Arrt asks again by itself at
+    about 3:45 PM"): both read `CandidateWork.asked_again_at`, which `keep_not_asked`
+    sets a few times and no more. A search spends nothing, so no allowance is asked of.
+    """
+
+    name: Final[str] = "keeps"
+
+    def __init__(self, discovery: DiscoveryService, runner: DiscoveryRunner) -> None:
+        self._discovery = discovery
+        self._runner = runner
+
+    def run_pass(self) -> PassResult:
+        due = self._discovery.kept_works_due()
+        started = refused = 0
+        for run_id, work_ids in due.items():
+            some = work_ids[: ASKED_AGAIN_PER_PASS - started]
+            if not some:
+                break
+            try:
+                self._runner.search_again(run_id, some, why=SearchedAgain.DUE)
+            except ServiceError as exc:
+                # Somebody began one a moment ago, or no source is installed any more. The
+                # works are due still, so the next pass tries again.
+                refused += len(some)
+                log.info(
+                    "kept works were due to be searched for again and were not: %s",
+                    exc,
+                    extra={"event": "keep.not_searched_again", "run_id": run_id, "works": len(some)},
+                )
+            else:
+                started += len(some)
+        return PassResult(due=sum(len(work_ids) for work_ids in due.values()), started=started, refused=refused)
 
 
 class WatchJob:
@@ -163,6 +207,11 @@ class Scheduler:
     def __init__(self, jobs: Sequence[Job]) -> None:
         self._jobs = tuple(jobs)
 
+    @property
+    def job_names(self) -> tuple[str, ...]:
+        """Each job's name, in the order a pass runs them."""
+        return tuple(job.name for job in self._jobs)
+
     def run_pass(self) -> dict[str, PassResult]:
         results: dict[str, PassResult] = {}
         for job in self._jobs:
@@ -189,26 +238,45 @@ class Scheduler:
         return results
 
 
-def start_scheduler(scheduler: Scheduler, *, interval_seconds: float = PASS_SECONDS) -> Callable[[], None]:
-    """Run passes on a daemon thread, the first at once, returning the call that stops it."""
-    stop = threading.Event()
+def start_scheduler(
+    scheduler: Scheduler, *, interval_seconds: float = PASS_SECONDS, board: periodic.Board | None = None
+) -> Callable[[], None]:
+    """Run passes on a daemon thread, the first at once, returning the call that stops it.
 
-    def loop() -> None:
-        while not stop.is_set():
-            scheduler.run_pass()
-            stop.wait(interval_seconds)
-
-    thread = threading.Thread(target=loop, name=SCHEDULER_THREAD_NAME, daemon=True)
-    thread.start()
+    The loop is `arrt.periodic`'s. A job whose pass raised has been logged by
+    `run_pass` (`scheduler.pass_failed`), so the pass is recorded on the task
+    board as failed, naming it, and logged no second time.
+    """
+    halt = periodic.start(
+        periodic.Job(
+            task=SCHEDULER_TASK,
+            title="Scheduler",
+            schedule=(
+                f"{periodic.every(interval_seconds)}: the Watches that are due, "
+                "the kept works to look for again, and the walls' feeds"
+            ),
+            thread_name=SCHEDULER_THREAD_NAME,
+            run_pass=lambda _stop: _pass_words(scheduler),
+            interval_seconds=interval_seconds,
+            failed_event="scheduler.loop_raised",
+            failed_message="a scheduler pass raised",
+            wedged_event="scheduler.wedged",
+            wedged_message="the scheduler did not stop when asked and is still running",
+            join_seconds=_SHUTDOWN_JOIN_SECONDS,
+        ),
+        board=board,
+    )
     log.info("the scheduler runs a pass every %ds", interval_seconds, extra={"event": "scheduler.started"})
-
-    def halt() -> None:
-        stop.set()
-        thread.join(timeout=_SHUTDOWN_JOIN_SECONDS)
-        if thread.is_alive():
-            log.warning(
-                "the scheduler did not stop when asked and is still running",
-                extra={"event": "scheduler.wedged", "waited_seconds": _SHUTDOWN_JOIN_SECONDS},
-            )
-
     return halt
+
+
+def _pass_words(scheduler: Scheduler) -> str:
+    """Run one pass and say what each job did; a pass in which a job raised is a failed one, naming it."""
+    results = scheduler.run_pass()
+    said = "; ".join(
+        f"{name}: {result.due} due, {result.started} started, {result.refused} refused" for name, result in results.items()
+    )
+    failed = [name for name in scheduler.job_names if name not in results]
+    if failed:
+        raise periodic.Logged("; ".join(filter(None, (said, f"{', '.join(failed)} raised (see the log)"))))
+    return said or "No job to run"

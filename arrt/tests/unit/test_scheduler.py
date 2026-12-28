@@ -358,12 +358,16 @@ def test_an_unreviewed_find_is_absent_from_the_next_runs_request_and_a_rejected_
 
 
 def test_every_pass_logs_one_line_per_job_even_when_nothing_is_due(services, caplog):
-    """One `scheduler.pass` line per job: the Watches, then the feeds' reconcile, which looked at the one wall."""
+    """One `scheduler.pass` line per job: the Watches, the kept works, then the feeds' reconcile, which looked at the one wall."""
     with caplog.at_level(logging.INFO, logger="arrt.library.services.scheduler"):
         services.scheduler.run_pass()
 
     lines = [record for record in caplog.records if getattr(record, "event", None) == "scheduler.pass"]
-    assert [(line.job, line.due, line.started, line.refused) for line in lines] == [("watches", 0, 0, 0), ("feeds", 1, 0, 0)]
+    assert [(line.job, line.due, line.started, line.refused) for line in lines] == [
+        ("watches", 0, 0, 0),
+        ("keeps", 0, 0, 0),
+        ("feeds", 1, 0, 0),
+    ]
 
 
 def test_a_job_that_raises_is_logged_and_the_next_job_still_runs(caplog):
@@ -535,7 +539,8 @@ def test_a_pass_with_nothing_to_correct_writes_no_feed_and_says_only_its_pass_li
 
     assert path.read_bytes() == before
     assert _reconciled_lines(caplog) == []
-    assert [line.job for line in caplog.records if getattr(line, "event", None) == "scheduler.pass"] == ["watches", "feeds"]
+    jobs = [line.job for line in caplog.records if getattr(line, "event", None) == "scheduler.pass"]
+    assert jobs == ["watches", "keeps", "feeds"]
 
 
 def test_a_feeds_pass_that_raises_is_logged_once_and_the_scheduler_goes_on(services, hung, monkeypatch, caplog):

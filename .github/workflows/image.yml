@@ -65,6 +65,7 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build the test stage
+        id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: arrt
@@ -81,8 +82,11 @@ jobs:
           # change only with the lockfile, so most runs reuse them.
           cache-from: type=gha,scope=server-image
           cache-to: type=gha,mode=max,scope=server-image
+      # Only after a build that succeeded: a red suite fails the build, and the stage
+      # that would export the report is never built, so a check here would only add
+      # "never produced a report" under the build's own red output.
       - name: Fail if nothing actually ran
-        if: always()
+        if: always() && steps.build.outcome == 'success'
         run: python3 .github/scripts/assert_tests_ran.py image-report/results.xml
 
   player:
@@ -125,12 +129,15 @@ jobs:
         working-directory: arrt
         run: uv sync --frozen
       - name: A real Arrt Player against the built image
+        id: e2e
         working-directory: arrt
         env:
           ARRT_SERVER_IMAGE: arrt:player-e2e
         # `-m player_e2e` because the addopts deselect it; `-n0` because it is one test of
         # two processes; the path scoped, as every CI pytest line is.
         run: uv run --frozen pytest tests/system/test_a_real_player.py -m player_e2e -n0 -q -p no:cacheprovider -o junit_suite_name=player --junitxml ../player-report/results.xml
+      # Whenever the test ran, passed or failed, since pytest writes its report either
+      # way; not when an earlier step failed and it never ran, which leaves no report.
       - name: Fail if nothing actually ran
-        if: always()
+        if: always() && (steps.e2e.outcome == 'success' || steps.e2e.outcome == 'failure')
         run: python3 .github/scripts/assert_tests_ran.py player-report/results.xml

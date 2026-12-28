@@ -72,7 +72,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
@@ -91,6 +91,7 @@ from arrt.library.discovery.images import (
     ImageQueryUnanswerable,
     ImageSearchFailure,
     LinkGone,
+    asked_to_wait,
     offers_images,
 )
 from arrt.library.heresay.calls import searching
@@ -98,6 +99,7 @@ from arrt.library.sources.names import declare_museums, museum_name
 from arrt.library.sources.plugin import API_VERSION, Declined, SourceContext, SourceParts, SourcePlugin, Tap
 from arrt.library.sources.reading import FetchLocator, Reader
 from arrt.logs import scrub
+from arrt.persistence.records import RecordFacts, TextCredit
 
 #: Re-exported from `arrt.defaults`, where they are declared: importing them from here gives the same object.
 __all__ = ["DEFAULT_SOURCE_ORDER"]
@@ -176,6 +178,13 @@ HOLD_BACK_AFTER: Final[int] = 3
 #: Past it the text is not a title but a page, which every card, journal line and
 #: record that carries it would then carry too.
 ANSWER_TEXT_MAX_CHARS: Final[int] = 2_000
+
+#: The longest description a record may carry. A museum's essay about a famous
+#: work runs to several thousand characters, markup included.
+DESCRIPTION_MAX_CHARS: Final[int] = 20_000
+
+#: An address a page may link to: `https`, a host, and nothing a URL cannot carry.
+_PAGE_ADDRESS: Final[re.Pattern[str]] = re.compile(r"https://[^\s/?#\"'<>]+[^\s\"<>]*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,10 +398,16 @@ class NotAskedThisPass(Exception):
     interface's failures and records them against the source), the queue leaves
     the work exactly as it was, and the image pool answers it as this source
     not asked, writing no search. A caller outside a pass never meets it.
+
+    `retry_after` is how much is left of the longest the museum asked to be left
+    alone for on this pass, or None where it asked for nothing.
     """
 
-    def __init__(self, plugin: str, after: int, *, museum: str | None = None) -> None:
+    retry_after: timedelta | None = None
+
+    def __init__(self, plugin: str, after: int, *, museum: str | None = None, retry_after: timedelta | None = None) -> None:
         self.plugin = plugin
+        self.retry_after = retry_after
         super().__init__(
             f"the {museum_name(plugin, museum)} plugin was not asked on this pass: its last {after} answers on it were "
             "that it could not be asked, and the next pass asks it again"
@@ -463,6 +478,8 @@ class PassHold:
         self._lock = threading.Lock()
         self._in_a_row: Counter[str] = Counter()
         self._not_asked: Counter[str] = Counter()
+        #: When each museum's own wait is over, by `time.monotonic`: the longest it asked for.
+        self._left_alone_until: dict[str, float] = {}
 
     @property
     def after(self) -> int:
@@ -478,15 +495,23 @@ class PassHold:
             if self._in_a_row[plugin] < self._after:
                 return
             self._not_asked[plugin] += 1
-        raise NotAskedThisPass(plugin, self._after, museum=museum)
+            left = self._left_alone_until.get(plugin, 0.0) - time.monotonic()
+        raise NotAskedThisPass(plugin, self._after, museum=museum, retry_after=timedelta(seconds=left) if left > 0 else None)
 
-    def heard(self, plugin: str, *, unasked: bool) -> None:
-        """A call to `plugin` ended: in "could not be asked", which counts, or in any other answer, which resets."""
+    def heard(self, plugin: str, *, unasked: bool, retry_after: timedelta | None = None) -> None:
+        """A call to `plugin` ended: in "could not be asked", which counts, or in any other answer, which resets.
+
+        `retry_after` is how long the museum asked to be left alone, where it said.
+        """
         with self._lock:
-            if unasked:
-                self._in_a_row[plugin] += 1
-            else:
+            if not unasked:
                 self._in_a_row.pop(plugin, None)
+                self._left_alone_until.pop(plugin, None)
+                return
+            self._in_a_row[plugin] += 1
+            if retry_after is not None:
+                until = time.monotonic() + retry_after.total_seconds()
+                self._left_alone_until[plugin] = max(until, self._left_alone_until.get(plugin, 0.0))
 
     def not_asked(self) -> Mapping[str, int]:
         """How many calls the pass did not make, by plugin: one per work it held back."""
@@ -557,11 +582,11 @@ def _pass_ask(plugin: str, museum: str | None) -> None:
         hold.ask(plugin, museum=museum)
 
 
-def _pass_heard(plugin: str, *, unasked: bool) -> None:
+def _pass_heard(plugin: str, *, unasked: bool, retry_after: timedelta | None = None) -> None:
     """Tell the pass the caller is in how a call to `plugin` ended; nothing outside a pass."""
     hold = _PASS.get()
     if hold is not None:
-        hold.heard(plugin, unasked=unasked)
+        hold.heard(plugin, unasked=unasked, retry_after=retry_after)
 
 
 @dataclass(slots=True)
@@ -897,16 +922,16 @@ def _check_found(found: object, plugin: str, *, pages_only: bool) -> FoundImage 
             f"are recorded under its own name, {plugin!r}"
         )
     _check_image_fields(found)
-    return found
+    return _with_sound_facts(plugin, found)
 
 
 def _check_image_fields(found: FoundImage) -> None:
-    """An image's sizes and words, checked: positive whole numbers or `None`, and bounded text."""
+    """An image's sizes and words, checked: positive whole numbers or `None`, bounded text, and a bool."""
     for name, size in (("estimated_width", found.estimated_width), ("estimated_height", found.estimated_height)):
         if size is not None and (isinstance(size, bool) or not isinstance(size, int) or size <= 0):
             raise _InterfaceBreach(f"find_images answered an image whose {name} is {size!r}, not a positive int or None")
-    for name, text in (("title", found.title), ("artist", found.artist)):
-        if text is None and name == "artist":
+    for name, text in (("title", found.title), ("artist", found.artist), ("culture", found.culture)):
+        if text is None and name != "title":
             continue
         if not isinstance(text, str):
             raise _InterfaceBreach(f"find_images answered an image whose {name} is a {type(text).__name__}, not text")
@@ -914,6 +939,57 @@ def _check_image_fields(found: FoundImage) -> None:
             raise _InterfaceBreach(
                 f"find_images answered an image whose {name} is {len(text):,} characters, past {ANSWER_TEXT_MAX_CHARS:,}"
             )
+    # Strictly a bool: the rationale reads it as a fact about where the title and artist came from.
+    if not isinstance(found.from_registry, bool):
+        raise _InterfaceBreach(f"find_images answered an image whose from_registry is {found.from_registry!r}, not a bool")
+
+
+def _with_sound_facts(plugin: str, found: FoundImage) -> FoundImage:
+    """`found`, without its facts when they are not what a `RecordFacts` promises.
+
+    The image is kept: what it shows and whose it is were checked on their own,
+    and a picture is not lost for a label line no one could have set.
+    """
+    wrong = None if found.facts is None else _facts_fault(found.facts)
+    if wrong is None:
+        return found
+    log.warning(
+        "source plugin %s answered facts about a work that Arrt cannot keep, so the image is kept without them: %s",
+        plugin,
+        wrong,
+        extra={"event": "source.plugin_facts_refused", "plugin": plugin},
+    )
+    return replace(found, facts=None)
+
+
+def _facts_fault(facts: object) -> str | None:
+    """What stops these facts being kept: a wrong type, a text past its bound, or a credit that credits nobody; else None.
+
+    They are stored in the catalogue and set on a label. A credit's address is
+    checked for its shape alone: it is shown as a link and Arrt never fetches it.
+    """
+    if not isinstance(facts, RecordFacts):
+        return f"they are a {type(facts).__name__}, not RecordFacts"
+    texts: dict[str, tuple[object, int]] = {
+        name: (getattr(facts, name), ANSWER_TEXT_MAX_CHARS) for name in ("date", "medium", "dimensions", "nationality")
+    }
+    texts["description"] = (facts.description, DESCRIPTION_MAX_CHARS)
+    for name, (text, longest) in texts.items():
+        if text is not None and (not isinstance(text, str) or len(text) > longest):
+            return f"the {name} is not text of at most {longest:,} characters"
+    for name, year in (("born", facts.born), ("died", facts.died)):
+        if year is not None and (isinstance(year, bool) or not isinstance(year, int)):
+            return f"{name} is {year!r}, not a year"
+    return None if facts.credit is None else _credit_fault(facts.credit)
+
+
+def _credit_fault(credit: object) -> str | None:
+    if not isinstance(credit, TextCredit):
+        return f"the credit is a {type(credit).__name__}, not a TextCredit"
+    parts = (credit.source, credit.url, credit.licence)
+    if not all(isinstance(part, str) and 0 < len(part) <= ANSWER_TEXT_MAX_CHARS for part in parts):
+        return "the credit does not name a source, a page and a licence"
+    return None if _PAGE_ADDRESS.fullmatch(credit.url) else "the credit's page is not an https address"
 
 
 def _preview(answer: object, max_bytes: int) -> bytes | None:
@@ -970,6 +1046,8 @@ def _scrubbed[Failure: Exception](exc: Failure, kind: type[Failure]) -> Failure:
     if cleaned == str(exc):
         return exc
     replacement = kind(cleaned)
+    if isinstance(exc, ImageSearchFailure) and isinstance(replacement, ImageSearchFailure):
+        replacement.retry_after = exc.retry_after
     replacement.__suppress_context__ = True
     return replacement
 
@@ -1072,11 +1150,9 @@ class _ContainedFinder:
                 _past_deadline(self._plugin, self._calls.museum, "find_images", passed, self._tally)
             )
         # The interface's answers that are not a list, passed on as themselves
-        # with their message scrubbed. One clause each rather than a tuple,
-        # because the formatter writes a bare tuple in a form Python 3.12 cannot
-        # parse, and the root suite's guards parse this file under 3.12.
+        # with their message scrubbed.
         except ImageSearchFailure as exc:
-            _pass_heard(self._plugin, unasked=not isinstance(exc, LinkGone))
+            _pass_heard(self._plugin, unasked=not isinstance(exc, LinkGone), retry_after=asked_to_wait(exc))
             failure = _heard_failure(exc, self._plugin, self._tally)
         except ImageQueryUnanswerable as exc:
             _pass_heard(self._plugin, unasked=False)
@@ -1099,6 +1175,50 @@ class _ContainedFinder:
         if not said:
             raise failure
         return _Said(said, failure)
+
+    @property
+    def lists_works(self) -> bool:
+        """Whether the plugin's finder has `list_works` (1.10): one without it is never asked."""
+        return callable(getattr(self._inner, "list_works", None))
+
+    def list_works(self, page: str, artist: str, *, at_most: int) -> tuple[FoundImage, ...]:
+        """The works the finder lists on `page` for `artist`, checked, the first `at_most` of them.
+
+        Contained as `find_images` is: an answer outside the interface, or one
+        past the finder's deadline, is "could not be asked", raised as
+        `ImageSearchFailure`, and the plugin's own `ImageSearchFailure` passes
+        on scrubbed. Read no further than `at_most`, so a plugin answering
+        without end costs a bounded read.
+        """
+        listed: list[FoundImage] = []
+
+        def ask() -> None:
+            answer = self._inner.list_works(page, artist)  # type: ignore[attr-defined]  # checked by `lists_works`
+            if isinstance(answer, str | bytes) or not isinstance(answer, Iterable):
+                raise _InterfaceBreach(f"list_works answered a {type(answer).__name__}, not a list of FoundImage")
+            for found in answer:
+                if len(listed) >= at_most:
+                    break
+                checked = _check_found(found, self._plugin, pages_only=not self.offers_images)
+                if not isinstance(checked, FoundImage):
+                    raise _InterfaceBreach("list_works answered a FoundPage; a listed work is an image")
+                listed.append(checked)
+
+        try:
+            self._calls.run("list_works", self._deadlines.finder, lambda: searching(ask))
+        except _DeadlinePassed as passed:
+            raise ImageSearchFailure(
+                _past_deadline(self._plugin, self._calls.museum, "list_works", passed, self._tally)
+            ) from None
+        except ImageSearchFailure as exc:
+            raise _heard_failure(exc, self._plugin, self._tally) from None
+        except Exception as exc:  # prawduct:allow prawduct/broad-except -- a plugin fault must not fail a run
+            self._tally.fault(self._plugin, "list_works", exc)
+            raise PluginFaulted(
+                f"the {museum_name(self._plugin, self._calls.museum)} plugin faulted: {type(exc).__name__}"
+            ) from exc
+        self._tally.answered(self._plugin)
+        return tuple(listed)
 
     def fetch_preview(self, url: str) -> bytes | None:
         try:
@@ -1137,7 +1257,7 @@ class _ContainedReader:
             _pass_heard(self._plugin, unasked=True)
             raise ImageSearchFailure(_past_deadline(self._plugin, self._calls.museum, "read", passed, self._tally)) from None
         except ImageSearchFailure as exc:
-            _pass_heard(self._plugin, unasked=not isinstance(exc, LinkGone))
+            _pass_heard(self._plugin, unasked=not isinstance(exc, LinkGone), retry_after=asked_to_wait(exc))
             # As `_reraise_scrubbed`: itself when clean, else its scrubbed twin `from None`.
             heard = _heard_failure(exc, self._plugin, self._tally)
             if heard is exc:
@@ -1416,6 +1536,23 @@ class SourceRoster:
                 ),
             )
         return Route()
+
+    def list_works(self, page: str, artist: str, *, at_most: int) -> tuple[FoundImage, ...] | None:
+        """What the plugin that claims `page` lists there for `artist` (`Finder.list_works`, 1.10), at most `at_most`.
+
+        `None` when no plugin here can be asked: none claims the page, the one
+        that does is not loaded or has no finder, or its finder has no
+        `list_works`. The page is routed as acquisition routes a source's URL
+        (`route`), so the plugin asked is the one that would read it. Raises
+        `ImageSearchFailure` when the plugin could not be asked.
+        """
+        claimant = self.route(page).plugin
+        if claimant is None:
+            return None
+        finder = next((f for f in self._finders if f.provider == claimant), None)
+        if not isinstance(finder, _ContainedFinder) or not finder.lists_works:
+            return None
+        return finder.list_works(page, artist, at_most=at_most)
 
     def _overlap(self, first: str, second: str, url: str) -> None:
         """Say once per pair that two plugins claim one URL, naming both and the one that reads it."""

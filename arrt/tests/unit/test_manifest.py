@@ -9,6 +9,7 @@ a theme and never reach the wall with nothing saying so.
 
 import json
 import logging
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
@@ -683,3 +684,49 @@ class TestOneFeedPerWall:
 
 def theme_works(display, theme_id) -> list[str]:
     return list(display.theme_work_ids(theme_id))
+
+
+class TestWhetherSomebodyHasArrangedTheTheme:
+    """`arranged`: said of an order a person gave it, never of the order its works joined in."""
+
+    @pytest.fixture
+    def theme(self, display, ready_work):
+        """Winter, with three works added as a page adds them: several at once, in one act."""
+        theme = display.add_theme(name="Winter")
+        works = [ready_work(f"Work {n}", content_hash=f"hash-{n}").id for n in range(3)]
+        display.add_works_to_theme(theme_id=theme.id, artwork_ids=list(reversed(works)))
+        return theme
+
+    def test_a_theme_works_were_only_ever_added_to_is_not(self, display, wall_id, theme, ready_work):
+        display.add_to_theme(theme_id=theme.id, artwork_id=ready_work("A later one", content_hash="hash-9").id)
+
+        assert display.build_manifest(wall_id, theme.id).arranged is False
+
+    def test_one_whose_works_were_taken_out_is_not(self, display, wall_id, theme):
+        display.remove_from_theme(theme_id=theme.id, artwork_id=display.theme_work_ids(theme.id)[0])
+
+        assert display.build_manifest(wall_id, theme.id).arranged is False
+
+    def test_moving_a_work_added_with_the_others_arranges_it(self, display, wall_id, theme):
+        display.move_in_theme(theme_id=theme.id, artwork_id=display.theme_work_ids(theme.id)[2], position=0)
+
+        assert display.build_manifest(wall_id, theme.id).arranged is True
+
+    def test_moving_it_back_leaves_nothing_arranged(self, display, wall_id, theme):
+        moved = display.theme_work_ids(theme.id)[2]
+        display.move_in_theme(theme_id=theme.id, artwork_id=moved, position=0)
+        display.move_in_theme(theme_id=theme.id, artwork_id=moved, position=2)
+
+        assert display.build_manifest(wall_id, theme.id).arranged is False
+
+    def test_works_nobody_has_placed_are_in_no_order_of_anybodys(self, display, wall_id, store, theme):
+        """What a catalogue written before an add placed its work holds."""
+        for membership in store.list_memberships(theme.id):
+            store.update_membership(replace(membership, position=None))
+
+        assert display.build_manifest(wall_id, theme.id).arranged is False
+
+    def test_works_hung_in_an_order_chosen_as_they_are_hung_are_not(self, display, wall_id, theme):
+        works = display.theme_work_ids(theme.id)
+
+        assert display.hang_selection([works[2], works[0]], wall_id=wall_id).arranged is False

@@ -103,7 +103,7 @@
           "case": "too_large",
           "status": 413,
           "body": "error",
-          "means": "The body is over this server's limit, refused before it is parsed, whatever token came with it. Nothing is recorded. The limit is the server's, not the contract's, and no number is stated here.",
+          "means": "The body is over this server's limit, refused before it is parsed, whatever token came with it. Nothing is recorded; when the token names a Player, its report is remembered as refused, naming the size, as for 400, until one is accepted. The limit is the server's, not the contract's, and no number is stated here.",
           "player": "As for 400."
         },
         {

@@ -37,6 +37,7 @@ from arrt.library.registry import (
     RegistryArtist,
     RegistryImageSize,
     RegistryPerson,
+    RegistryPersonFacts,
     RegistrySimilar,
     RegistryText,
     RegistryTopic,
@@ -45,6 +46,7 @@ from arrt.library.registry import (
     RegistryTopicWorksStage,
     RegistryUnavailable,
     RegistryWork,
+    RegistryWorkFacts,
     RegistryWorkMatch,
     WorkPage,
 )
@@ -173,3 +175,9 @@ class RememberingRegistry:
 
     def creator_names(self, qid: str) -> Mapping[ItemId, frozenset[RegistryText]]:
         return self._inner.creator_names(qid)
+
+    def work_facts(self, qid: str) -> RegistryWorkFacts | None:
+        return self._inner.work_facts(qid)
+
+    def person_facts(self, qid: str) -> RegistryPersonFacts | None:
+        return self._inner.person_facts(qid)

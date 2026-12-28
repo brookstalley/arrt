@@ -142,7 +142,8 @@ recorded answers the unit suite reads are in `arrt/tests/fixtures/navigart/`.
   `Domaine public`. navigart titles it `Echelonnement`, without the accent.
 - **Row 7**, Delaunay, *Rythme* (Q104423957). It links only Paris Musées'
   pages, so navigart does not reach it. The Musée d'Art Moderne de Paris is in
-  both navigart (vault 18) and Paris Musées (#233). A work found by both would
-  be offered under two providers, which the pool ranks as any two sources.
+  both navigart (vault 18) and Paris Musées, which has no plugin (#233 was closed
+  on its own measurement, 2026-12-22). Were it ever read, a work found by both
+  would be offered under two providers, which the pool ranks as any two sources.
 - Every image here is under the floor on the owner's panel (about 1,060 px), so
   each is offered as a placeholder.

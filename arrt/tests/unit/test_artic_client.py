@@ -18,12 +18,12 @@ import pytest
 
 from arrt.config import DEFAULT_QUALITY_MINIMUM_PX
 from arrt.library.discovery.images import ImageQuery, ImageSearchFailure
-from arrt.library.discovery.phase_two import PhaseTwoEngine
+from arrt.library.discovery.phase_two import CONFIDENT, UNATTRIBUTED_RECORD, PhaseTwoEngine
 from arrt.library.discovery.pool import ImageSourcePool
 from arrt.library.services.quality import QualityProfile
 from arrt.library.sources.artic import PROVIDER, ArticFinder, ArticReader
 from arrt.library.sources.reading import FetchLocator, JpegTiles, LocatorKind
-from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, SourceClass, TextCredit
 
 USER_AGENT = "arrt (test@example.org)"
 
@@ -277,6 +277,123 @@ def test_the_artist_still_reaches_the_judgement_that_refuses_a_near_match():
     assert engine.resolve(ImageQuery(title="American Gothic", artist="Grant Wood")).instances == []
 
 
+# -- a record no named person made ------------------------------------------------
+
+_ARTIC_FIXTURES = Path(__file__).parent.parent / "fixtures" / "artic"
+#: The two ways the museum records a work no named person made, each recorded.
+MAKERLESS = json.loads((_ARTIC_FIXTURES / "makerless_japan_111380.json").read_text())
+CULTURE_AS_MAKER = json.loads((_ARTIC_FIXTURES / "culture_as_maker_moche_9090.json").read_text())
+
+
+def _projecting(*records, capture: list | None = None):
+    """The search as the API answers it: only the fields the request names come back.
+
+    So a field left out of the projection is absent from the answer, as it is
+    live, rather than present because the fixture holds it.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if capture is not None:
+            capture.append(request)
+        fields = set(request.url.params["fields"].split(","))
+        return httpx.Response(200, json=_body(*({k: v for k, v in r.items() if k in fields or k == "_score"} for r in records)))
+
+    return handler
+
+
+@pytest.mark.parametrize(
+    ("printed", "culture"),
+    [
+        # Each as the museum's API answered it for a record with no `artist_title`.
+        pytest.param("Japan", "Japan", id="one line"),
+        pytest.param("India\nNagapattinam, Tamil Nadu", "India", id="the place after it is not the culture"),
+        pytest.param("Central Ethiopia\nEastern and Southern Africa", "Central Ethiopia", id="two lines of place"),
+        # Constructed, each edited by hand from the recorded record.
+        pytest.param("India \nNagapattinam, Tamil Nadu", "India", id="constructed: space before the line break"),
+        pytest.param("", None, id="constructed: printed nothing"),
+        pytest.param("  ", None, id="constructed: printed only spaces"),
+        pytest.param(None, None, id="constructed: null"),
+    ],
+)
+def test_a_makerless_record_carries_what_the_museum_prints_in_the_makers_place(printed, culture):
+    """`artist_title` is null and `artist_display` leads with the attribution, on its first line."""
+    record = {**MAKERLESS["hit"], "artist_display": printed}
+
+    (instance,) = _client(_projecting(record)).find_images(ImageQuery(title="Seated Bodhisattva"))
+
+    assert (instance.artist, instance.culture) == (None, culture)
+
+
+def test_a_culture_the_museum_names_as_the_maker_arrives_as_the_maker():
+    """The museum keeps "Moche" as an agent, so it is the record's `artist_title` and no culture is read beside it."""
+    (instance,) = _client(_projecting(CULTURE_AS_MAKER["hit"])).find_images(ImageQuery(title="Jar in the Form of a Phallus"))
+
+    assert (instance.artist, instance.culture) == ("Moche", None)
+
+
+def test_a_record_naming_its_maker_carries_no_culture():
+    """`artist_display` is the person's name and dates there, which is not a culture."""
+    (instance,) = _client(_projecting(AMERICAN_GOTHIC)).find_images(ImageQuery(title="American Gothic"))
+
+    assert (instance.artist, instance.culture) == ("Grant Wood", None)
+
+
+@pytest.mark.parametrize(
+    ("record", "title", "asked", "confidence", "said"),
+    [
+        pytest.param(
+            CULTURE_AS_MAKER,
+            "Jar in the Form of a Phallus",
+            "Moche culture",
+            CONFIDENT,
+            "holds this as 'Jar in the Form of a Phallus' by Moche, matching the requested title and culture",
+            id="the culture asked, of a record naming it as the maker",
+        ),
+        pytest.param(
+            CULTURE_AS_MAKER,
+            "Jar in the Form of a Phallus",
+            "Moche",
+            CONFIDENT,
+            "by Moche, matching the requested title and artist",
+            id="its bare name, of a record naming it as the maker",
+        ),
+        pytest.param(
+            MAKERLESS,
+            "Seated Bodhisattva",
+            "Japan",
+            CONFIDENT,
+            ", and records it as Japan, with no named maker, matching the requested title and culture",
+            id="what a makerless record prints",
+        ),
+        pytest.param(
+            MAKERLESS,
+            "Seated Bodhisattva",
+            "China",
+            UNATTRIBUTED_RECORD,
+            ", and records it as Japan, with no named maker, matching the requested title; the record names no artist",
+            id="another place, of a makerless record",
+        ),
+    ],
+)
+def test_a_record_of_the_culture_asked_for_is_confident_through_the_engine(record, title, asked, confidence, said):
+    """The Art Institute's two recorded shapes, each judged as a run judges it."""
+    profile = QualityProfile(minimum_long_edge_px=DEFAULT_QUALITY_MINIMUM_PX)
+    engine = PhaseTwoEngine(ImageSourcePool([_client(_projecting(record["hit"]))]), profile=profile)
+
+    (entry,) = engine.resolve(ImageQuery(title=title, artist=asked)).instances
+
+    assert entry.confidence == confidence
+    assert said in entry.rationale
+
+
+def test_another_culture_than_the_one_a_record_names_as_its_maker_is_refused_through_the_engine():
+    """A named maker that disagrees is a different work, culture or person."""
+    profile = QualityProfile(minimum_long_edge_px=DEFAULT_QUALITY_MINIMUM_PX)
+    engine = PhaseTwoEngine(ImageSourcePool([_client(_projecting(CULTURE_AS_MAKER["hit"]))]), profile=profile)
+
+    assert engine.resolve(ImageQuery(title="Jar in the Form of a Phallus", artist="Inca culture")).instances == []
+
+
 def test_the_museum_is_told_who_is_calling():
     """The API is open but asks callers to identify themselves, and this deployment does."""
     sent: list[httpx.Request] = []
@@ -332,7 +449,7 @@ def test_a_preview_that_downloads_comes_back_as_bytes():
 def test_a_preview_over_the_ceiling_is_refused_rather_than_returned():
     """An oversized body is not a smaller preview; it is a refusal.
 
-    The URL comes out of the museum's own JSON with redirects followed, so its
+    The URL comes out of the museum's own JSON, so its
     size is the provider's choice and the bytes land in memory before any
     caller can look. Refusing costs a review card its thumbnail; reading
     costs whatever the far end decided to send.
@@ -661,3 +778,49 @@ class TestReadingAnObjectsImageService:
     def test_the_client_reports_the_provider_its_instances_are_recorded_under(self):
         """Wiring names the plugin by this rather than repeating the name."""
         assert _client(lambda request: httpx.Response(200, json=GOLDEN_BIRD_OBJECT)).provider == PROVIDER
+
+
+# -- what the record says of the work --------------------------------------------------------
+
+
+SEURAT = {
+    **AMERICAN_GOTHIC,
+    "id": 27992,
+    "api_link": "https://api.artic.edu/api/v1/artworks/27992",
+    "artist_title": "Georges Seurat",
+    "artist_display": "Georges Seurat (French, 1859–1891)",
+    "date_display": "1884–86, border added 1888–89",
+    "medium_display": "Oil on canvas",
+    "dimensions": "207.5 × 308.1 cm (81 3/4 × 121 1/4 in.)",
+    "description": "<p>In <em>Ferris Bueller’s Day Off</em>.</p>",
+}
+
+
+def test_the_image_carries_what_its_record_says_of_the_work_asked_for_in_the_one_search():
+    asked: list[httpx.Request] = []
+
+    (image,) = _client(_serving(SEURAT, capture=asked)).find_images(ImageQuery(title="La Grande Jatte", artist="Georges Seurat"))
+
+    assert image.facts == RecordFacts(
+        date="1884–86, border added 1888–89",
+        medium="Oil on canvas",
+        dimensions="207.5 × 308.1 cm (81 3/4 × 121 1/4 in.)",
+        description="<p>In <em>Ferris Bueller’s Day Off</em>.</p>",
+        credit=TextCredit(source="Art Institute of Chicago", url="https://www.artic.edu/artworks/27992", licence="CC BY 4.0"),
+        nationality="French",
+        born=1859,
+        died=1891,
+    )
+    (search,) = asked
+    # The museum answers only the fields named, so one left out is a fact never read.
+    assert {"date_display", "medium_display", "dimensions", "description", "artist_display"} <= set(
+        search.url.params["fields"].split(",")
+    )
+
+
+def test_a_place_printed_where_the_maker_goes_is_nobodys_nationality():
+    place = {**SEURAT, "artist_title": None, "artist_display": "Kyoto (Japanese, 1700–1750)"}
+
+    (image,) = _client(_serving(place)).find_images(ImageQuery(title="American Gothic"))
+
+    assert (image.facts.nationality, image.facts.born) == (None, None)

@@ -25,10 +25,12 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from hang_sheet import wall_to_press
 from playwright.sync_api import expect
 
 from arrt import clock as ambient
-from arrt.http import api as http_api
+from arrt.http.routes.health import _pictures
+from arrt.persistence.records import MatMethod, RenditionKind
 from arrt.programming.client_heartbeat import client_heartbeat_path_in
 from arrt.services.health import PicturesReading
 
@@ -54,6 +56,20 @@ def report(settings, client, document=TWO_SCREENS):
 @pytest.fixture
 def the_wall(services):
     return services.display.survey_walls()[0].wall
+
+
+@pytest.fixture
+def hung_alone(services, the_wall, work_with_an_image, service, settings, decodable_jpeg):
+    """One work, hung by itself, before there is a Player to show it."""
+    work = work_with_an_image(title="Nighthawks")
+    service.record_mat_color(artwork_id=work.id, hex_rgb="#27285b", method=MatMethod.VISION_MODEL)
+    presented = f"presentation/{work.id}.jpg"
+    decodable_jpeg(settings.art_root / presented, width=400, height=300)
+    service.record_rendition(
+        artwork_id=work.id, kind=RenditionKind.PRESENTATION_MASTER, target_width=7680, target_height=7680, path=presented
+    )
+    services.display.hang_selection([work.id], wall_id=the_wall.id)
+    return work
 
 
 def card(ui, wall):
@@ -85,6 +101,51 @@ def add_player(ui, name):
 
 
 # -- the sequence, end to end ----------------------------------------------------
+
+
+def test_a_picture_hung_before_there_is_a_player_is_on_its_wall(ui, services, the_wall, hung_alone):
+    """The picture, framed, and beside it what a Player is and the page one is added on; no list with nothing in it."""
+    # After it on the page, which lists walls by name.
+    upstairs = services.display.add_wall(name="Upstairs")
+    ui.open("#walls")
+
+    expect(card(ui, the_wall).locator(".wall-frame img")).to_be_visible()
+    expect(card(ui, the_wall).locator("figure").get_by_role("link", name=hung_alone.title)).to_be_visible()
+    expect(card(ui, the_wall).locator(".wall-pencilled")).to_have_count(0)
+    beside = card(ui, the_wall).locator(".wall-says")
+    expect(beside).to_contain_text("No Player shows this wall yet.")
+    # What a Player is is said once on the page, at the first wall that lacks one.
+    expect(ui.page.get_by_text("the small computer behind a screen in your home")).to_have_count(1)
+    expect(beside).to_contain_text("the small computer behind a screen in your home")
+    expect(ui.page.get_by_role("button", name=re.compile("^Choose the Player for"))).to_have_count(0)
+    expect(card(ui, upstairs).get_by_role("link", name=f"Add a Player for {upstairs.name} in Settings › Players")).to_have_count(
+        1
+    )
+
+    beside.get_by_role("link", name=f"Add a Player for {the_wall.name} in Settings › Players").click()
+    expect(ui.page.get_by_role("button", name="Add Player…")).to_be_visible()
+
+    services.clients.add_client(name="Hall Pi")
+    ui.open("#walls")
+    expect(card(ui, the_wall).get_by_role("button", name=f"Choose the Player for {the_wall.name}…")).to_be_visible()
+    expect(ui.page.get_by_role("link", name=re.compile("^Add a Player for"))).to_have_count(0)
+
+
+def test_in_its_dark_hours_a_wall_nobody_shows_draws_the_work_it_opens_on(ui, the_wall, hung_alone):
+    """The answer is the server's, the slot up now taken out of it, as in a wall's dark hours."""
+    walls = ui.page.request.get(f"{ui.base_url}/api/walls").json()  # one-shot: the answer the page is served, changed below
+    [wall] = walls["walls"]
+    assert wall["scheduled"]["work_id"] == hung_alone.id
+    lights = "2030-01-01T07:00:00+00:00"
+    wall |= {"scheduled": None, "upcoming": [{"work_id": hung_alone.id, "starts_at": lights}], "dark_by_schedule_until": lights}
+    ui.serve("**/api/walls", (200, walls))
+    ui.open("#walls")
+
+    lead = card(ui, the_wall).locator(".wall-now")
+    expect(lead.locator("figure").get_by_role("link", name=hung_alone.title)).to_be_visible()
+    expect(lead.locator(".wall-now-when")).to_contain_text("Next, from ")
+    # Drawn on its wall, so not listed again as what is next.
+    expect(card(ui, the_wall).locator(".wall-next-work")).to_have_count(0)
 
 
 def test_a_wall_is_set_up_in_the_order_the_screens_give_it(ui, services, settings, server_url, the_wall):
@@ -249,7 +310,7 @@ def test_a_browser_that_will_not_copy_says_so_and_leaves_the_token_selected(ui, 
 
 # -- the words ------------------------------------------------------------------
 
-#: The words a person never reads on Walls, Players, Status or the top bar
+#: The words a person never reads on Walls, Players, Status or the masthead
 #: (`information-architecture.md` § Vocabulary): the retired architecture, the wire's word for a report, and a
 #: Player called a display. Bare "display" is not refused, since a work is
 #: displayable; "a display", "its display" and the like are what called the
@@ -358,7 +419,7 @@ PAGES = {
 def test_no_retired_word_is_read_on_these_screens(
     ui, services, service, settings, the_wall, a_health_reading, a_wall_reading, state, screen
 ):
-    """Every string the page and the top bar render, in each seeded state, scanned for the retired words."""
+    """Every string the page and the masthead render, in each seeded state, scanned for the retired words."""
     seed = SimpleNamespace(
         ui=ui,
         services=services,
@@ -416,9 +477,7 @@ def test_the_backup_records_file_is_named_only_with_debug(ui, a_health_reading, 
 def test_status_says_the_picture_counts_age_once(ui, a_health_reading):
     """Not "counted 226 seconds ago" and "Counted 4 minutes ago" on one panel."""
     # The reading's pictures are the server's own, projected as `_some_pictures` does, never a sentence written here.
-    pictures = http_api._pictures(
-        PicturesReading(pictures_bytes=48_000, pictures_files=2, age_seconds=226.0, unreadable=0)
-    ).model_dump()
+    pictures = _pictures(PicturesReading(pictures_bytes=48_000, pictures_files=2, age_seconds=226.0, unreadable=0)).model_dump()
     reading = a_health_reading(pictures=pictures)
     ui.serve("**/api/health", reading)
     ui.open("#health")
@@ -439,12 +498,11 @@ def test_status_says_the_picture_counts_age_once(ui, a_health_reading):
 def test_hanging_a_work_promises_the_house_sees_it_only_where_a_player_shows_the_wall(
     ui, services, a_player_shows, work_with_an_image, the_wall, shown
 ):
-    """The client half of what the Hang question promises, through the Work page's *Hang…* (`core/selection.js`).
+    """What a wall says of itself before a work is hung on it, through the Work page's *Hang…* (`core/wallsheet.js`).
 
-    "Everyone in the house sees {wall} change" is true of a wall a Player shows,
-    and of nothing else: with no Player, the question says nothing shows it yet;
-    with a Player that has no token yet, it says the wall waits for it, in the
-    server's words. The Player that shows it has its token and has reported.
+    A wall a Player shows is offered with nothing said against it. With no Player, it
+    says nothing shows it yet; with a Player that has no token yet, that the wall waits
+    for it, in the server's words. The Player that shows it has its token and has reported.
     """
     work = work_with_an_image("Automat")
     if shown is True:
@@ -453,11 +511,12 @@ def test_hanging_a_work_promises_the_house_sees_it_only_where_a_player_shows_the
         hall = services.clients.add_client(name="Hall Pi")
         services.clients.assign_wall(the_wall.id, client_id=hall.id, output="hdmi-a-1")
     ui.open(f"#work/{work.id}")
-    ui.page.locator(".page-toolbar button:text-is('Hang…')").click()
+    ui.page.locator(".work-room button:text-is('Hang…')").click()
 
-    consequence = ui.page.locator("dialog.confirm[open] .confirm-consequence")
+    consequence = wall_to_press(ui, the_wall.name)
     if shown is True:
-        expect(consequence).to_contain_text(f"Everyone in the house sees {the_wall.name} change.")
+        expect(consequence).to_contain_text("Nothing hangs there now.")
+        expect(consequence).not_to_contain_text("waits for")
         expect(consequence).not_to_contain_text("No Player shows")
     elif shown == "waiting":
         words = services.health.observe_walls().waiting[the_wall.id].words

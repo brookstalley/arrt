@@ -46,7 +46,11 @@ FIXTURES = Path(__file__).parent.parent / "fixtures"
 #: Every variable a built-in reads, set to a value no request may carry, so a
 #: label that told a request carrying one would show in the queue.
 MARKER = "marker-7f3a9c"
-ENVIRON = {"ARTIC_USER_AGENT": f"arrt-test ({MARKER}@example.org)", "WIKIDATA_USER_AGENT": f"arrt-test ({MARKER})"}
+ENVIRON = {
+    "ARTIC_USER_AGENT": f"arrt-test ({MARKER}@example.org)",
+    "WIKIDATA_USER_AGENT": f"arrt-test ({MARKER})",
+    "SMITHSONIAN_API_KEY": f"{MARKER}-smithsonian",
+}
 
 ENTRY_POINTS = {entry.name: entry for entry in importlib.metadata.entry_points(group="arrt.sources")}
 
@@ -110,6 +114,14 @@ COMMONS_INFO = (
     "&iiurlwidth={width}&titles=File%3AVan+Gogh+-+Starry+Night+-+Google+Art+Project.jpg"
 )
 
+#: The search for the files marked as the work's reproductions (P6243), answered as
+#: Commons answers one matching nothing. It names no file, so it is asked and not told.
+COMMONS_REPRODUCTIONS = (
+    "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search"
+    "&gsrsearch=haswbstatement%3AP6243%3DQ45585&gsrnamespace=6&gsrlimit=10&prop=imageinfo"
+    "&iiprop=size%7Curl%7Cmime%7Cextmetadata&iiextmetadatafilter=Copyrighted%7CLicenseShortName&iiurlwidth=3840"
+)
+
 MET_OBJECT = "https://collectionapi.metmuseum.org/public/collection/v1/objects/436535"
 SMK_OBJECT = "https://api.smk.dk/api/v1/art/?object_number=KMS1&lang=en"
 NAVIGART_RECORD = "https://api.navigart.fr/14/artworks/140000000027457"
@@ -122,7 +134,11 @@ GETTY_INFO = "https://media.getty.edu/iiif/image/8c255d80-7382-46db-9fa8-892c0d3
 RIJKS_RECORDS = ("https://id.rijksmuseum.nl/200100873", "https://id.rijksmuseum.nl/202100873")
 RIJKS_DIGITAL = "https://id.rijksmuseum.nl/500658470110110757597"
 RIJKS_INFO = "https://iiif.micr.io/NYkLJ/info.json"
+SMITHSONIAN_RECORD = "https://api.si.edu/openaccess/api/v1.0/content/edanmdm:hmsg_83.96"
 ARTIC_INFO = "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/info.json"
+CLEVELAND_RECORD = "https://openaccess-api.clevelandart.org/api/artworks/1922.1133"
+VAM_RECORD = "https://api.vam.ac.uk/v2/object/O56227"
+VAM_INFO = "https://framemark.vam.ac.uk/collections/2015HW5093/info.json"
 NGA_FILES = tuple(f"{nga.DATA_URL}{name}" for name in ("published_images.csv", "objects.csv"))
 
 
@@ -155,6 +171,7 @@ SCENARIOS: Mapping[str, Scenario] = {
         routes={
             COMMONS_INFO.format(width=3840): lambda: recorded("commons/starry_night_3840.json"),
             COMMONS_INFO.format(width=960): lambda: recorded("commons/starry_night_960.json"),
+            COMMONS_REPRODUCTIONS: lambda: recorded("commons/p6243_none.json"),
         },
         read=lambda parts: parts.finder.find_images(ImageQuery(title="The Starry Night", qid=ItemId("Q45585"))),
         told=[(COMMONS_INFO.format(width=3840), "world"), (COMMONS_INFO.format(width=960), "world")],
@@ -224,6 +241,25 @@ SCENARIOS: Mapping[str, Scenario] = {
         read=lambda parts: parts.reader.read(RIJKS_RECORDS[0]),
         told=[(RIJKS_RECORDS[0], "world"), (RIJKS_RECORDS[1], "world"), (RIJKS_DIGITAL, "world")],
         untold={RIJKS_INFO: "an image service's description"},
+    ),
+    "cleveland": Scenario(
+        routes={CLEVELAND_RECORD: lambda: recorded("cleveland/record_1922.1133_bellows_stag_at_sharkeys.json")},
+        read=lambda parts: parts.reader.read("https://www.clevelandart.org/art/1922.1133"),
+        told=[(CLEVELAND_RECORD, "world")],
+    ),
+    "vam": Scenario(
+        routes={
+            VAM_RECORD: lambda: recorded("vam/record_O56227_constable_salisbury.json"),
+            VAM_INFO: lambda: recorded("vam/info_2015HW5093_constable_salisbury.json", "application/ld+json"),
+        },
+        read=lambda parts: parts.reader.read("https://collections.vam.ac.uk/item/O56227/"),
+        told=[(VAM_RECORD, "world")],
+        untold={VAM_INFO: "an image service's description"},
+    ),
+    "smithsonian": Scenario(
+        routes={SMITHSONIAN_RECORD: lambda: recorded("smithsonian/content_hmsg_83_96_wrestlers.json")},
+        read=lambda parts: parts.reader.read("https://www.si.edu/object/hmsg_83.96"),
+        told=[(SMITHSONIAN_RECORD, "world")],
     ),
 }
 
@@ -370,6 +406,109 @@ def test_each_museums_search_is_told_with_the_query_and_scope_its_request_carrie
             assert [(r["rank"], r["url"], r["title"]) for r in item.payload["results"]] == expected
             assert expected
     assert MARKER not in json.dumps([item.payload for item in queued(outbox)])
+
+
+def vam_records_after_its_search() -> dict[str, Callable[[], httpx.Response]]:
+    """The records the V&A's search leads its finder to read: two recorded, the rest answering as one with no image."""
+    recorded_records = {
+        "O56227": "vam/record_O56227_constable_salisbury.json",
+        "O117459": "vam/record_O117459_grant_homage.json",
+    }
+    no_image = json.loads((FIXTURES / "vam" / "record_O45648_after_constable_no_image.json").read_text())
+
+    def as_number(number: str) -> httpx.Response:
+        return httpx.Response(200, json={**no_image, "record": {**no_image["record"], "systemNumber": number}})
+
+    hits = json.loads((FIXTURES / "vam" / "search_constable_salisbury.json").read_text())["records"]
+    routes: dict[str, Callable[[], httpx.Response]] = {
+        f"https://api.vam.ac.uk/v2/object/{hit['systemNumber']}": functools.partial(as_number, hit["systemNumber"])
+        for hit in hits
+    }
+    for number, path in recorded_records.items():
+        routes[f"https://api.vam.ac.uk/v2/object/{number}"] = functools.partial(recorded, path)
+    for asset, path in (("2015HW5093", "constable_salisbury"), ("2009BX4005", "grant_homage")):
+        routes[f"https://framemark.vam.ac.uk/collections/{asset}/info.json"] = functools.partial(
+            recorded, f"vam/info_{asset}_{path}.json", "application/ld+json"
+        )
+    return routes
+
+
+@pytest.mark.parametrize(
+    ("name", "query", "query_param", "search", "answer", "records", "url_of"),
+    [
+        (
+            "cleveland",
+            ImageQuery(title="Stag at Sharkey's", artist="George Bellows"),
+            "title",
+            "https://openaccess-api.clevelandart.org/api/artworks/",
+            "cleveland/search_bellows_stag_at_sharkeys.json",
+            "data",
+            lambda r: f"https://openaccess-api.clevelandart.org/api/artworks/{r['accession_number']}",
+        ),
+        (
+            "vam",
+            ImageQuery(title="Salisbury Cathedral from the Bishop's Grounds", artist="John Constable"),
+            "q",
+            "https://api.vam.ac.uk/v2/objects/search",
+            "vam/search_constable_salisbury.json",
+            "records",
+            lambda r: f"https://api.vam.ac.uk/v2/object/{r['systemNumber']}",
+        ),
+    ],
+)
+def test_a_search_answering_whole_records_is_told_with_each_titled_result_under_its_record(
+    name, query, query_param, search, answer, records, url_of, outbox, tmp_path, monkeypatch
+):
+    """Cleveland's and the V&A's searches answer records with titles, each told under the address the plugin reads it at."""
+    routes: dict[str, Callable[[], httpx.Response]] = {search: lambda: recorded(answer)}
+    if name == "vam":
+        routes.update(vam_records_after_its_search())
+    museum = Recorded(routes)
+    parts = built_on_a_tap(name, outbox, museum, tmp_path, monkeypatch)
+
+    parts.finder.find_images(query)
+
+    (told,) = [item for item in queued(outbox) if item.kind is Kind.SEARCH]
+    (sent,) = [r for r in museum.received if str(r.url.copy_with(query=None)) == search]
+    params = {key: sent.url.params[key] for key in sent.url.params}
+    assert told.payload["query"] == params.pop(query_param) == query.title
+    assert told.payload["scope"] == params
+    hits = json.loads((FIXTURES / answer).read_text())[records]
+    title = "title" if name == "cleveland" else "_primaryTitle"
+    expected = [(place, url_of(hit), hit[title]) for place, hit in enumerate(hits) if hit[title]]
+    assert [(r["rank"], r["url"], r["title"]) for r in told.payload["results"]] == expected
+    assert expected
+    left_out = (told.payload["degradation"] or {}).get("arrt_left_out", {})
+    assert left_out.get("untitled", 0) == len(hits) - len(expected)
+    assert MARKER not in json.dumps([item.payload for item in queued(outbox)])
+
+
+def test_the_smithsonians_search_is_told_with_its_rows_and_never_its_key(outbox, tmp_path, monkeypatch):
+    """Its key travels in a header, so the search's address is told whole and carries none."""
+    bucket = "https://smithsonian-open-access.s3-us-west-2.amazonaws.com/media/saam/SAAM-1977.107.1_2.jpg"
+    museum = Recorded(
+        {
+            "https://api.si.edu/openaccess/api/v1.0/search": lambda: recorded(
+                "smithsonian/search_saam_among_the_sierra_nevada.json"
+            ),
+            # The download route's redirect to the original, as recorded.
+            "https://ids.si.edu/ids/download": lambda: httpx.Response(307, headers={"Location": bucket}),
+        }
+    )
+    parts = built_on_a_tap("smithsonian", outbox, museum, tmp_path, monkeypatch)
+
+    parts.finder.find_images(ImageQuery(title="Among the Sierra Nevada, California", artist="Albert Bierstadt"))
+
+    [item] = [item for item in queued(outbox) if item.kind is Kind.SEARCH]
+    [sent] = [r for r in museum.received if r.url.path.endswith("/search")]
+    assert item.payload["query"] == sent.url.params["q"]
+    assert item.payload["scope"] == {"rows": "10"}
+    assert [(r["rank"], r["url"], r["title"]) for r in item.payload["results"]] == [
+        (0, "https://www.si.edu/object/saam_1977.107.1", "Among the Sierra Nevada, California")
+    ]
+    assert sent.headers["X-Api-Key"] == ENVIRON["SMITHSONIAN_API_KEY"]
+    assert MARKER not in json.dumps([item.payload for item in queued(outbox)])
+    assert bucket in museum.images, "the original's head was read, so its being untold proves something"
 
 
 # -- the registry -------------------------------------------------------------------

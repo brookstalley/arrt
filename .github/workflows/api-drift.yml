@@ -104,7 +104,7 @@ jobs:
     name: "Museum APIs (free)"
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 6 * * 1'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       contents: read
       issues: write
@@ -126,9 +126,21 @@ jobs:
         # The step records pytest's exit and succeeds, and the next step decides
         # whether the job fails: a red probe listed in `.github/known-blocked.json`
         # must not fail it, and pytest cannot tell a listed red from an unlisted one.
+        #
+        # A probe is retried ONCE, after a minute, and only when it failed for a
+        # transport fault (pytest-rerunfailures, in arrt's `dev` group, which `uv run`
+        # installs). A museum that is down for a minute is not drift; a probe that is
+        # still red after the minute is, and `judge_drift_probes.py` names it
+        # "unreachable" when only transport failed it, apart from one whose shape
+        # moved. The pattern is `TRANSPORT_FAULTS` in that script, which a test holds
+        # this line to. The flags are here and not in `addopts`, so no other suite
+        # retries a test. The delay is per retried probe, which is why the job's
+        # timeout is wider than a clean run needs.
         run: |
           set +e
-          uv run pytest tests/live -m live_museum -n0 -v --junitxml=results.xml
+          uv run pytest tests/live -m live_museum -n0 -v \
+            --reruns 1 --reruns-delay 60 --only-rerun 'ConnectError|ConnectTimeout|ReadTimeout|WriteTimeout|PoolTimeout|RemoteProtocolError|ReadError|name resolution|timed out|HTTP 5\d\d|Server error' \
+            --junitxml=results.xml
           echo "exit_code=$?" >> "$GITHUB_OUTPUT"
       - name: Fail if nothing actually ran
         if: always()
@@ -162,7 +174,7 @@ jobs:
     name: "dezoomify-rs (free)"
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 6 * * 1'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
       issues: write
@@ -192,10 +204,12 @@ jobs:
         id: probes
         working-directory: arrt
         # Records pytest's exit and succeeds; the judge below decides, as in the
-        # museum job.
+        # museum job. The retry is the museum job's, with the same pattern.
         run: |
           set +e
-          uv run pytest tests/live -m live_binary -n0 -v --junitxml=results.xml
+          uv run pytest tests/live -m live_binary -n0 -v \
+            --reruns 1 --reruns-delay 60 --only-rerun 'ConnectError|ConnectTimeout|ReadTimeout|WriteTimeout|PoolTimeout|RemoteProtocolError|ReadError|name resolution|timed out|HTTP 5\d\d|Server error' \
+            --junitxml=results.xml
           echo "exit_code=$?" >> "$GITHUB_OUTPUT"
       - name: Fail if nothing actually ran
         if: always()

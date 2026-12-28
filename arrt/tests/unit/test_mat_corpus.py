@@ -30,18 +30,18 @@ from PIL import Image
 
 from arrt.library.acquisition.color import format_hex, hex_distance, parse_hex, rgb_to_lab, scale_lightness
 
-# `_DERIVED_LIGHTNESS_CEILING` is private to the engine and is imported anyway,
+# `_ENFORCED_MAX_LIGHTNESS` is private to the engine and is imported anyway,
 # deliberately: the whole point of the test below is that the clamp's number and
 # the corpus's own lightest mat are not two figures free to drift apart. Reaching
 # for a public copy would create the second home the check exists to prevent.
-# `CORPUS_MAX_LIGHTNESS` is public and is imported for the opposite reason — the
+# `REQUIREMENT_MAX_LIGHTNESS` is public and is imported for the opposite reason — the
 # requirement's bar belongs to the product, and a copy declared here would be a bar
 # this file guards and the operator's tool does not.
 from arrt.library.acquisition.mat import (
-    _DERIVED_LIGHTNESS_CEILING,
+    _ENFORCED_MAX_LIGHTNESS,
     _FALLBACK_LIGHTNESS,
-    CORPUS_MAX_LIGHTNESS,
     MAT_LIGHTNESS_FLOOR,
+    REQUIREMENT_MAX_LIGHTNESS,
     MatEngine,
     _most_covered_colour,
     _over_the_floor,
@@ -95,7 +95,7 @@ def test_every_corpus_mat_is_darker_than_mid_grey(corpus):
     too_light = {
         record.mat_hex: round(rgb_to_lab(parse_hex(record.mat_hex)).l, 1)
         for record in corpus
-        if rgb_to_lab(parse_hex(record.mat_hex)).l > CORPUS_MAX_LIGHTNESS
+        if rgb_to_lab(parse_hex(record.mat_hex)).l > REQUIREMENT_MAX_LIGHTNESS
     }
     assert too_light == {}
 
@@ -201,7 +201,7 @@ class TestTheMechanicalProducerAgainstTheBar:
             Image.new("RGB", (400, 300), colour).save(source, format="JPEG", quality=95)
             choice = MatEngine(None, image_max_edge=256).choose(source)
             lightness = rgb_to_lab(parse_hex(choice.hex_rgb)).l
-            if lightness > _DERIVED_LIGHTNESS_CEILING:
+            if lightness > _ENFORCED_MAX_LIGHTNESS:
                 over_the_bar[colour] = round(lightness, 1)
 
         assert over_the_bar == {}
@@ -215,7 +215,7 @@ class TestTheMechanicalProducerAgainstTheBar:
         the corpus no longer sets."""
         lightest = max(rgb_to_lab(parse_hex(record.mat_hex)).l for record in corpus)
 
-        assert round(lightest, 1) == _DERIVED_LIGHTNESS_CEILING
+        assert round(lightest, 1) == _ENFORCED_MAX_LIGHTNESS
 
     def test_the_clamp_darkens_a_pale_work_without_turning_it_grey(self, tmp_path):
         """A ceiling on lightness only. Clamping in RGB, or falling back to a
@@ -228,7 +228,7 @@ class TestTheMechanicalProducerAgainstTheBar:
 
         chosen = rgb_to_lab(parse_hex(MatEngine(None, image_max_edge=256).choose(source).hex_rgb))
 
-        assert chosen.l <= _DERIVED_LIGHTNESS_CEILING
+        assert chosen.l <= _ENFORCED_MAX_LIGHTNESS
         assert (chosen.a**2 + chosen.b**2) ** 0.5 > 5.0
 
     def test_a_saturated_work_gets_a_darker_mat_rather_than_a_grey_one(self, tmp_path):
@@ -245,7 +245,7 @@ class TestTheMechanicalProducerAgainstTheBar:
 
         chosen = rgb_to_lab(parse_hex(MatEngine(None, image_max_edge=256).choose(source).hex_rgb))
 
-        assert chosen.l <= _DERIVED_LIGHTNESS_CEILING
+        assert chosen.l <= _ENFORCED_MAX_LIGHTNESS
         assert (chosen.a**2 + chosen.b**2) ** 0.5 > 30.0
 
     def test_the_ceiling_holds_for_every_colour_a_display_can_show(self):
@@ -261,7 +261,7 @@ class TestTheMechanicalProducerAgainstTheBar:
             for colour in (
                 (red, green, blue) for red in range(0, 256, 15) for green in range(0, 256, 15) for blue in range(0, 256, 15)
             )
-            if rgb_to_lab(_under_the_corpus_bar(colour)).l > _DERIVED_LIGHTNESS_CEILING
+            if rgb_to_lab(_under_the_corpus_bar(colour)).l > _ENFORCED_MAX_LIGHTNESS
         }
 
         assert over == {}
@@ -292,7 +292,7 @@ class TestTheMechanicalProducerAgainstTheBar:
             (red, green, blue) for red in range(0, 256, 15) for green in range(0, 256, 15) for blue in range(0, 256, 15)
         ):
             lightness = rgb_to_lab(_over_the_floor(_under_the_corpus_bar(colour))).l
-            if not MAT_LIGHTNESS_FLOOR <= lightness <= _DERIVED_LIGHTNESS_CEILING:
+            if not MAT_LIGHTNESS_FLOOR <= lightness <= _ENFORCED_MAX_LIGHTNESS:
                 outside[colour] = round(lightness, 2)
 
         assert outside == {}

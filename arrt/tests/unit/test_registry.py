@@ -64,6 +64,104 @@ def test_the_schema_carries_each_parameters_valid_set():
     assert properties["action"]["enum"] == list(ART_CATALOGUE.action_names)
 
 
+def _declared(tool: ToolRecord) -> dict[str, list[tuple[str, Param]]]:
+    """Each parameter name a tool's actions declare, with each declaring action, read off the records."""
+    declared: dict[str, list[tuple[str, Param]]] = {}
+    for action_name in tool.action_names:
+        for param in tool.action(action_name).params:
+            declared.setdefault(param.name, []).append((action_name, param))
+    return declared
+
+
+#: Every parameter name every registered tool declares, walked from the registry
+#: itself so a tool, action or parameter added later is covered the day it lands.
+_DECLARED_NAMES = [(tool, name) for tool in TOOLS for name in _declared(tool)]
+
+
+@pytest.mark.parametrize(("tool", "name"), _DECLARED_NAMES, ids=lambda value: getattr(value, "name", value))
+def test_every_actions_wording_of_a_parameter_reaches_the_wire(tool, name):
+    """The wire schema names each parameter once, for every action that takes it.
+
+    So what it publishes has to carry each action's meaning: `history`'s
+    `artwork_id` narrows a history and `get`'s names the work to fetch, and a
+    model reading only one of them calls the other wrongly.
+    """
+    published = registry.input_schema(tool)["properties"][name]
+
+    for action_name, param in _declared(tool)[name]:
+        assert (
+            param.description in published["description"]
+        ), f"{tool.name}(action={action_name!r})'s {name!r} is not on the wire: {param.description!r}"
+        published_constraints = {key: value for key, value in published.items() if key != "description"}
+        assert published_constraints == {key: value for key, value in param.json_schema().items() if key != "description"}
+
+
+def _worded(*wordings: tuple[str, str]) -> ToolRecord:
+    """A tool whose actions each declare `n`, as (action, description) pairs say."""
+    return _tool(
+        actions=tuple(
+            Action(
+                name=action,
+                description="",
+                example="",
+                params=(Param(name="n", type="integer", description=text, minimum=0),),
+            )
+            for action, text in wordings
+        )
+    )
+
+
+def test_a_parameter_every_action_words_alike_keeps_its_one_sentence():
+    tool = _worded(("a", "How many."), ("b", "How many."))
+
+    assert registry.input_schema(tool)["properties"]["n"]["description"] == "How many."
+
+
+def test_a_parameter_worded_two_ways_is_described_once_per_wording_naming_its_actions():
+    tool = _worded(("a", "How many works."), ("b", "How many works."), ("c", "How many events."), ("d", "How many works."))
+
+    assert registry.input_schema(tool)["properties"]["n"]["description"] == (
+        "For action='a', 'b' or 'd': How many works. For action='c': How many events."
+    )
+
+
+def test_a_composed_parameter_keeps_its_constraints():
+    published = registry.input_schema(_worded(("a", "One."), ("b", "Two.")))["properties"]["n"]
+
+    assert {key: value for key, value in published.items() if key != "description"} == {"type": "integer", "minimum": 0}
+
+
+def test_catalogue_artwork_id_is_two_clauses_for_its_ten_actions():
+    published = registry.input_schema(ART_CATALOGUE)["properties"]["artwork_id"]["description"]
+
+    assert published.count("For action=") == 2
+    assert published.startswith("For action='get', ")
+
+
+def test_history_pages_events_and_says_so():
+    """`history` shares the listing's bounds, and pages events rather than works."""
+    history = {param.name: param for param in ART_CATALOGUE.action("history").params}
+    published = registry.input_schema(ART_CATALOGUE)["properties"]
+
+    for name in ("limit", "offset"):
+        assert "events" in history[name].description
+        assert "works" not in history[name].description
+        assert "For action='history': " + history[name].description in published[name]["description"]
+
+
+def test_a_composed_parameter_description_never_reaches_the_budgeted_tool_description():
+    """The 2 KB budget is on the tool description; parameter descriptions are in the input schema.
+
+    So a description composed from many actions cannot cut the action menu
+    short, however long it grows, and the schema carries it whole.
+    """
+    long_wording = "x" * (registry.DESCRIPTION_BUDGET_BYTES + 1)
+    short, long = _worded(("a", "One."), ("b", "Two.")), _worded(("a", long_wording), ("b", "Two."))
+
+    assert registry.description(long) == registry.description(short)
+    assert long_wording in registry.input_schema(long)["properties"]["n"]["description"]
+
+
 def test_the_description_lists_every_action():
     description = registry.description(ART_CATALOGUE)
 
@@ -116,6 +214,50 @@ def test_a_tool_declaring_one_parameters_bounds_two_ways_is_refused():
 
     with pytest.raises(RegistryError, match="inconsistently"):
         _tool(actions=contradictory)
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        Param(name="n", type="string", description=""),
+        Param(name="n", type="integer", description="", minimum=1),
+        Param(name="n", type="integer", description="", maximum=9),
+        Param(name="n", type="integer", description="", choices=("1",)),
+    ],
+    ids=["type", "minimum", "maximum", "choices"],
+)
+def test_a_parameter_whose_constraints_differ_between_actions_is_refused_naming_both(other):
+    contradictory = (
+        Action(name="a", description="", example="", params=(Param(name="n", type="integer", description=""),)),
+        Action(name="b", description="", example="", params=(other,)),
+    )
+
+    with pytest.raises(RegistryError, match=r"declares 'n' inconsistently: 'a' as .* and 'b' as "):
+        _tool(actions=contradictory)
+
+
+def test_an_array_parameter_whose_element_type_differs_between_actions_is_refused():
+    contradictory = (
+        Action(name="a", description="", example="", params=(Param(name="n", type="array", items="string", description=""),)),
+        Action(name="b", description="", example="", params=(Param(name="n", type="array", items="integer", description=""),)),
+    )
+
+    with pytest.raises(RegistryError, match="inconsistently"):
+        _tool(actions=contradictory)
+
+
+def test_a_parameter_whose_actions_differ_only_in_wording_or_arity_is_accepted():
+    """The wording is composed and whether it is required is checked per action, so neither is a contradiction."""
+    tool = _tool(
+        actions=(
+            Action(name="a", description="", example="", params=(Param(name="n", type="integer", description="One."),)),
+            Action(
+                name="b", description="", example="", params=(Param(name="n", type="integer", description="Two.", required=True),)
+            ),
+        )
+    )
+
+    assert [action_name for action_name, _ in tool.declarations()["n"]] == ["a", "b"]
 
 
 def test_a_tool_that_declares_actions_while_marked_unavailable_is_refused():

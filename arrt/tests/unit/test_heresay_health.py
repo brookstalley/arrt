@@ -106,9 +106,7 @@ def test_a_small_queue_is_sized_in_a_unit_that_does_not_round_it_to_nothing(size
 def _panel_with(heresay):
     return HealthReading(
         walls=(),
-        backup=BackupReading(
-            path=Path("/art/backup-receipt.json"), completed_at=NOW, age_seconds=60.0, contents={}, problem=None
-        ),
+        backup=BackupReading(path=Path("/art/backup-receipt.json"), at=NOW, age_seconds=60.0, contents={}, problem=None),
         pictures=PicturesReading(pictures_bytes=0, pictures_files=0, age_seconds=0.0),
         heresay=heresay,
         read_at=NOW,

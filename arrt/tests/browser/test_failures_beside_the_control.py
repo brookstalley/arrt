@@ -85,19 +85,15 @@ def test_a_server_fault_does_not_claim_nothing_changed(review):
 
 
 def test_a_refused_hang_is_said_beside_the_hang_control(ui, services):
-    """Beside *Hang…*, the theme page's control since ruling 9 of 2026-10-27 (a
-    *Hang on {wall}* button per wall until then), and the page does not repaint
-    over it, since nothing changed."""
+    """Beside *Hang on…*, the theme page's one control for it, and the page does not
+    repaint over it, since nothing changed."""
     late = services.display.add_theme(name="Late night")
     refusal = "The wall is being rebuilt; try again in a moment."
     ui.serve("**/api/themes/*/activate", (409, {"error": refusal}))
     ui.open(f"#theme/{late.id}")
-    hang = ui.page.locator("#view .page-toolbar button", has_text="Hang…")
+    hang = ui.page.locator("#view .show-acts button", has_text="Hang on…")
 
     hang.click()
-    dialog = ui.page.locator("dialog.panel-dialog[open]")
-    dialog.locator("label:text-is('The wall')").click()
-    dialog.get_by_role("button", name="Hang", exact=True).click()
     ui.page.wait_for_selector("dialog.confirm[open]")
     ui.page.click("dialog.confirm .confirm-actions button:has-text('Hang')")
 
@@ -128,7 +124,7 @@ def test_a_hang_refused_part_way_says_which_wall_and_shows_what_changed(ui, serv
 
     ui.page.route("**/api/themes/*/activate", refuse_the_second)
     ui.open(f"#theme/{late.id}")
-    ui.page.locator("#view .page-toolbar button", has_text="Hang…").click()
+    ui.page.locator("#view .show-acts button", has_text="Hang on…").click()
     dialog = ui.page.locator("dialog.panel-dialog[open]")
     dialog.locator("label:text-is('Study')").click()
     dialog.locator("label:text-is('The wall')").click()

@@ -52,6 +52,7 @@ def runner(services, engine, settings, museum, previews) -> DiscoveryRunner:
     """A runner that resolves images, everything on the calling thread."""
     return DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         settings.discovery_settings,
         images=PhaseTwoEngine(ImageSourcePool([museum]), profile=settings.quality_profile),
@@ -278,6 +279,7 @@ def test_the_minimum_is_the_deployment_s_setting_rather_than_a_constant(
         )
         runner = DiscoveryRunner(
             plane.discovery,
+            plane.spend,
             engine,
             geometry.discovery_settings,
             images=PhaseTwoEngine(ImageSourcePool([museum]), profile=geometry.quality_profile),
@@ -605,6 +607,7 @@ def test_a_verdict_reached_while_phase_2_ran_is_not_overwritten(services, engine
     run_id = start(
         DiscoveryRunner(
             services.discovery,
+            services.spend,
             engine,
             settings.discovery_settings,
             images=PhaseTwoEngine(ImageSourcePool([museum]), profile=settings.quality_profile),
@@ -628,6 +631,7 @@ def test_a_run_cancelled_mid_resolve_stops_where_it_was(services, engine, settin
     museum.holdings = {title: (an_image(title),) for title in ("The Elephants", "Swans Reflecting Elephants")}
     runner = DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         settings.discovery_settings,
         images=PhaseTwoEngine(ImageSourcePool([museum]), profile=settings.quality_profile),
@@ -667,7 +671,7 @@ def test_a_run_cancelled_mid_resolve_stops_where_it_was(services, engine, settin
 def test_a_deployment_without_a_provider_leaves_the_run_where_it_is(services, engine, settings):
     """Nothing fails: a capability being absent is not a run breaking."""
     engine.result = a_list("The Elephants")
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run_id = start(runner).id
 
@@ -680,6 +684,7 @@ def test_half_a_phase_two_wiring_is_refused_at_construction(services, engine, se
     with pytest.raises(ServiceError, match="both an image engine and a preview cache"):
         DiscoveryRunner(
             services.discovery,
+            services.spend,
             engine,
             settings.discovery_settings,
             images=PhaseTwoEngine(ImageSourcePool([museum]), profile=settings.quality_profile),
@@ -721,6 +726,7 @@ def test_an_instance_from_a_second_source_is_selected_and_its_preview_fetched_fr
     pool = ImageSourcePool([museum, second])
     runner = DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         settings.discovery_settings,
         images=PhaseTwoEngine(pool, profile=settings.quality_profile),
@@ -836,7 +842,7 @@ def test_a_row_from_a_source_no_longer_wired_ranks_after_the_wired_ones(services
     selected. Resolving the work moves the selection to the wired source's row,
     because a source the order no longer names ranks last.
     """
-    plain = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    plain = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
     engine.result = a_list("The Elephants")
     run_id = start(plain).id
     (work,) = services.discovery.list_candidate_works(run_id)

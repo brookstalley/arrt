@@ -24,7 +24,7 @@ PAGES = [("clients", "Players"), ("sources", "Sources"), ("watches", "Watches"),
 
 
 def test_the_sidebars_settings_opens_the_index(ui):
-    ui.open("#walls")
+    ui.open("#logs")
     ui.page.wait_for_selector("nav.sidebar a.section-link")
 
     ui.page.click("nav.sidebar li.section[data-section='settings'] a.section-link")

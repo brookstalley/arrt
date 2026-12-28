@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 import pytest
 from fakes import open_catalogue
 
-from arrt.persistence.records import EventKind, RenditionKind, Showing
+from arrt.persistence.records import AskedWork, EventKind, RenditionKind, Showing
 from arrt.persistence.sqlite import SqliteCatalogue
 from arrt.services.errors import ServiceError
 
@@ -107,6 +107,17 @@ def test_what_it_hangs_comes_down_and_the_theme_stays(display, two_walls):
 
     assert display.get_theme(theme.id).name == theme.name, "the theme is not the wall's to take"
     assert display.hanging_on(hall) is not None, "the other wall still hangs its own"
+
+
+def test_the_work_last_asked_for_on_it_is_forgotten_and_the_others_is_kept(display, store, two_walls):
+    here, other = two_walls
+    for wall in (here, other):
+        store.set_asked_work(AskedWork(wall, "guest"))
+
+    display.delete_wall(other)
+
+    assert store.get_asked_work(other) is None
+    assert store.get_asked_work(here) == AskedWork(here, "guest")
 
 
 def test_a_selection_only_it_hung_is_retired_and_one_another_wall_hangs_is_kept(display, store, mastered, two_walls):

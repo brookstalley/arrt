@@ -11,6 +11,9 @@ query may mean something held or something not held; and finding a work that
 list and every frequency below are the builder's reading, marked as assumptions
 until the owner corrects them.
 
+> **2026-12-23:** the needs behind these scenarios, in a person's own words and ranked, are `experience-vision.md`
+> § What they want. Where the two differ on what matters most, the vision leads.
+
 ## Why this exists
 
 `product-brief.md` § Core Flows lists eight flows, and each is a **pipeline

@@ -16,3 +16,4 @@ paths:
 - When a result gains a collection, write down what bounds it before deciding it needs no cap — because a gate is not a cap, and the false bound announces itself once written.
 - Before a UI or notice says 'do X to fix this', grep for the endpoint and control that let a user do X — because the wording ships as a promise.
 - When a repair keeps a stored derived value current, trigger it on the stored value differing from a fresh derivation, not on one input changing — because a change to the rule itself moves no input, and every row stays stale.
+- When an answer can be empty because nobody could say, list each reader and each sentence that says 'nothing', and tell the two apart — because three pages said 'nothing' while Commons was silent (2026-12-25).

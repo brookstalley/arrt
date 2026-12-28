@@ -1,4 +1,4 @@
-"""One selection model on every list: Artworks, an Artist's page, the search results, a Topic.
+"""One selection model on every list: Works, an Artist's page, the search results, a Topic.
 
 Selection once worked three ways and offered one action. Now every list
 has a *Select* toggle whose label says which mode the page is in, ticks only in
@@ -116,7 +116,7 @@ LISTS = {
     "artworks": ("#collection", HELD_ACTS),
     "artist": (f"#artist/{BRUEGEL}", GET_ACTS),
     "search": ("#search?q=harvest", HELD_ACTS + GET_ACTS),
-    "topic": (f"#topic/{SIXTEENTH}", HELD_ACTS + GET_ACTS),
+    "topic": (f"#topic/{SIXTEENTH}?as=list", HELD_ACTS + GET_ACTS),
 }
 
 
@@ -310,10 +310,10 @@ def test_the_acts_stay_in_reach_at_the_end_of_a_long_list(ui, studies):
     """Asserted from where the toolbar is drawn, not from its class: a sticky rule
     that a containing block defeats would leave the class and lose the acts."""
     ui.open("#collection?q=study")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     ui.page.click("button.select-toggle")
 
-    ui.page.locator("ul.grid li.card").last.scroll_into_view_if_needed()
+    ui.page.locator(".hang li").last.scroll_into_view_if_needed()
     ui.page.mouse.wheel(0, 4000)
     ui.page.wait_for_function("() => window.scrollY > 600")
 
@@ -326,19 +326,20 @@ def test_the_acts_stay_in_reach_at_the_end_of_a_long_list(ui, studies):
 
 
 @pytest.mark.parametrize(("width", "hidden_while_selecting"), [(390, True), (1280, False)])
-def test_on_a_phone_view_and_sort_step_aside_while_selecting(ui, seeded_service, width, hidden_while_selecting):
-    """A phone's sticky toolbar held a third of the screen over the works; View,
-    Sort and the filters leave it while *Select* is on, since each repaints the
-    list and drops the selection. A wide window has the room, and keeps them.
+def test_on_a_phone_sort_and_narrow_step_aside_while_selecting(ui, seeded_service, width, hidden_while_selecting):
+    """A phone's sticky toolbar held a third of the screen over the works; Sort and
+    Narrow leave it while *Select* is on, since each repaints the list and drops the
+    selection. A wide window has the room, and keeps them. (View left the toolbar for
+    the head of the page, which scrolls away.)
 
     *Stop selecting* stays: it stands with them on the right
     (`core/toolbar.js`), and hiding the whole right side would take the way out
     of the mode with it."""
     ui.page.set_viewport_size({"width": width, "height": 800})
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     controls = ui.page.locator("#view .page-toolbar-controls")
-    stepping_aside = [controls.locator(f'[data-control="{name}"]') for name in ("view", "sort", "filters")]
+    stepping_aside = [controls.locator(f'[data-control="{name}"]') for name in ("sort", "filters")]
     toggle = controls.locator('[data-control="select"]')
 
     for control in stepping_aside:
@@ -391,21 +392,50 @@ def test_no_tick_is_a_tab_stop_outside_select_mode(ui, a_list):
     assert "input:checkbox" in tab_stops(ui)
 
 
+def test_add_works_on_a_theme_arrives_ready_to_choose_for_it(ui, services, seeded_service):
+    """A person sent here from a theme is picking works for that theme, and nothing else would say
+    so: the page opens selecting, names it, and *Add to theme…* opens on it and not on the first."""
+    works = [entry.artwork for entry in seeded_service.list_artworks().entries]
+    services.display.add_theme(name="Autumn")
+    winter = services.display.add_theme(name="Winter")
+    ui.open(f"#theme/{winter.id}")
+    ui.page.locator("#view .show-acts").get_by_role("link", name="Add works", exact=True).click()
+
+    note = ui.page.locator("#view .add-to-theme-note")
+    expect(note).to_contain_text("Choosing works for Winter. Tick them and press Add to theme.", use_inner_text=True)
+    expect(note).to_be_focused()
+    # The one way of seeing them with nothing to tick is not offered meanwhile.
+    expect(ui.page.locator("#view nav.views a")).to_have_text(["Hung", "By year", "By colour", "List"], use_inner_text=True)
+    ui.page.check(f"li[data-artwork='{works[0].id}'] input.tile-select")
+    ui.page.click("button.selection-add")
+    expect(ui.page.locator("#add-to-theme")).to_have_value(winter.id)
+    ui.page.click("dialog button.add-confirm")
+    expect(ui.page.locator(".selection-status")).to_have_text("Added 1 work to Winter. Open Winter", use_inner_text=True)
+    assert services.display.theme_work_ids(winter.id) == [works[0].id]
+
+    # Still choosing, until it is stopped or left.
+    expect(note).to_be_visible()
+    ui.page.click("button.select-toggle")
+    expect(note).to_have_count(0)
+    expect(ui.page).to_have_url(re.compile(r"#collection$"))
+
+
 def test_a_theme_is_made_from_a_selection_without_leaving_artworks(ui, services, seeded_service):
     """S7: select works, make a theme of them, and stay where you are."""
     works = [entry.artwork for entry in seeded_service.list_artworks().entries]
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     ui.page.click("button.select-toggle")
-    ui.page.check(f"li.card[data-artwork='{works[0].id}'] input.tile-select")
-    ui.page.check(f"li.card[data-artwork='{works[1].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[0].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[1].id}'] input.tile-select")
 
     ui.page.click("button.selection-add")
     ui.page.select_option("#add-to-theme", "new")
     ui.page.fill("#add-to-theme-name", "Night pieces")
     expect(ui.page.locator("dialog button.add-confirm")).to_have_text("Add 2 works to Night pieces", use_inner_text=True)
     ui.page.click("dialog button.add-confirm")
-    ui.page.wait_for_selector(".selection-status:has-text('Added 2 works to Night pieces.')")
+    said = ui.page.locator(".selection-status")
+    expect(said).to_have_text("Made Night pieces, with 2 works in it. Open Night pieces", use_inner_text=True)
 
     expect(ui.page).to_have_url(re.compile(r"#collection$"))
     theme = next(t for t in services.display.list_themes() if t.name == "Night pieces")
@@ -415,8 +445,11 @@ def test_a_theme_is_made_from_a_selection_without_leaving_artworks(ui, services,
     # event, a task later, so counting `dialog` raced that removal.
     expect(ui.page.locator("dialog[open]")).to_have_count(0)
     assert ui.page.evaluate("() => document.activeElement.classList.contains('selection-status')")
+    # The way to the theme is the next thing after it.
+    ui.page.keyboard.press("Tab")
+    expect(said.get_by_role("link", name="Open Night pieces")).to_be_focused()
     # Made once and then chosen, so a second add joins it rather than making another.
-    ui.page.check(f"li.card[data-artwork='{works[2].id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{works[2].id}'] input.tile-select")
     ui.page.click("button.selection-add")
     expect(ui.page.locator("#add-to-theme")).to_have_value(theme.id)
     expect(ui.page.locator("#add-to-theme-name")).to_be_hidden()
@@ -429,9 +462,9 @@ def test_leaving_the_add_dialog_adds_nothing_and_returns_to_add(ui, services, se
     theme = services.display.add_theme(name="Somewhere")
     work = seeded_service.list_artworks().entries[0].artwork
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     ui.page.click("button.select-toggle")
-    ui.page.check(f"li.card[data-artwork='{work.id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{work.id}'] input.tile-select")
     ui.page.click("button.selection-add")
     ui.page.wait_for_selector("dialog[open]")
 
@@ -450,9 +483,9 @@ def test_a_typed_name_that_is_already_a_theme_joins_it(ui, services, seeded_serv
     existing = services.display.add_theme(name="Night Pieces")
     work = seeded_service.list_artworks().entries[0].artwork
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     ui.page.click("button.select-toggle")
-    ui.page.check(f"li.card[data-artwork='{work.id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{work.id}'] input.tile-select")
 
     ui.page.click("button.selection-add")
     ui.page.select_option("#add-to-theme", "new")
@@ -480,7 +513,7 @@ def test_select_all_on_a_filter_larger_than_one_page_adds_every_match(ui, servic
     theme = services.display.add_theme(name="Studies")
     sent = bodies_sent(ui, "/works/bulk")
     ui.open("#collection?q=study")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     ui.page.click("button.select-toggle")
 
     ui.page.click(".selection button.select-all")
@@ -500,7 +533,7 @@ def test_select_all_on_a_filter_larger_than_one_page_adds_every_match(ui, servic
 
 def test_select_all_then_archive_archives_every_match(ui, seeded_service, studies):
     ui.open("#collection?q=study")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     ui.page.click("button.select-toggle")
     ui.page.click(".selection button.select-all")
     # It asks first, so its name ends in "…" (the page rules: an act that opens
@@ -518,23 +551,23 @@ def test_select_all_then_archive_archives_every_match(ui, seeded_service, studie
     # The tiles say so where they stand, without a repaint.
     # Every tile that stands carries the badge: none is without one. The
     # grid is there, so a count of none is a count over a drawn grid.
-    expect(ui.page.locator("ul.grid li.card").first).to_be_attached()
-    expect(ui.page.locator("ul.grid li.card:not(:has(.badge-archived))")).to_have_count(0)
+    expect(ui.page.locator(".hang li").first).to_be_attached()
+    expect(ui.page.locator(".hang li:not(:has(.badge-archived))")).to_have_count(0)
 
 
 def test_archiving_asks_first_and_a_no_changes_nothing(ui, seeded_service):
     work = seeded_service.list_artworks().entries[0].artwork
     ui.open("#collection")
-    ui.page.wait_for_selector("ul.grid li.card")
+    ui.page.wait_for_selector(".hang li")
     ui.page.click("button.select-toggle")
-    ui.page.check(f"li.card[data-artwork='{work.id}'] input.tile-select")
+    ui.page.check(f"li[data-artwork='{work.id}'] input.tile-select")
 
     ui.page.click("button.selection-archive")
     ui.page.wait_for_selector("dialog.confirm:has-text('Archive 1 work?')")
     ui.page.click("dialog.confirm button:has-text('Cancel')")
 
     assert seeded_service.get_artwork(work.id).artwork.status is ArtworkStatus.ACCEPTED
-    expect(ui.page.locator(f"li.card[data-artwork='{work.id}'] input.tile-select")).to_be_checked()
+    expect(ui.page.locator(f"li[data-artwork='{work.id}'] input.tile-select")).to_be_checked()
 
 
 # -- held works on Search and a Topic ------------------------------------
@@ -543,7 +576,7 @@ def test_archiving_asks_first_and_a_no_changes_nothing(ui, seeded_service):
 #: and the fixture that puts a held work on it.
 HELD_ON = {
     "search": ("#search?q=harvest", "a_search_held"),
-    "topic": (f"#topic/{SIXTEENTH}", "a_topic_held"),
+    "topic": (f"#topic/{SIXTEENTH}?as=list", "a_topic_held"),
 }
 
 
@@ -587,7 +620,7 @@ def test_a_held_work_makes_a_new_theme_from_here(ui, services, held_on):
     ui.page.select_option("#add-to-theme", "new")
     ui.page.fill("#add-to-theme-name", "Harvests")
     ui.page.click("dialog button.add-confirm")
-    ui.page.wait_for_selector(".selection-status:has-text('Added 1 work to Harvests.')")
+    ui.page.wait_for_selector(".selection-status:has-text('Made Harvests, with 1 work in it.')")
 
     theme = next(t for t in services.display.list_themes() if t.name == "Harvests")
     assert services.display.theme_work_ids(theme.id) == [work.id]
@@ -622,7 +655,7 @@ def test_a_topic_whose_works_wikidata_cannot_list_still_selects_its_held_works(
         entry.artwork for entry in seeded_service.list_artworks().entries if entry.artwork.title == "The Hunters in the Snow"
     )
 
-    tick_held(ui, f"#topic/{SIXTEENTH}", work)
+    tick_held(ui, f"#topic/{SIXTEENTH}?as=list", work)
     ui.page.click("button.selection-add")
     ui.page.select_option("#add-to-theme", theme.id)
     ui.page.click("dialog button.add-confirm")

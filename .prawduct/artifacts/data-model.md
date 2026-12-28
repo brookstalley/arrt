@@ -18,8 +18,8 @@ last_validated: null
 >   StoredSetting.
 > - **Programming:** Theme (a theme is what *playlist* named in the re-architecture,
 >   and the contract's one `playlist` field keeps that name), ThemeMembership,
->   ThemeAssignment, DefaultThemeOffer, WorkExclusion, Wall, Client, Display,
->   LabelOutput, Reported screen, Showing and Scene (`scenes`, `scene_pins`).
+>   ThemeAssignment, DefaultThemeOffer, WorkExclusion, AskedWork, Wall, Client,
+>   Display, LabelOutput, Reported screen, Showing and Scene (`scenes`, `scene_pins`).
 > - **Player:** TvBinding, which is Arrt Player's and not in this repository's code
 >   (its section below stays as the record of what the per-device norm keeps out).
 >
@@ -32,8 +32,8 @@ last_validated: null
 > `theme_memberships.artwork_id`. The split into two files and that key's removal
 > (`architecture.md` § Direction, rule 3; #216) are not a requirement now (the
 > owner, ruling 9 of 2026-11-19), so Programming's tables stay in the file and
-> hold the Library's ids as opaque text, as `showings`, `work_exclusions` and
-> `scene_pins` do.
+> hold the Library's ids as opaque text, as `showings`, `work_exclusions`,
+> `asked_works` and `scene_pins` do.
 
 ## Direction
 
@@ -87,14 +87,14 @@ entities owned by the plane that talks to that device.
 > carrying one television's state along with it — and it is why the recovered
 > catalogue's label references point at the wrong panel.
 >
-> **Status:** `in-transition` (since the 2026-10-05 Norm Health sweep, which
-> found the built code departing). The `tv_display` renditions hold one panel's
+> **Status from 2026-10-05 to 2026-10-10:** `in-transition` (set by the 2026-10-05
+> Norm Health sweep, which found the built code departing). The `tv_display` renditions held one panel's
 > geometry and layout in the catalogue (`persistence/sqlite.py`, the `renditions`
 > table), beside `TV_PANEL_*` in `arrt/config.py`. Tracking ref:
 > `re-architecture.md` § Order of work, wave 4, which moves compositing to the
 > Player. **Interim rule:** no new per-device column or table in the catalogue.
 >
-> **Status 2026-10-10 (wave 4g): steady-state.** The departure is discharged.
+> **Status:** steady-state, since 2026-10-10 (wave 4g). The departure is discharged.
 > The `tv_display` rows are deleted and `renditions.mat_hex` dropped by a startup
 > migration (`retire_television_canvases`, `persistence/migrations.py`), and the
 > server no longer reads `TV_PANEL_*`, `MAT_WIDTH_INCHES` or `MAT_BOTTOM_WEIGHT`,
@@ -138,9 +138,10 @@ entities owned by the plane that talks to that device.
 > address, a panel's geometry and model, and a television's content ids are in
 > neither; `reported_screens` keeps screen *sizes*, which is geometry, and says
 > so. What `test_catalogue_store.py` holds is the columns of the tables it lists
-> in `_EXPECTED_SCHEMA` (`clients`, `displays`, `label_outputs`, `walls`,
-> `showings` among them; `reported_screens` is not listed) and one forbidden
-> column by name, `display_fit`; it does not hold the norm's sentence.
+> in `_EXPECTED_SCHEMA` (`clients`, `displays`, `label_outputs`, `reported_screens`,
+> `walls` and `showings` among them; it fails on a table the file holds that the
+> list does not name) and one forbidden column by name, `display_fit`; it does
+> not hold the norm's sentence.
 
 **Derived artifacts are regenerated, never transported.** Anything rendered for a
 specific output geometry is reproducible from upstream inputs and is never
@@ -151,7 +152,7 @@ synced between machines.
 > produces either wrong output or a cache that cannot be trusted. Regenerating on
 > the target is cheap and correct.
 >
-> **Status:** `in-transition` (corrected below).
+> **Status from 2026-10-05 to 2026-10-10:** `in-transition` (see the correction below).
 >
 > **RULING 2026-09-30: a presentation master is not a derived artifact in this
 > norm's sense, and caching it on a Player conforms.** The norm covers
@@ -169,7 +170,7 @@ synced between machines.
 > Player caches it. Tracking ref: `re-architecture.md` § Order of work, wave 4.
 > **Interim rule:** no new geometry-specific render is served to a Player.
 >
-> **Status 2026-10-10 (wave 4g): steady-state.** The departure is discharged.
+> **Status:** steady-state, since 2026-10-10 (wave 4g). The departure is discharged.
 > Manifest major 1, which carried the canvas, is no longer published, and the
 > server composes nothing for a screen: what it serves a Player is the
 > presentation master (by hash, conforming under the ruling above) and the
@@ -285,6 +286,7 @@ to serve, elicited from the Product Brief's core flows:
 | Q41 | What outputs did this client last report, and when? Asked by the curator choosing an output for a wall. | Owner 2026-10-02 (clients) |
 | Q42 | Was this television canvas drawn with the mat, panel and drawing rule this deployment composes with now? Asked by preparation before it calls a canvas current, and at startup to queue the ones that are not. *(Retired with the canvas in wave 4g, 2026-10-10. Its successor on the server is whether a presentation master was made by today's `MASTER_RULE`; the canvas question is now the Player's.)* | Owner 2026-10-02 (#189, #74) |
 | Q43 | Which hosts have pages for works still open (wanted, or unresolved with no verdict) that no installed source plugin reads, and for how many works each? Asked by `GET /api/sightings/hosts` and `art_review(action='sighting_hosts')`, to choose the next reader. | Agent 2026-10-03, in the owner's sources-are-plugins plan (`source-plugins.md` § Sightings) |
+| Q43b | Which hosts have pages that an installed source plugin claims, for works still open, and which plugin claims them? Asked by the same route and action as Q43, as its `claimed` list, to see where a reader that exists falls short. Open stands in for "the plugin found nothing usable". Rows from before claimed pages were stored are missing, so it fills from new runs. | Owner 2026-10-05 (#214) |
 | Q44 | When a source plugin is installed, which works' pages can it read now? Not asked yet: the upgrade loop will. | Agent 2026-10-03 (same) |
 | Q45 | Where else has this work been seen? Not asked yet: a work's page will. | Agent 2026-10-03 (same) |
 | Q46 | Which pages did this run's web search read, in its order? Asked by phase 2 whenever it searches a work the run proposed: on approval, on a re-search, and after a restart. | Owner 2026-10-05 (gallery works found through Ask's search, `build-plan-ask-pages.md`) |
@@ -439,22 +441,30 @@ only entity the curator thinks of as "a piece of art".
 | `date_created` | string | nullable | Free text — sources give "1931", "c. 1650", "1888–89". Not a date type; normalising would destroy information. |
 | `medium` | string | nullable | e.g. "Oil and graphite on fiber board". |
 | `dimensions` | string | nullable | Physical dimensions as the source states them. Never rewritten: a label states the first measurement in the household's `label_units` setting, rounded to whole units, when its text is set (`arrt/src/arrt/library/dimensions.py`; accessibility-spec.md § Dimensions on the label). |
-| `description` | text | nullable | May contain limited markup; see Constraints. The **holding institution's own paragraph**, at whatever length it was written. |
+| `description` | text | nullable | May contain limited markup; see Constraints. The **holding institution's own paragraph**, at whatever length it was written; since 2026-12-23, where no institution gives one, the opening paragraph of the work's English Wikipedia article. |
+| `description_source`, `description_url`, `description_licence` | string | nullable; all three or none | Whose words `description` is, the `https` page they stand on, and their licence's short name. Null for a description a person or an older release wrote. |
 | `commentary` | text | nullable | A line written **for a wall label**, to be read at standing distance. Not `description`, and neither substitutes for the other. |
 | `rights` | string | nullable | Rights statement as given. Display-only — rights gate nothing (decided 2026-07-20; constraint 13). |
 | `status` | enum | required | `accepted` \| `archived`. See State Machines. |
 | `accepted_at` | datetime | nullable | Set on creation from an accepted CandidateWork. |
 | `created_at` | datetime | auto | |
+| `note` | text | nullable, at most 4,000 characters | The person's private note on the work. Trimmed at its ends, line breaks kept; blank clears it. **No field of the `Artwork` record**: it is read and written on its own (`WorkNote`), so nothing built from a work carries it (`security-model.md` § The private note). |
+| `note_updated_at` | datetime | nullable | When the note was last written; null with no note. A save may name the note it replaces by it, and is refused where another is there (`CatalogueService.set_note`). |
 
 > **`commentary` is a separate field from `description` on purpose, added
 > 2026-08-11.** Rendering the institution's paragraph where a label line belongs
 > would put several hundred words on a 6-inch panel read from 7 feet, so a label
 > that wants a sentence has to have one written for it. It is the label's
 > lowest-priority line — the only one that identifies nothing, so the first thing
-> a surface too small for everything gives up. **Nothing writes it yet**: works
+> a surface too small for everything gives up. **The curator writes it**: works
 > enter this catalogue by seeding and by acquisition, and neither has a
-> commentary to supply. A writer belongs to the curation surface, which has no
-> plan yet.
+> commentary to supply, so its one writer is the Work page's *Edit…*
+> (`POST /api/works/{id}/commentary`, `art_catalogue(action='set_commentary')`),
+> through `CatalogueService.set_commentary`. The text is trimmed at its ends,
+> nothing left after trimming clears it, a line break inside it is kept (`\r\n`
+> and a lone `\r` stored as `\n`, each break one character), and more than 280
+> characters (`MAX_COMMENTARY_CHARS`), counted after that, is refused by name. A change is announced as `work.label_changed`, so every
+> wall carrying the work is sent its new label.
 >
 > **An Artwork only exists once accepted.** This entity previously carried
 > `candidate` and `rejected` statuses, which duplicated what `CandidateWork.verdict`
@@ -462,6 +472,38 @@ only entity the curator thinks of as "a piece of art".
 > `rejected` on one and `accepted` on the other is unresolvable, and nothing would
 > flag it. Pre-acceptance state lives on `CandidateWork`; the catalogue holds only
 > works that made it.
+
+> **Filled facts** *(2026-12-23, `build-plan-art-first.md` Chunk 02)*. A work's
+> `date_created`, `medium`, `dimensions` and `description`, and its artist's
+> `nationality`, `born` and `died`, are filled **only where they are empty**, from
+> the first of these that says: the accepted source's own museum record
+> (`CandidateImage.facts`, read when the scan was found, and written with the
+> acceptance); **another museum it was found at, where the work's own Wikidata item
+> records that page** *(2026-12-24)*, which is where the words are when the best scan
+> was on Commons (a title and an artist in common are not enough: two versions of
+> one picture have both, and it says nothing of the artist's life); then Wikidata by
+> QID; then, for the description alone, Wikipedia by the article the item links. All
+> but the first, and the first for a work accepted before records were kept, are
+> asked by the *Label facts* job (`library/services/fact_sweep.py`), woken by an
+> acceptance and by an item given to a work or an artist, and daily. A source that
+> does not answer is asked again after five minutes, then after three times as long
+> each time; a silent museum keeps a work from Wikidata's answer until the third day,
+> and never the artist from theirs. The rules
+> are `library/services/facts.py`'s: a held fact is never written over, whoever
+> wrote it; a description is kept only with its credit; an artist's facts come from
+> a museum's record only when the match was confirmed, and not at all from a source
+> that gives another year of birth or death; and a value a source is not sure of (a
+> date known to its decade, two heights that disagree, a citizen of two countries) is
+> left empty; of two years of making the earlier is taken, as the lists and the
+> work's own page take it *(2026-12-24)*. Where a filled fact came from is recorded for the description only; the
+> rest are logged (`facts.work_filled`). **What was learned through an item goes with
+> it** *(2026-12-24)*: when a person gives a work or an artist another item, or none,
+> each fact the old one told that still reads as it was filled in is emptied in the
+> same act (Wikidata's, Wikipedia's words, and a museum's whose page the item
+> recorded), and the *Label facts* job, woken by the change, asks the new one. A fact
+> someone has changed since, one they took out, and what the accepted picture's own
+> museum said all stay as they are. A work filled before this was kept has no such
+> record, and keeps its facts.
 
 > **Registry identity** *(the owner's ruling 7, built 2026-10-01; `wikidata-findings.md`)*.
 > Two fields, on Artwork and on Artist alike:
@@ -481,6 +523,30 @@ only entity the curator thinks of as "a piece of art".
 > exactly one remains. **The matcher fills only empty, never-curated identities**,
 > so it is idempotent and a correction stands. No uniqueness is enforced: two held
 > works naming one item is a duplicate for the curator to see, not a write to refuse.
+> An artist is the exception: the matcher never gives one item to two artists, and
+> reports the second as ambiguous.
+>
+> **The server runs the matcher** (#252, `build-plan-artist-identity-and-facets.md`
+> Chunk 01), on the topic sweep's thread before each topic pass
+> (`topic_sweep.py`). The sweep runs at start, on every acceptance and QID change,
+> and daily, so an artist an acceptance mints is linked by the next pass with no
+> command run, and the topic pass that follows gives their works their movements.
+> **An unmatched work or artist is asked about again only when what it would be
+> asked with has changed or the sweep's interval (a day) has passed**: a work's
+> museum identifiers; an artist's name, birth and death years, and the QIDs of
+> their works (`MatchMemory`, per process, not persisted). A record is read again
+> under the store's lock before it is written, and left for the next pass if its
+> identity is no longer open or its inputs moved while the registry answered. A
+> registry that cannot be asked writes no work if it fails among the works'
+> questions; part way through the artists' name searches, the artists decided
+> before it are written and remembered and the rest are asked next pass, so a
+> registry that throttles at the same point every pass still makes progress. A
+> shutdown stops a pass between name searches. Either way the topic pass still
+> runs (not after a shutdown). A curator's artist QID is checked against the other
+> artists again under the store's lock, as it is written, since the matcher may
+> have given that item away while the registry checked it.
+> `python -m arrt.identify` runs the same matching with no
+> memory, with the server stopped, for the full list of ambiguous and undated names.
 
 ### Artist
 
@@ -665,6 +731,22 @@ the art tree that rsync carries and git does not.
 > does not judge. The paragraphs above stay as the record of why the verdict is
 > derived.
 
+### FactLookup
+
+What was last asked, for one work or one artist, to fill its empty facts (§
+Artwork, Filled facts). Added 2026-12-23, table `fact_lookups`. **It makes a second
+pass free**: a question is put again only when the work's item is another one, a
+source of it is one whose record was not read, or after 180 days.
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `subject_id` | UUID | PK | The Artwork's id or the Artist's. No foreign key, since it is either; a row outliving its subject is never read. |
+| `looked_at` | datetime | required | When the last answer was written down. |
+| `wikidata_qid` | string | nullable | The item Wikidata (and Wikipedia, through it) last answered about. Null ⇒ not asked. |
+| `sources` | JSON array of URLs | nullable | The work's sources whose museum's record was read: its own picture's, and since 2026-12-24 the others'. Null ⇒ none. |
+| `had` | JSON array of field names | required | The facts known to have held a value. One of them found empty was emptied by someone, and is never filled again. A fact typed and taken out between two passes is not known to have been there. |
+| `from_item` | JSON object, field name to value | nullable | What was learned through `wikidata_qid`, as it was written, so that it can be told from what a person wrote and taken back when the item is corrected (§ Artwork, Filled facts). Null ⇒ nothing. Added 2026-12-24. |
+
 ### AcquisitionQueue
 
 > **Library-owned, in the catalogue file** (table `acquisition_queue`, added
@@ -694,6 +776,7 @@ prepared. So the table holds only the works still owing something:
 | `plugin` | string | nullable | Which plugin said `outcome`. |
 | `settled_qid` | string | nullable | The work's Wikidata item when an answer settled it (`none_held`, `link_gone`): the settled rule reads it against the work's item now. |
 | `failed_at` | datetime | nullable | When the last failure was recorded, the give-up included; cleared by a Retry; the row goes with a success. Null on a row written before the column, which the health model reads as "not recorded" and never guesses (`failed_fetches.age_unknown`). |
+| `failure_kind` | enum | nullable | *Widened onto an older file, shape generation unchanged.* What kind of failure the last one was (`FailureKind`, `arrt/src/arrt/persistence/records.py`: the source could not be reached, refused, had nothing there or failed (HTTP 4xx, 404/410, 5xx), the image was too large, empty or unreadable, its address was refused, it redirected in a way the transport does not follow, the bytes could not be written to this server's own folder, its tiles failed or timed out, no fetch path or source or primary, preparation failed, or something unexpected). A direct fetch's kind is named only by a match on what was raised and where (`direct.py`): a failure no rule names, a fault of this server's own code or wiring among them, is `unexpected`, never `unreachable`). Set only when `outcome` is null or `failed`, the failures the schedule retries: a classified outcome is its own group already. Activity › Queue groups such failures by kind and `plugin` (`KIND_CAUSES`, `queue.py`), so works whose words differ only in an address or a size are one cause. It never decides when a work is tried again; `outcome` does. Null on a row from before the column, or one a later release wrote a kind into that this one does not know: grouped by its words, as before. A release older than the column, run after a rollback, leaves the value of a failure it rewrites as it was, since its upsert names the columns it knows; the value is read only for grouping. |
 
 > **What counts as a failure.** A fetch that records one (`Source.last_fetch_status
 > = failed`), a refusal about the work itself (no source, or several and none
@@ -810,6 +893,7 @@ naming and grouping concept, not an accounts concept.
 | `created_at` | datetime | auto | |
 | `is_default` | boolean | not null, default false; at most one true (partial unique index `themes_one_default`) | Whether new works join this theme (Q16). Written only by *make default*, which moves the mark in one transaction, so a rename or any other update cannot clear it. A theme carrying it cannot be deleted; renaming it keeps it. *Built 2026-10-01.* |
 | `is_hidden` | boolean | not null, default false; set at creation, never changed | A **selection**: works the curator hung on one wall by choosing them (`DisplayService.hang_selection`). Left off the Themes index and every theme picker (`survey_themes`, `theme_counts`); a wall hanging one reads as *a selection*. Its name is made up (`Selection for <wall> (<id head>)`) because names are unique. *Built 2026-10-07, `build-plan-walls-work-and-trust.md` Chunk 04.* |
+| `cover_work_id` | UUID | nullable | The work that stands for the theme. Must be in the theme and not archived when set; cleared when that work leaves the theme or is archived (restoring it does not bring the cover back). |
 
 > **A selection is a theme with a flag, not a new kind of source** *(the owner
 > confirmed the decision, 2026-10-07)*. The manifest, the readiness facade, the
@@ -946,6 +1030,28 @@ takes additions as they happen, `build-plan-feed-follows-theme.md`.)*
 > here: it removes the work's `ThemeMembership` in the theme hanging on that
 > wall, and patches it off the walls hanging that theme.
 
+### AskedWork
+
+> **Programming-owned.** Neither id is a foreign key: `work_id` is an opaque work
+> id (seam rule 3), and a release that does not know this table must still be able
+> to delete a wall. Table `asked_works`. *Built 2026-12-24, #425.*
+
+The work last asked for by name (*Show now*) on a wall, one row a wall. A dark wall
+opens on a member of its theme or on a work asked for by name, and its feed says
+which work it opens on but not why: a work taken out of the theme while the theme
+hung nowhere is in the feed in the same way, and must not open the wall.
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `wall_id` | UUID | PK; not a foreign key | The wall. |
+| `work_id` | UUID | required; not a foreign key | The work asked for. |
+
+**The row says nothing alone.** It is read against the wall's feed, and counts only
+while the feed carries the work, the theme does not hold it, and its slot is still to
+come (`FeedPublisher._asked_for`, `schedule.build`'s `asked_for`), so a row left
+after the work was shown changes nothing. Another *Show now* replaces it, and taking
+the work out of the theme the feed is of removes it, as deleting the wall does.
+
 ### Showing
 
 > **Programming-owned.** Neither id is a foreign key: `work_id` is an opaque
@@ -976,8 +1082,10 @@ a wall at an hour. Nothing prunes it.
 > longer than `STALE_AFTER_SECONDS`.
 >
 > **Accuracy.** As good as the heartbeat: an HDMI wall reports a change within
-> seconds, and a Frame can be up to 60 s late and wrong after a remote-control
-> change until #309's Frame half lands, which feeds this same record.
+> seconds. A Frame's controller also reads the set's power state and feeds this
+> same record; that half is built in Arrt Player and has not been checked on a
+> wall (`.prawduct/operator-verification.md`, "Display state on the Frame"), so
+> how late or wrong a Frame can be after a remote-control change is not measured.
 >
 > **Not per-device state** (§ Direction): a showing names a place and a work,
 > never a display, client or screen, and survives replacing the television.
@@ -1000,6 +1108,8 @@ operator's ruling that themes are created globally and assigned per wall.)*
 | `shuffle` | boolean? | optional | *(Added 2026-10-13, #353; § Rotation.)* Whether the wall plays its theme in a fresh random order each cycle rather than in `ThemeMembership.position` order. Null ⇒ the deployment default. |
 | `min_aspect_ratio` | real? | optional, > 0, ≤ `max_aspect_ratio` (checked by the service) | *(Added 2026-10-13, #370; § The wall's shapes.)* The tallest shape the wall shows, as width ÷ height. Null ⇒ no limit. |
 | `max_aspect_ratio` | real? | optional, > 0 (checked by the service) | *(Added 2026-10-13, #370; § The wall's shapes.)* The widest shape the wall shows, as width ÷ height. Null ⇒ no limit. |
+| `dark_from` | text? | optional, `HH:MM`; with `dark_until` or neither, never equal to it (checked by the service) | *(Added 2026-12-22, #425; § Wall settings.)* When the wall goes dark each night, a local time of day read in the household's `TIME_ZONE`. Null ⇒ lit all day. Widened onto older files as a null column, with no migration step. |
+| `dark_until` | text? | optional, `HH:MM`; with `dark_from` or neither (checked by the service) | *(Added 2026-12-22, #425; § Wall settings.)* When it is lit again. Before `dark_from`, the dark hours cross midnight. |
 
 *Removed 2026-10-08:* `client_id` and `output` (added 2026-10-02), which named the
 client showing the wall and its output. A wall names a display now, and the
@@ -1020,7 +1130,7 @@ theme). A file whose `walls` table is empty opens with none, and Walls offers
 *Add wall…*: almost always a curator who deleted them all, and otherwise a new
 file whose first open was interrupted, which lands in the same designed state. `DisplayService.delete_wall` forgets a wall
 for good, deciding each row that names it: its `ThemeAssignment` goes (a
-selection nothing else hangs is retired), its label outputs caption nothing, its
+selection nothing else hangs is retired), its `AskedWork` goes, its label outputs caption nothing, its
 display is freed with the row, its pin in a draft scene goes, and its feed and
 heartbeat files are removed after the commit. Its Showings, its History and an
 applied scene's pins stay, as their own sections say a removed wall leaves them.
@@ -1279,12 +1389,16 @@ Answers Q15. Added 2026-08-10 with the Library's retrieval surface
 | `artwork_id` | UUID | FK → Artwork, required | |
 | `kind` | enum | required | The same closed set as `Affinity.kind` — `artist` \| `movement` \| `era` \| `subject` \| `medium` \| `palette`. One vocabulary, two sides; see below. |
 | `value` | string | required | "Baroque", "Late 19th c.", "Seascape". |
-| `derivation` | enum | required | `sourced` (the institution published it) \| `inferred` (a model assigned it). Never absent — an unlabelled facet is a guess wearing a citation. |
-| `source_note` | string | nullable | For `sourced`, which field of which provider — e.g. `artic:classification_title`, or `Wikidata` for the topic sweep's rows. For `inferred`, the model id. |
+| `derivation` | enum | required | `sourced` (the institution published it) \| `inferred` (a model or a rule over the image assigned it). Never absent — an unlabelled facet is a guess wearing a citation. |
+| `source_note` | string | nullable | For `sourced`, which field of which provider — e.g. `artic:classification_title`, or `Wikidata` for the topic sweep's rows. For `inferred`, the model id, or the rule's name for the palette (`palette.PALETTE_RULE`). |
 | `created_at` | datetime | auto | |
 | `value_qid` | string | nullable | The Wikidata item the value names: the Topic page it opens (Q28). Null for a value nobody tied to an item. Added 2026-10-02 by widening (nullable, no written migration), with an index for "which works carry this item". |
 
 **Unique on (`artwork_id`, `kind`, `value`).** A work is Baroque once.
+
+**A work's `artist` facet is no row** (2026-12-14, below): it is derived from
+`Artwork.artist_id` at every read, so the table above describes the facets that
+are stored, and every kind but `artist` is one.
 
 > **`kind` is deliberately the same enum as `Affinity.kind`, and that is the
 > entity's reason to exist.** One vocabulary then serves three purposes: what a
@@ -1360,17 +1474,29 @@ Answers Q15. Added 2026-08-10 with the Library's retrieval surface
 > version, no step and nothing to interrupt. `test_work_facets.py` opens exactly
 > such a file rather than leaving the claim to be read.
 >
-> **What is not built: inference.** Until 2026-10-02 nothing wrote a facet on
-> its own account. Since then the topic sweep does (below); no discovery path
-> calls `record_facet`, neither surface offers a write, and the paid-path rule
-> above still governs inference when it lands.
+> **What is not built: inference by a model.** Until 2026-10-02 nothing wrote a
+> facet on its own account. Since then the topic sweep does (below); since
+> 2026-12-14 every work's artist is a facet without a row, and its palette is
+> read from its image by a free rule (both below). No discovery path calls
+> `record_facet`, neither surface offers a write, and the paid-path rule above
+> still governs model inference when it lands.
+>
+> A facet's row id is not on the wire: `GET /api/works/{id}` names a facet by
+> `kind`, `value`, `derivation`, `source_note` and `value_qid`, and no route removes
+> one. `CatalogueService.remove_facet` stays for the correction act that waits on
+> the open ruling on editing facts (`re-architecture.md` § Open questions).
 
 > **The topic sweep writes `sourced` rows from Wikidata, 2026-10-02**
 > (`library/services/topic_sweep.py`; `build-plan-topics-and-destinations.md`
 > Chunk 04). For every work, it asks `topics_of` for the work's QID (its
 > Gregorian century as an `era`, what it depicts or its genre as `subject`s, the
-> kind of work it is as a `medium`) and its artist's QID (their `movement`s). A
-> work with neither gets none. It writes them with `source_note` "Wikidata" and
+> kind of work it is as a `medium`, and any `movement` said of the work itself) and
+> its artist's QID (their `movement`s). A work with neither gets none. **Since
+> 2026-12-24 a work carries only the movements that may be said of it**
+> (`library/movements.py`; `build-plan-art-first.md` Chunk 15): its own where it has
+> any, else those its artist is known for, and only ones whose years hold the
+> work's, with the wider movement a national one is part of. The rule runs at every
+> start, so a catalogue written before it is put right by itself. It writes them with `source_note` "Wikidata" and
 > `value_qid`, and **replaces rather than adds**: in one transaction,
 > `CatalogueService.replace_sourced_facets` withdraws the work's rows that are
 > `sourced` with that note and records the new answer. An `inferred` row is never
@@ -1384,6 +1510,52 @@ Answers Q15. Added 2026-08-10 with the Library's retrieval surface
 > asks about every work once. A period facet is the century only, because
 > `topics_of` gives works no other period. Archived works are swept too: a facet
 > says what a work is, and the rail filters by status.
+
+> **The `artist` facet is derived from the catalogue, never stored, 2026-12-14**
+> (`build-plan-artist-identity-and-facets.md` Chunk 02, #165). Every work with an
+> artist carries one `artist` facet: `value` the artist's name (`Artist.name`),
+> `value_qid` the artist's `wikidata_qid` (null where they have none),
+> `derivation` `sourced`, `source_note` "the Library". It is read from
+> `Artwork.artist_id` in one place, `_FACETS` in `persistence/sqlite.py`, which
+> every read of facets selects from: the Artworks rail's vocabulary and counts,
+> its filter, a work's own facets (the Work page), and the topic reads. A row
+> would be a second copy of who made the work, to keep current across a rename,
+> a merge and a reassignment; the derivation cannot go stale, and a reassigned
+> work moves in the counts with nothing written.
+>
+> **The writes never see it.** `record_facet` refuses an `artist` facet, and
+> removing it is refused by name (its id, `artist:<work id>`, is no row's): the
+> work's artist is the one thing that changes it. `replace_sourced_facets` and
+> `record_facet`'s check for a claim already held read the stored rows only.
+> A stored `artist` row, which nothing writes, is left out of every read, so
+> the counts' `COUNT(*)` still sees one row per (work, kind, value): a work has at
+> most one artist. Two artists sharing a display name share a rail value,
+> accepted at household scale. **An artist is not a topic**: Library › Topics
+> and a Topic page read only the four topic kinds, so an artist's QID opens no
+> Topic page, and the Work page links the artist facet to the Artist page.
+
+> **The `palette` facet is read from the work's image, 2026-12-14**
+> (`build-plan-artist-identity-and-facets.md` Chunk 03, #165; the owner's ruling
+> of that day: "the free offline approach first, then see how it does"). A free,
+> deterministic rule (`library/acquisition/palette.py`) names the presentation
+> master's colours in a closed vocabulary of fifteen words: Red, Orange, Yellow,
+> Green, Blue, Purple, Pink, Brown, Black, White and Grey, the colours covering a
+> tenth of the picture (a neutral, a quarter), at most four; and Dark or Light,
+> Muted or Vivid, for its character. Every picture gets at least one colour. The
+> rows are `inferred`, with the rule's name as `source_note`, written by
+> `CatalogueService.replace_inferred_facets`, which withdraws only that rule's
+> earlier rows and those of the rules it replaced (`EARLIER_PALETTE_RULES`), so a
+> museum's palette, a model's and any other source's are left alone.
+> **A vivid colour names a dull picture** (rule 2, 2026-12-24): one covering 15% of
+> the picture or more stands first where the commonest colour is a neutral, Brown or
+> greyish, because a blazing sky over dark trees is what the eye goes to and *By
+> colour* files a work under its first word. `PreparationService` reads it whenever it makes a work's master or finds
+> the work has no palette by today's rule, so a replaced Original's new master
+> gets a new palette; at startup `AcquisitionQueue.owe_palettes` queues every
+> accepted work with a master and none. A master that cannot be read for a
+> palette fails nothing: a wall needs no palette, and the next start asks again.
+> A changed rule is a new name, and the old one joins `EARLIER_PALETTE_RULES`: every
+> work is then read again at the next start, and the old name's rows are withdrawn.
 
 ### Affinity
 
@@ -1619,7 +1791,7 @@ artworks.
 | `artwork_id` | UUID | FK → Artwork, nullable | Set on acceptance. |
 | `proposed_title` | string | required | As phase 1 named it; may be wrong or invented. |
 | `proposed_artist` | string | nullable | |
-| `rationale` | text | required | Why the model matched this work to the intent — **for a proposed work.** On an offered one no model reasoned about it, and this carries a fixed sentence saying the collection volunteered it. It deliberately holds no fact about the browse query: that is per-*query*, and folding it in here is what made one run print the same thirty-word sentence on twelve cards (issue #95). **Q5.** |
+| `rationale` | text | required | Why the model matched this work to the intent — **for a proposed work.** On an offered one no model reasoned about it, and this carries a fixed sentence saying the collection volunteered it. **A work a gallery listed** (phase 1 named an artist at a gallery whose cited page's excerpt named no works, and the plugin claiming the page listed it, `source-plugins.md` § Versioning and errors, 1.10) is a `proposed` work whose title and artist are the gallery's, with `source_confirmed` true, and this says where it was listed: "Listed on `<host>`'s page for `<artist>`, which the search cited and whose excerpt named no works." No column marks one; the rationale is the record. It deliberately holds no fact about the browse query: that is per-*query*, and folding it in here is what made one run print the same thirty-word sentence on twelve cards (issue #95). **Q5.** |
 | `offered_for_artist` | string | nullable | The browse query that produced an offered work — the **run's** spelling of the artist, which is what `proposed_artist` carries on the works the run named, so the two halves of a group can be counted against each other. Null on a proposed work, which no query produced. **Null does not mean proposed**: an offered row written before this column carries null too, and `provenance` remains the only thing that says which a work is. |
 | `offered_artist_matched` | integer | nullable | How many works that query matched in the collection. **The collection's holdings, never capped by `offered_works_per_run`** — the per-run bound is what a reader reconciles it against, so capping it here would collapse the comparison `product-brief.md` requires (telling one-of-four-hundred from one-of-one). Null under the same conditions as `offered_for_artist`. |
 | `offered_by` | string | nullable | The source (provider id) that offered an offered work, recorded at the offer. Kept on the work rather than read off its scans, because the scan an offer arrives with can be turned down and another museum's found. Null on proposed and chosen works, and on offers recorded before 2026-10-08. |
@@ -1631,7 +1803,13 @@ artworks.
 | `verdict` | enum | required | `pending` \| `accepted` \| `rejected` \| `wanted`. See State Machines. `wanted` was `awaiting_better_image` until 2026-10-02 (`build-plan-after-review.md` Chunk 03); a migration on open rewrites stored rows, and nothing reads the old spelling. **Q36, Q37.** |
 | `rejected_reason` | text | nullable | Optional curator note. |
 | `decided_at` | datetime | nullable | |
-| `source_confirmed` | boolean | nullable | Phase 1's word on a work it **proposed**: true when a search result it was given names the work by its artist, false when none does (the structured output's `source_found`). Null when it said nothing, on every work proposed before it was asked (widened without backfill), and on every chosen or offered work, which no model named. Read through the derived **`confirmation`** (`confirmed` \| `unconfirmed` \| `unknown`): a chosen or offered work is `confirmed` by where it came from, a proposed one only on phase 1's true, and a null is `unknown`, never confirmed. The review listing orders confirmed, unknown, unconfirmed within each resolution group (#276, `build-plan-walls-work-and-trust.md` Chunk 08). |
+| `source_confirmed` | boolean | nullable | Phase 1's word on a work it **proposed**: true when a search result it was given names the work by its artist, false when none does (the structured output's `source_found`). True on a work a gallery listed, whose own page names it (see `rationale`). Null when it said nothing, on every work proposed before it was asked (widened without backfill), and on every chosen or offered work, which no model named. Read through the derived **`confirmation`** (`confirmed` \| `unconfirmed` \| `unknown`): a chosen or offered work is `confirmed` by where it came from, a proposed one only on phase 1's true, and a null is `unknown`, never confirmed. The review listing orders confirmed, unknown, unconfirmed within each resolution group (#276, `build-plan-walls-work-and-trust.md` Chunk 08). |
+| `keep` | boolean | nullable, null reads false | The curator asked to keep the work as they chose it (`POST /api/gets` with `keep`, 2026-12-23), so a search that finds a confirmed scan at or above the quality minimum accepts it (`DiscoveryService.record_resolution`). On the work and not its run, because it can be asked of one work of a Get already under way. A kept work whose run ended without settling it, any way but by being cancelled, is searched for again at the next start, unless a museum asked to be left alone and that time is not over (`left_alone_until`). Asking again after cancelling is a new wish. |
+| `not_kept_because` | enum | nullable | Why the latest search left such a work for review: `doubtful_match` \| `below_minimum` \| `size_unknown` \| `not_found` \| `not_asked` \| `turned_down` \| `already_held` \| `another_picture` \| `not_compared` \| `looked_again` (the last three since 2026-12-24: no scan large enough shows the picture Wikidata names for the work; nothing could be said of any; or nothing is wrong with the scan, and the work was looked for again while it waited in New arrivals with one to judge. **No search accepts such a work**: it was put to the curator, and their answer may be in its Undo time. Wanting it gives it back to the searches). `below_minimum` says that the best copy that shows the picture is too small, and stands before `not_asked`: such a copy settles the work (`unresolved`, `below_floor`) though a source could not be asked, since it can be kept today and the work is then the curator's to judge. Null until a search settles it, on a work never asked to be kept, and once it is accepted. **It is the last finished search's answer**: while a work is being looked for again it says what the search before made of it, whenever Keep was pressed, and stands if this one never finishes. What a search finds of a work and what that settles are written together or not at all, so one cut short leaves the work as it was. A pending work carrying one counts as waiting in New arrivals even with no image, since it was promised. |
+| `not_asked_of` | json array | nullable, null reads empty | The image sources, by provider id, that could not be asked about the work in its latest search, where that left it unsettled (2026-12-24, `build-plan-second-walk.md` Chunk 01). Told only of a work asked to be kept (`told_not_asked_of`). It is recorded of any other too, since *Keep* can come later while the Get goes on: the work is then told of it, and promised a search, as if it had been asked for before. Emptied when a search settles it, and for a work nobody asked to keep when another begins. |
+| `search_due_at` | datetime | nullable | When the scheduler's job `keeps` searches again for a kept work that search left unsettled, which has no scan to judge: ten minutes, one hour, then six hours after (`ASKED_AGAIN_AFTER`), or as long as the source asked to be left alone when that is longer. Null when none is due: after the last of them, where a source asked for more than twelve hours (`LONGEST_PROMISE`), while the search is under way, once the search is cancelled, once anybody has answered the work, and at a start with no image source installed. A start with one searches at once, or promises it here where a source is still to be left alone. |
+| `times_asked_again` | integer | nullable, null reads 0 | How many of those have been made. A search a person asks for starts the count afresh, and one made because the server started counts as none of them. |
+| `left_alone_until` | datetime | nullable | Until when a source that could not be asked in the latest search asked to be left alone (`ImageSearchFailure.retry_after`), the longest where several did; null where none did, and once another search begins. Recorded, as `not_asked_of` is, of a work nobody asked to keep as well. **No search the server makes by itself comes sooner**, one made at a start included (2026-12-24): a start inside it sets `search_due_at` to it where nothing is due, unless it is more than twelve hours away. |
 
 > **`confidence` has a fourth derivation, and it is not a comparison result.**
 > The three tiers below this table grade *how much of an identity was
@@ -1910,10 +2088,13 @@ selected. Produced by phase 2.
 | `estimated_width`, `estimated_height` | integer | nullable | Best pre-acquisition guess at available resolution. |
 | `rights_status` | enum | nullable | `public_domain` \| `in_copyright` \| `unknown`. |
 | `confidence` | float | required | Is this genuinely that work — not a detail crop, study, poster, or "after"? |
+| `facts` | JSON | nullable | What the holder's record says of the work and its maker (`RecordFacts`: date, medium, dimensions, description with its credit, nationality, born, died), as the finder read it. `{}` ⇒ read, and it says nothing; null ⇒ found before records were kept (2026-12-23), so it was never asked. |
 | `quality_score` | float | nullable | Resolution, fidelity, rights, institutional provenance. |
 | `selection_rationale` | text | nullable | Why this instance was chosen over the others. **Q10.** |
 | `is_selected` | boolean | required | Exactly one per work at a time. |
+| `selected_by_person` | boolean | nullable | Whether a person chose the selected scan, themselves or through an agent (added 2026-12-24). Null, as in every row written before, reads as a search's choice. Read of the selected scan alone: a Keep accepts the work on that scan, whatever it shows, and a later search leaves it on offer. Cleared when the curator wants a better one (`want`), and by any automatic selection. |
 | `rejected_at` | datetime | nullable | Set when the curator rejects this instance; suppresses it from re-selection. **Q11.** |
+| `shows_picture` | boolean | nullable | Whether the scan shows the picture Wikidata names for the work, by comparing the two small copies (`library/services/likeness.py`, added 2026-12-24; the rule and what it was measured on are `wikidata-findings.md` § A scan that is not the picture). False: it seems a detail, or something else. **Null is never a yes**: the two were not compared, as in every row written before, because Wikidata names no picture, or one whose shape is not that of the size it records, a copy could not be read, or the work is a thing in the round seen from another side. Scans are chosen and listed true, then null, then false, then by the order there was; a Keep takes only a true one. |
 
 > **`confidence` and `quality_score` are separate because they conflict.** A
 > museum's own page is maximum confidence and may be lower resolution than a
@@ -2019,8 +2200,34 @@ selected. Produced by phase 2.
 > match alone an alias would accept a son's copy under his father's name. Measured
 > on NGA, Pompidou and Art UK in `artist-name-identity-findings.md`. A page the
 > item records does not vouch for the artist on its own: the name is still
-> checked (the owner, 2026-10-06). Prints after another's design and works with
-> several makers stay refused (#257).
+> checked (the owner, 2026-10-06).
+>
+> **A credit naming several people is read into its makers, for the comparison
+> only.** NGA writes "Robert Havell after John James Audubon" and "Willem de Passe
+> and Magdalena de Passe"; the holder names the asked artist outright, so on a
+> title match as on the item's page the record is accepted at full confidence when
+> the asked artist is one of the makers (`dedup.credited_makers`). For "X after Y"
+> only X is a maker, so a copy after the asked artist stays refused. A part
+> carrying a role in a parenthesis ("Ambroise Vollard (publisher)") is not a
+> maker. A credit whose parts are not each a person's name is read whole, and so
+> compared whole, as the stored key is: one carrying an attribution qualifier, or
+> with a part of one token ("Bernd and Hilla Becher"), not beginning with a
+> capital ("Lucas Cranach, the Elder"), holding a digit ("Hans Holbein, Active
+> 1515-1543"), naming a generation or a dynasty's numeral in any case ("Hans
+> Holbein, The Younger"; `dedup.NOT_A_PERSON`), made of an article and one word
+> ("Le Jeune", and so "Le Corbusier"), or carrying a firm's word ("Tiffany
+> Studios") or one saying no name is known ("Unknown Artist"). Taken alone, the name beside such a part could be another person's:
+> Holbein's father for Holbein the Younger. The stored key stays the whole
+> credit's.
+>
+> **The same name in another order is accepted below an exact name**, at 0.75
+> (`phase_two.REORDERED_NAME`): the Art Institute files "Funasaka Yoshisuke" for
+> the Library's "Yoshisuke Funasaka", and a comma form ("Holbein, Hans") arrives
+> as a bare reversal. Two painters can be token-anagrams ("Wang Li", "Li Wang"),
+> so an exact match from another record always outranks a reorder, a reorder
+> that Wikidata records as one creator's two names on the item's page is kept at
+> full confidence, and `work_dedup_key` stays ordered: a rejection never
+> suppresses the other painter's work.
 >
 > Nothing that fails the comparison is recorded at all: a near-match kept at low confidence is still selected the moment nothing
 > better exists, which is precisely the case a work no museum holds produces, so
@@ -2099,6 +2306,7 @@ transform" checkable rather than asserted:
 | `url`, `provider`, `source_class`, `acquisition_method`, `confidence`, `selection_rationale` | same field | Carried unchanged |
 | `rights_status` | `rights_status` | `unknown` where the candidate has none: constraint 13 forbids absence, and "we did not check" is honestly `unknown` |
 | `is_selected` | `is_primary` | The selected instance becomes the primary source; the rest are retained as alternates (**Q6**) |
+| `facts` | *(the Artwork's and the Artist's empty fields)* | The selected instance's only: another instance's record may be of another picture (§ Artwork, Filled facts) |
 | `preview_url`, `preview_path`, `estimated_width`, `estimated_height`, `quality_score` | *(not carried)* | Pre-acceptance facts. The kept picture stays in the picture store, keyed by the instance's URL, which the `Source` carries; real dimensions come from the acquired `Original` rather than from an estimate |
 
 `CandidateWork.proposed_artist` is **not** carried into an `Artist` row here. It
@@ -2152,7 +2360,11 @@ veto/override]`
 **Two properties this inherits from `artist_key()` rather than restating.** It
 normalises casefolding, accents, punctuation and parenthesised aliases, so
 `El Greco (Domenikos Theotokopoulos)` and `El Greco` are one painter without any
-work here. And it returns **empty** for a name that normalises to nothing — which
+work here. A parenthesised attribution qualifier is not an alias (`dedup.ATTRIBUTION_QUALIFIERS`),
+so `John Constable (after)` mints an artist of its own rather than matching
+Constable's row. Honours at the ends of a name leave the key (a leading `Sir` or
+`Dame`, and a closed list of post-nominal letters in capitals), so `Gillian Ayres
+CBE RA` matches the row for Gillian Ayres. And it returns **empty** for a name that normalises to nothing — which
 a matcher must read as *unattributed*, never as a key. Two unattributed works
 share that empty string, so a lookup that keyed on it would merge every
 unattributed work in the catalogue into a single artist named nothing: the
@@ -2248,11 +2460,10 @@ path consults it before spending.
 > caller at a time, a second `prepare` or `regenerate` of it waiting for the first,
 > while different works do not wait for each other.)*
 >
-> **The coupling the earlier deferral named is contained, not removed.**
-> `record_spend` still lives on `DiscoveryService`, and preparation reaches it
-> through a one-method protocol (`SpendLedger`), so it holds nothing it does not use.
-> Moving the ledger out of discovery, which the backlog tracks, changes the wiring
-> in the container and nothing in preparation.
+> **The coupling the earlier deferral named is removed.**
+> `record_spend` lives on `SpendService`, the ledger's own service, and preparation
+> reaches it through a one-method protocol (`SpendLedger`), so it holds nothing it
+> does not use.
 
 > **Q4.** `category` separates `web_search` because it is billed per search rather
 > than per token, so a token-only breakdown would misattribute cost. The earlier
@@ -2380,7 +2591,7 @@ reachable (`source-plugins.md` § Sightings). Written when a search finds a page
 | | | PK (`wikidata_qid`, `url`) | A page found again is the same sighting. |
 
 > **Two columns, because Q43 to Q45 need no more.** Q43 counts hosts, read from the
-> URL, over the works still open, read from `CandidateWork` and `Artwork` by item.
+> URL, and Q43b groups the pages a plugin claims by host and plugin, from the same rows, over the works still open, read from `CandidateWork` and `Artwork` by item.
 > Q44 gives each URL to the installed plugins' claims, and Q45 is a read by item.
 > A host column would be a second copy of part of the URL. *Mine, 2026-10-03.*
 >
@@ -2388,7 +2599,9 @@ reachable (`source-plugins.md` § Sightings). Written when a search finds a page
 > every run that proposed it, and the only finder that offers pages answers only by
 > item. A page found for a work with no item is not stored. Rows are never
 > deleted: a page seen stays seen, and a plugin installed later is what Q44 asks
-> about.
+> about. Every page is stored, claimed by a plugin or not, since the plugins are
+> asked when the rows are read; pages a run saw before claimed ones were stored
+> were dropped, so Q43b fills from new runs only.
 
 ### RunCitation
 
@@ -2424,6 +2637,14 @@ One row per act, written where the act happens, inside its transaction where it
 has one. **From now on**: nothing before the table existed is recovered, and past
 hangs cannot be. Read newest first (`occurred_at`, then `rowid`), filtered by kind
 and by wall (`GET /api/history`, `art_catalogue(action='history')`).
+
+**Retention: every event is kept and nothing prunes the table.** It grows with acts, not with time: an
+estimate (not measured on a deployed catalogue) is tens of rows on a busy day and a few megabytes a year,
+far below `showings`, which the owner chose to keep as a log. A history outlives what it names, so a pruned
+one would stop answering the question it exists for. The rule is the coordinator's inference of 2026-12-22
+from the product's other logs (`showings`, scenes, kept pictures and Heresay's sent items are all kept), not
+an owner's ruling. What would reopen it: the catalogue file's size on the health panel, or a history read
+measured slow; a pruning pass would then run on the scheduler the feeds job uses.
 
 | Field | Type | Constraints | Description |
 |---|---|---|---|
@@ -2556,10 +2777,39 @@ process, need not ask again (`arrt/src/arrt/persistence/kept.py`). **Not part of
 the catalogue**: a file of its own under `ART_ROOT`, holding no record and
 referred to by none. General purpose: the store names no source; each use
 registers a namespace with its own maximum age, size and codec. The registry's
-page sections are its first users (namespaces `registry.artist`,
-`registry.similar`, `registry.work`, `registry.search`, and since 2026-10-06
+page sections are its first users (namespaces `registry.artist.looked_into`,
+`registry.similar`, `registry.work.looked_into`, `registry.search.looked_into`, and since 2026-10-06
 `registry.people` (an unlinked artist's name search, keyed by the name), each
 7 days and 512 answers).
+
+A namespace may say of an answer that has something missing from it that it is asked
+again sooner (`sooner`, 2026-12-24). It then counts as no answer to whoever can ask,
+and goes on being the last one (`Kept.last`) for a reader that asks nobody and for a
+page whose question fails, until its namespace's age. The registry's works, artists,
+topics and searches do so with a picture Commons did not say anything of.
+
+Two namespaces since 2026-12-23 (`build-plan-art-first.md` Chunk 03).
+`registry.work_topics.known_for` holds the topics that may be said of a work not held,
+keyed by its QID, as the others are kept. (A name's last part is the rule its answers
+follow: when the rule changes the name does, so an answer kept under the old one is
+never read, and is thrown away as it ages out.) **`today.finds` holds one day's finds**, keyed
+by the household's date ("2026-12-23"): up to twenty works not held, the first
+eight that day's and the rest to stand in for one accepted or turned down during
+it, each with its reasons and its `form` (`picture`, `object` or `unsaid`: whether it was made to
+hang, which the artist's, topic's and work's kept answers carry too), `whole`, false when the registry could not answer
+for enough of them, so the next pass gathers the day again, and `beginning`, true
+where there was nothing to go on and these are somewhere to begin, which the next
+pass gathers again once there is. A new library's first three are not gathered at all:
+they are the server's own list (`library/services/first_edition.py`), so the first page
+has pictures before Wikidata is asked, and whether or not it answers. Kept 23 days, so the
+job can tell what was shown lately and offer something else. Losing the file
+costs one pass of the job. What the household has done about a find is never in
+it: held, waiting, wanted and declined are read fresh on every call.
+
+`registry.picture_mat`, since 2026-12-24, is the mat a picture on Commons gives,
+keyed by the picture's address: `{mat}`, a `#rrggbb`, or null for a file that is no
+picture or too large a one, which is an answer and is kept like any other. Not being
+able to fetch it is not kept.
 
 | Field | Type | Constraints | Description |
 |---|---|---|---|
@@ -2626,7 +2876,8 @@ the catalogue.
   to every **CandidateWork** and **Artwork** carrying that `wikidata_qid`.
 - A **DiscoveryRun** accrues many **SpendRecords** (one-to-many).
 - An **Artwork** has many **WorkFacets** (one-to-many), unique per (`kind`,
-  `value`). A work with none is ordinary rather than broken — it means nothing was
+  `value`). Its `artist` facet is derived from the work's **Artist** when read,
+  never stored (§ WorkFacet). A work with none is ordinary rather than broken — it means nothing was
   published and nothing has been inferred yet.
 - **WorkFacet** and **Affinity** share the `kind` vocabulary and are joined on
   (`kind`, `value`) rather than by a foreign key. **Deliberately a value join:** an
@@ -3293,7 +3544,7 @@ an open question.
 
 **A household's standing request in words, which Arrt re-runs on a cadence with
 nobody watching** (built 2026-11-09, `build-plan-watches.md`). In the discovery
-store's `watches` table. Its one policy is to leave what it finds in To review:
+store's `watches` table. Its one policy is to leave what it finds in New arrivals:
 auto-accept is not offered (the owner, 2026-11-09). The anchor's planned
 `facet_filter`, `sources` and `on_match` were descoped, because a run is driven by
 its words alone and there is one policy.
@@ -3347,6 +3598,37 @@ a fact about the room, and the Player uses it with its own geometry to size
 label type. Wave 4. *(Built 2026-10-09, wave 4e: the mat mode, as `mat_mode`
 above. The label settings wait for a display that can draw text, the caption
 in the mat, wave 6+.)*
+
+**Dark hours** *(2026-12-22, #425)*: `dark_from` and `dark_until` above, local
+times of day read in the household's time zone (the `TIME_ZONE` setting, which
+has no default). Not sent as a setting: Programming leaves each night's span with
+no slot when it builds the wall's schedule (§ Schedule entry), placing its edges
+at their local times on that night, the night of a clock change included, so a
+span is eleven hours the night the clocks go back and nine the night they go
+forward. An edge at a time the clocks skip falls when they go forward; one at a
+time they repeat falls the first time it is reached. The slot on the wall when
+the hours are set is cut at the next dark start, and the cycle carries on after
+the gap with the next work. **A dark wall keeps its place**
+(`arrt/src/arrt/programming/schedule.py`, A wall's place in its cycle): a feed
+rebuilt in the night opens on the work the wall was going to open on, a work
+asked for with *Show now* opens it whatever another wall shows then, and *Next*
+opens it on the work after the one it was going to. It opens only on a member of its
+theme or on a work asked for by name (§ AskedWork). A work that has left the
+theme gives way to the next one, where on a lit wall it finishes the slot it is in.
+
+A scene is cut to its stretch outside the dark hours when the wall's feed is
+built, by the one function every publish path's control layer calls
+(`FeedPublisher.scene_stretch`), and stays live in Arrt; a heartbeat carries its
+next stretch once the published one has ended.
+
+Setting the hours is refused, naming `TIME_ZONE`, until a zone is set; hours set
+before the zone was removed are kept but not applied, so the wall is lit all
+day, and the wall's reading says why. A zone changed or removed republishes at
+once each wall whose published nights it moves, those cut from its scene included
+(a wall may show a scene and have no slot), and a start or a scheduled
+reconcile does the same for one changed in the environment
+(`FeedPublisher.follow_time_zone`), so the reading and the feed name one zone.
+No per-weekday hours and no "skip tonight".
 
 ### Schedule entry *(Programming)*
 

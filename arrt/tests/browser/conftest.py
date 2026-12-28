@@ -60,7 +60,6 @@ from fixed_instant import fixed_instant
 from page_ui import Ui
 
 from arrt import clock as ambient
-from arrt.http import api as http_api
 from arrt.http.models import (
     BackupOut,
     HealthOut,
@@ -72,6 +71,8 @@ from arrt.http.models import (
     WallHeartbeatOut,
     WatchesHealthOut,
 )
+from arrt.http.routes.health import _failed_fetches, _pictures
+from arrt.http.routes.shapes import display_state_out, player_state_out, source_plugin_out, wall_wait_out
 from arrt.library.services.watches import WatchesReading
 from arrt.library.sources.loading import PluginIdentity, PluginPart, PluginReading, PluginState
 from arrt.persistence.records import (
@@ -80,6 +81,8 @@ from arrt.persistence.records import (
     Client,
     Display,
     FetchStatus,
+    MatMethod,
+    RenditionKind,
     RightsStatus,
     SourceClass,
     Wall,
@@ -187,6 +190,19 @@ def work_with_an_image(service, settings, decodable_jpeg):
 
 
 @pytest.fixture
+def nothing_to_filter_by(seeded_service):
+    """The seeded works with no artist, so no work carries a facet of any kind.
+
+    The artist facet is read from each work's artist, so the seeded library's two
+    attributed works would give the rail an Artist group. Nothing on a surface
+    changes a work's artist, so the store is written directly.
+    """
+    for entry in seeded_service.list_artworks().entries:
+        seeded_service._store.update_artwork(replace(entry.artwork, artist_id=None))
+    return seeded_service
+
+
+@pytest.fixture
 def give_a_master(service):
     """Record a master for a work, as a finished fetch leaves it: `give_a_master(work)`.
 
@@ -279,6 +295,36 @@ def a_player_shows(services, shared_clock):
 
 
 @pytest.fixture
+def shown(work_with_an_image, service, settings, decodable_jpeg):
+    """A work a wall can show: its image on disk, a mat colour, and a presentation master."""
+
+    def _work(title="Sunset", *, width=1600, height=1200):
+        work = work_with_an_image(title=title, width=width, height=height)
+        service.record_mat_color(artwork_id=work.id, hex_rgb="#27285b", method=MatMethod.VISION_MODEL)
+        presented = f"presentation/{work.id}.jpg"
+        decodable_jpeg(settings.art_root / presented, width=400, height=300)
+        service.record_rendition(
+            artwork_id=work.id, kind=RenditionKind.PRESENTATION_MASTER, target_width=7680, target_height=7680, path=presented
+        )
+        return work
+
+    return _work
+
+
+@pytest.fixture
+def a_theme_of(services):
+    """A theme of these works, in this order, which nobody has arranged."""
+
+    def _theme(name, *works):
+        theme = services.display.add_theme(name=name)
+        for work in works:
+            services.display.add_to_theme(theme_id=theme.id, artwork_id=work.id)
+        return theme
+
+    return _theme
+
+
+@pytest.fixture
 def a_health_reading():
     """`GET /api/health` as the API's own models define it: one heartbeat per wall.
 
@@ -331,18 +377,18 @@ def a_health_reading():
             walls=[
                 WallHeartbeatOut(
                     **_without_placement(wall),
-                    display_state=http_api._display_state(seen.state),
-                    waiting_for=http_api._wall_wait(waiting.get(seen.wall.id)),
+                    display_state=display_state_out(seen.state),
+                    waiting_for=wall_wait_out(waiting.get(seen.wall.id)),
                 )
                 for wall, seen in zip(walls, served.walls, strict=True)
             ],
             description=served.describe() if description is None else description,
             backup=BackupOut(**backup),
             players=[
-                PlayerHealthOut(client_id=view.client.id, name=view.client.name, state=http_api._player_state(view.player))
+                PlayerHealthOut(client_id=view.client.id, name=view.client.name, state=player_state_out(view.player))
                 for view in served.players
             ],
-            failed_fetches=None if served.failed_fetches is None else http_api._failed_fetches(served.failed_fetches),
+            failed_fetches=None if served.failed_fetches is None else _failed_fetches(served.failed_fetches),
             troubles=[
                 TroubleOut(about=str(trouble.about), subject=trouble.subject, state=trouble.state, words=trouble.words)
                 for trouble in served.troubles()
@@ -450,7 +496,7 @@ def _served(walls, *, backup, sources, watches, player, failed):
         beat = wall["heartbeat"]
         reading = HeartbeatReading(
             path=pathlib.Path(beat["path"]),
-            reported_at=None if beat["reported_at"] is None else datetime.fromisoformat(beat["reported_at"]),
+            at=None if beat["reported_at"] is None else datetime.fromisoformat(beat["reported_at"]),
             age_seconds=beat["age_seconds"],
             contents=None if beat["problem"] is not None else beat["reported"],
             problem=beat["problem"],
@@ -460,7 +506,7 @@ def _served(walls, *, backup, sources, watches, player, failed):
         walls=seen,
         backup=BackupReading(
             path=pathlib.Path(backup["path"]),
-            completed_at=None if backup["completed_at"] is None else datetime.fromisoformat(backup["completed_at"]),
+            at=None if backup["completed_at"] is None else datetime.fromisoformat(backup["completed_at"]),
             age_seconds=backup["age_seconds"],
             contents=None if backup["problem"] is not None else backup["reported"],
             problem=backup["problem"],
@@ -489,7 +535,7 @@ def _served(walls, *, backup, sources, watches, player, failed):
 def _some_pictures(*, files=2, size=48_000, age_seconds=12.0, unreadable=0):
     # Through the server's own reading and route projection, never a sentence
     # written here: `PicturesReading.describe` says it, `_pictures` answers it.
-    return http_api._pictures(
+    return _pictures(
         PicturesReading(pictures_bytes=size, pictures_files=files, age_seconds=age_seconds, unreadable=unreadable)
     ).model_dump()
 
@@ -509,7 +555,7 @@ def _a_wall(*, wall_id="wall-1", name="The living room", absent=False, problem=N
             # The server's own sentence for this reading (`HeartbeatReading.describe`).
             "description": HeartbeatReading(
                 path=pathlib.Path(f"/art/display-heartbeat-{wall_id}.json"),
-                reported_at=None if absent else datetime.fromisoformat("2026-08-12T09:14:02+00:00"),
+                at=None if absent else datetime.fromisoformat("2026-08-12T09:14:02+00:00"),
                 age_seconds=None if absent else age_seconds,
                 contents=None if absent or problem is not None else {},
                 problem=problem,
@@ -534,7 +580,7 @@ def _a_backup(*, absent=False, problem=None):
         # as `_a_wall`'s is the heartbeat's, never written here.
         "description": BackupReading(
             path=pathlib.Path(path),
-            completed_at=None if absent else datetime.fromisoformat(completed_at),
+            at=None if absent else datetime.fromisoformat(completed_at),
             age_seconds=age_seconds,
             contents=None if absent or problem is not None else reported,
             problem=problem,
@@ -577,7 +623,7 @@ def _a_source(
             museum=museum,
         ),
     )
-    return http_api._source_plugin(SourceHealth(reading=reading, last_fault_age_seconds=12.0 if faults else None)).model_dump()
+    return source_plugin_out(SourceHealth(reading=reading, last_fault_age_seconds=12.0 if faults else None)).model_dump()
 
 
 @pytest.fixture
@@ -617,3 +663,13 @@ def ui(page, server_url, request):
     # With its slash, so a port that merely begins with this one's digits is outside.
     page.route(lambda url: not url.startswith(f"{server_url}/"), lambda route: route.abort())
     return Ui(page, server_url)
+
+
+@pytest.fixture
+def ui_in_a_hand(browser, server_url):
+    """`ui` on a phone held in a hand: 390 × 844 and a finger, which is what makes a control 44px tall."""
+    context = browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    page.route(lambda url: not url.startswith(f"{server_url}/"), lambda route: route.abort())
+    yield Ui(page, server_url)
+    context.close()

@@ -9,11 +9,14 @@ side by side.
 
 **It cannot write.** Every request that is not `GET` or `HEAD` is aborted before
 it leaves the browser and listed in the inventory. That is what makes it safe to
-point at the real library, and what lets it click: much of this client
-navigates by buttons that call the router rather than by links, so on each page
-it clicks a sample of buttons (`--clicks-per-page`) and keeps the ones that
-change the address. A write a click attempts is refused and tagged with the
-button; a write a page attempts merely by being viewed is listed apart.
+point at the real library, and what lets it click: this client navigates by links
+(`information-architecture.md` § Direction: "Navigation is a link; an act is a
+button"), so on each page it clicks a sample of buttons (`--clicks-per-page`) to
+catch a regression of that rule and to see what a button's write is refused as.
+A button that changes the address is kept, and a screen reached only that way is
+listed as a finding against the rule. A write a click attempts is refused and
+tagged with the button; a write a page attempts merely by being viewed is listed
+apart.
 A `GET` is not free of effects on the server: a thumbnail is made on first ask,
 and a not-held work's page asks the image sources what they offer, which sends
 requests out to museums. None of that writes anything a curator owns.
@@ -110,7 +113,7 @@ class NamedState:
     """A state of a screen the walk visits whatever `per_screen` says: a screen's *other* page.
 
     `per_screen` keeps a few instances of one route, and the first ones are the
-    plain page and the first record: so an Artworks with a search, History for
+    plain page and the first record: so a Works page with a search, History for
     one work, or Walls at one wall (each its own screen to a person, with its own
     sentences and its own controls) was walked only when the cap allowed a
     second instance, and a cap of one dropped them without saying. A state named
@@ -130,13 +133,13 @@ class NamedState:
         return address.route == self.route and any(key == self.param for key, _ in address.query)
 
 
-#: The states a walk must visit. A search is typed, so nothing links to "Artworks searched":
+#: The states a walk must visit. A search is typed, so nothing links to "Works searched":
 #: the walk asks for it by address, with a word that is the same on every library.
 NAMED_STATES = (
     NamedState("History for one work", route="history", param="artwork_id"),
     NamedState("Walls at one wall", route="walls", param="wall"),
-    NamedState("Artworks searched", route="collection", param="q", by_address=(("q", "night"),)),
-    NamedState("Artworks choosing works for a wall", route="collection", param="hang_on"),
+    NamedState("Works searched", route="collection", param="q", by_address=(("q", "night"),)),
+    NamedState("Works choosing works for a wall", route="collection", param="hang_on"),
 )
 
 
@@ -212,6 +215,13 @@ def fragment_aliases(route_js: str) -> dict[str, str]:
 # ── Addresses ────────────────────────────────────────────────────────────────
 
 
+#: The longest stem a screenshot's file name takes from its page's address. A
+#: file name holds 255 bytes on the filesystems this runs on, and the name adds
+#: the viewport, the scheme and `.png` after the stem.
+SLUG_CHARACTERS: Final[int] = 120
+SLUG_DIGEST_CHARACTERS: Final[int] = 10
+
+
 @dataclasses.dataclass(frozen=True, order=True)
 class Address:
     """One photographable page: a route, an id, and the query that matters."""
@@ -231,7 +241,18 @@ class Address:
 
     @property
     def slug(self) -> str:
-        return re.sub(r"[^A-Za-z0-9]+", "-", self.fragment.lstrip("#")).strip("-") or "home"
+        """The address as a file name's stem: its own words, and past `SLUG_CHARACTERS` a digest in place of the rest.
+
+        A screenshot is named for the page it shows, and a page's address can
+        carry a whole sentence (Queue narrowed to one failure's cause), which
+        is past what a file name may hold. The digest is of the whole
+        fragment, so two long addresses that begin alike keep two files.
+        """
+        whole = re.sub(r"[^A-Za-z0-9]+", "-", self.fragment.lstrip("#")).strip("-") or "home"
+        if len(whole) <= SLUG_CHARACTERS:
+            return whole
+        digest = hashlib.sha256(self.fragment.encode()).hexdigest()[:SLUG_DIGEST_CHARACTERS]
+        return f"{whole[: SLUG_CHARACTERS - SLUG_DIGEST_CHARACTERS - 1].rstrip('-')}-{digest}"
 
 
 def parse_fragment(fragment: str, aliases: dict[str, str]) -> Address | None:
@@ -717,7 +738,7 @@ def write_sheet(walk: Walk, inventory: dict, out: Path) -> None:
             ("Reached only by a button, never a link", "reached_only_by_button"),
             ("Declared, never visited (needs an id no link supplied)", "declared_never_visited"),
             ("Reached, not declared", "reached_not_declared"),
-            ("Pages with no way out but the sidebar's", "dead_ends"),
+            ("Pages with no way out but the frame's", "dead_ends"),
             ("Blank, or still busy, when photographed", "unsettled"),
         ]
     )

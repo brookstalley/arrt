@@ -30,7 +30,7 @@ from arrt.library.sources.navigart import (
     reading_order,
 )
 from arrt.persistence.discovery_records import UnresolvedReason
-from arrt.persistence.records import AcquisitionMethod, RightsStatus
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "navigart"
 
@@ -599,3 +599,24 @@ def test_the_plugin_never_declines_and_finds_only_with_a_registry():
     assert with_registry.finder.provider == "navigart"
     assert with_registry.reader is not None
     assert PLUGIN.claims is claims
+
+
+# -- what the record says of the work --------------------------------------------------------
+
+
+def test_the_image_carries_the_figures_of_its_record_and_none_of_its_french():
+    registry = FakeRegistry(pages={ECHELONNEMENT_ITEM: [WorkPage(ECHELONNEMENT_PAGE)]})
+
+    (image,) = a_finder(registry).find_images(ImageQuery(title="Échelonnement", qid=ECHELONNEMENT_ITEM))
+
+    assert image.facts == RecordFacts(date="1934", dimensions="65 × 50.8 cm")
+
+
+def test_a_date_navigart_gives_as_about_a_year_is_said_so():
+    answer = answer_with(6, "60000000002521", artwork_changes={"date_creation": "vers 1892", "dimensions": "Diamètre 40 cm"})
+    registry = FakeRegistry(pages={ECHELONNEMENT_ITEM: [WorkPage(ECHELONNEMENT_PAGE)]})
+    finder = a_finder(registry, answers={(6, "60000000002521"): answer})
+
+    (image,) = finder.find_images(ImageQuery(title="Échelonnement", qid=ECHELONNEMENT_ITEM))
+
+    assert image.facts == RecordFacts(date="c. 1892")

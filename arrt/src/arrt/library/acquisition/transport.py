@@ -13,7 +13,13 @@ from typing import Final, Never
 
 import httpx
 
-from arrt.library.acquisition.direct import StreamOpener
+from arrt.library.acquisition.direct import (
+    BodyUndecodable,
+    HttpRefused,
+    RedirectRefused,
+    SourceUnreachable,
+    StreamOpener,
+)
 from arrt.library.acquisition.urls import check_fetchable
 from arrt.services.errors import ServiceError
 
@@ -41,6 +47,29 @@ MAX_REDIRECTS: Final[int] = 5
 UrlCheck = Callable[[str], str]
 
 
+@contextmanager
+def _faults_as_the_opener_promises() -> Iterator[None]:
+    """httpx's own errors, raised as what a `StreamOpener` promises: unreachable, or a body that would not decode.
+
+    The fetch logic names a failure's kind by what the opener raised and imports
+    no HTTP client, so the client's errors are translated here, where the client
+    is. The message keeps the client's own name for the fault, which is what a
+    person reading the queue's detail searches for.
+    """
+    try:
+        yield
+    except httpx.TransportError as exc:
+        raise SourceUnreachable(f"{type(exc).__name__}: {exc}") from exc
+    except httpx.DecodingError as exc:
+        raise BodyUndecodable(f"{type(exc).__name__}: {exc}") from exc
+
+
+def _as_the_opener_promises(chunks: Iterator[bytes]) -> Iterator[bytes]:
+    """The body, with a fault met while reading it raised as the opener promises."""
+    with _faults_as_the_opener_promises():
+        yield from chunks
+
+
 def http_stream(user_agent: str, *, check: UrlCheck = check_fetchable) -> StreamOpener:
     """Build a stream opener that identifies itself as this deployment asked.
 
@@ -57,30 +86,35 @@ def http_stream(user_agent: str, *, check: UrlCheck = check_fetchable) -> Stream
 
     @contextmanager
     def open_stream(url: str) -> Iterator[Iterator[bytes]]:
-        timeout = httpx.Timeout(READ_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
-        with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-            target = url
-            for _ in range(MAX_REDIRECTS + 1):
-                with client.stream("GET", target, headers={"User-Agent": user_agent}) as response:
-                    if response.is_redirect:
-                        location = response.headers.get("location")
-                        if not location:
-                            raise ServiceError(f"the source answered HTTP {response.status_code} with no location")
-                        # Resolved against the URL it came from, because a
-                        # `Location` may be relative — and a relative one that
-                        # went unresolved would be checked as a different string
-                        # than the one actually requested.
-                        target = check(str(response.url.join(location)))
-                        continue
-                    if response.status_code >= httpx.codes.BAD_REQUEST:
-                        # Read as a refusal rather than raised as a transport
-                        # fault: the caller records it against the source, which
-                        # is where a 404 from a museum that reorganised its site
-                        # belongs.
-                        raise ServiceError(f"the source answered HTTP {response.status_code}")
-                    yield response.iter_bytes(CHUNK_BYTES)
-                    return
-            raise ServiceError(f"the source redirected more than {MAX_REDIRECTS} times")
+        with _faults_as_the_opener_promises():
+            timeout = httpx.Timeout(READ_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
+            with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+                target = url
+                for _ in range(MAX_REDIRECTS + 1):
+                    with client.stream("GET", target, headers={"User-Agent": user_agent}) as response:
+                        if response.is_redirect:
+                            location = response.headers.get("location")
+                            if not location:
+                                raise RedirectRefused(f"the source answered HTTP {response.status_code} with no location")
+                            # Resolved against the URL it came from, because a
+                            # `Location` may be relative — and a relative one that
+                            # went unresolved would be checked as a different string
+                            # than the one actually requested.
+                            try:
+                                joined = response.url.join(location)
+                            except httpx.InvalidURL as exc:
+                                raise RedirectRefused(f"the source redirected to {location!r}, which is not an address") from exc
+                            target = check(str(joined))
+                            continue
+                        if response.status_code >= httpx.codes.BAD_REQUEST:
+                            # Read as a refusal rather than raised as a transport
+                            # fault: the caller records it against the source, which
+                            # is where a 404 from a museum that reorganised its site
+                            # belongs.
+                            raise HttpRefused(response.status_code)
+                        yield _as_the_opener_promises(response.iter_bytes(CHUNK_BYTES))
+                        return
+                raise RedirectRefused(f"the source redirected more than {MAX_REDIRECTS} times")
 
     return open_stream
 
@@ -90,6 +124,7 @@ def no_transport(_url: str) -> Never:
 
     A deployment that reaches this has a wiring mistake rather than a bad source,
     so it must not look like a source failure — which a silently empty stream
-    would.
+    would. `direct_fetch` names no kind for a `ServiceError`, so it is recorded
+    as `FailureKind.UNEXPECTED`, never as the source's.
     """
     raise ServiceError("No HTTP transport is wired for direct fetches; the server was assembled without one.")

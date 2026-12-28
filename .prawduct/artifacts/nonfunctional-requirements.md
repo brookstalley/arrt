@@ -47,9 +47,10 @@ unbounded bill.
 > bill at the end of the month. Every failure mode is silent: a code path added
 > later that forgets to check, a crash between the check and the call, an
 > off-by-one in the accumulator, an exception swallowed inside the meter itself.
-> This is precisely the defect shape this codebase already exhibits — `upload_file`
-> catches every exception, logs it, and reports success anyway — so the product has
-> demonstrated it is capable of building exactly this bug. A server-side per-key
+> This was precisely the defect shape the codebase exhibited when the norm was
+> written — the 2024 `upload_file` caught every exception, logged it, and reported
+> success anyway (deleted with the 2024 modules on 2026-10-26, wave 5) — so the
+> product had demonstrated it is capable of building exactly this bug. A server-side per-key
 > limit refuses the call and cannot be bypassed by any of those.
 >
 > **Corollary — read from the authority, not from a local tally.** "Budget
@@ -73,13 +74,19 @@ unbounded bill.
 >
 > **Scope note:** this norm governs *ceilings*, not *budgeting*. A per-run search
 > cap (below, under Cost) is application-enforced and does not depart from this —
-> it bounds one run's ambition, it is not the thing that stops the bill.
+> it bounds one run's ambition, it is not the thing that stops the bill. The other
+> budgeting refusals built since are the same kind: the monthly allowance for
+> unattended work (`library/services/unattended.py`), a Watch's monthly cap within
+> it (`library/services/watches.py`), and the switch a hand-run paid measurement
+> needs before it spends (`arrt/tools/eval_spend.py`). The provider's key limit
+> stands behind each of them.
 >
 > **Status:** steady-state.
 >
-> **Retroactivity:** No migration owed. `ai.py` spends money with no cap of any
-> kind, but it is being replaced rather than extended, and the replacement is
-> in-scope for v1 ("Hard monthly LLM spend cap that fails closed").
+> **Retroactivity:** No migration owed. When the norm was written the 2024 `ai.py`
+> spent money with no cap of any kind; it was replaced rather than extended (v1's
+> "Hard monthly LLM spend cap that fails closed"), and deleted on 2026-10-26
+> (wave 5).
 
 **The display plane's ability to show art never depends on the curation plane
 being reachable.** Any design in which the Pi must reach the curation host to
@@ -190,6 +197,22 @@ latency numbers in the product, and they are inherited, not chosen.
 > Setting a caption into the mat is not yet measured (Player work, wave 6+). The
 > label timings above carry over unchanged, and apply to a caption in the mat as
 > well as to the e-ink panel.
+
+**What one acquisition may decode is bounded by the pixel ceiling.** An original is
+held at most `TILE_MAX_PIXELS` (8,192) per side from either fetch route: a tiled
+fetch assembles no more, a direct JPEG over it is reduced at ingest (decoded at a
+reduced DCT scale with twice the fitted size in hand), and any other format over
+it is refused, since reducing it would decode it whole. The entry point sets
+Pillow's guard for the whole process to four times the ceiling's area, about 268
+million pixels at the default ceiling (`imaging.bound_decodes`), and never below
+Pillow's own default of about 179 million, whatever the ceiling: every original
+held before this bound was decoded under that default, so a lowered ceiling bounds
+new fetches and leaves those files decodable. An image over the limit is refused
+as too large before it is decoded. The worst decode is an over-ceiling JPEG
+just under that limit that no DCT scale reduces, about 0.8 GB in RGB, inside the
+container's `mem_limit` of 3 GB. Originals held above the ceiling before it bounded
+direct fetches are left as they are, so a non-JPEG one still decodes at full size
+when its master is made.
 
 ## Scalability and Capacity
 
@@ -615,7 +638,7 @@ each.
 | Discovery tokens — GLM-5.2 | $0.2842/M in, $0.8932/M out | ~$0.17 | ~$0.0094 |
 | Discovery tokens — DeepSeek V4 Pro | $0.435/M in, $0.87/M out | ~$0.24 | ~$0.0104 |
 | Discovery tokens — Gemini 3.5 Flash Lite *(named alternative)* | $0.30/M in, $2.50/M out | ~$0.22 | ~$0.0224 |
-| Web search — **Parallel** *(the default, chosen 2026-08-02)* | $0.001/request (10 results incl.) | $0.03–0.05 | **$0.010** |
+| Web search — **Parallel** *(the default, chosen 2026-08-02)* | $0.005/request (10 results incl.; re-measured 2026-12-22, $0.001 on 2026-08-02) | $0.15–0.25 | **$0.050** |
 | Web search — Exa via OpenRouter | $0.005/request (10 results incl.) | $0.15–0.25 | $0.050 |
 | Web search — Perplexity | $0.005/request | $0.15–0.25 | $0.050 |
 | Mat-colour vision — **Qwen3.7 Flash** *(the default, chosen 2026-08-03)* | $0.000063/call, one call per *accepted* work | negligible | **$0.0013 per 20 works** |
@@ -637,6 +660,16 @@ ceiling is not the constraint it was sized against and the ranking above is a
 model-choice input rather than a budget one. The worry was about proportion; what
 retired it in the end was the absolute figure falling by a factor of ten.
 
+> **Re-measured 2026-12-22: the pinned engine bills $0.005 a request, so a
+> bounded run is $0.05336** (a third of a cent of model call and five cents of
+> search allowance; `openrouter-api-findings.md` § The paid drift probes, by
+> hand). The default discovery model's real runs that day cost about $0.0060
+> each, the search fee and about a tenth of a cent of tokens, so the bound is
+> roughly nine times a real run, which uses one search of its ten. $20 buys on
+> the order of 370 bounded runs a month. `DISCOVERY_SEARCH_COST_USD` ships at
+> the measured figure. The note below is the figure as it stood on 2026-08-02,
+> at $0.001 a request.
+>
 > **On the engine actually pinned, a bounded run lands at $0.013 (2026-08-02).**
 > The range above spans all four models and all three back-ends, which was the
 > right shape while both were open. With `parallel` chosen and
@@ -821,8 +854,9 @@ than a silent truncation of results.
 >
 > **Only 10 of those 50 are billed now**, because phase 2 asks museum APIs
 > instead of searching the web: the phase-2 component of the cap bounds fan-out
-> against a provider that charges nothing, so a bounded run is **$0.01336** and
-> its search half is $0.010. The *counts* are unchanged, and deliberately so: they bound how much
+> against a provider that charges nothing, so a bounded run is **$0.05336** and
+> its search half is $0.050 at the pinned engine's fee re-measured on 2026-12-22
+> ($0.01336 and $0.010 at the $0.001 recorded before). The *counts* are unchanged, and deliberately so: they bound how much
 > a run may do, which is a policy about fan-out rather than about price, and
 > re-deriving them every time a vendor's rate moves would make the bound follow
 > the market instead of the household. A cap has to sit at the ceiling of the
@@ -985,6 +1019,15 @@ that the price gap it was chosen for has not closed. Both can decay — an index
 can rot, a per-request price can move — and a decision nobody re-runs quietly
 stops describing the world.
 
+**Re-run 2026-12-22, and the price moved.** Both probes passed: the engine still
+resolved the works to their museums, and the same calls still cost less in total
+through it than through Exa. But its per-request fee was measured at $0.005, the
+figure the other two billed in August, and theirs were not re-measured, so the
+four-to-one gap this decision rests on is no longer measured per request. The
+engine stays pinned: whichever wins on price, an unpinned engine lets a model
+change move the search back-end (`openrouter-api-findings.md` § The paid drift
+probes, by hand).
+
 ### The Supply Horizon
 
 **Measured 2026-08-04. This is a fact about supply, not a policy about rights.**
@@ -1088,7 +1131,7 @@ breached it on none, the worst being Demuth's "...And the Home of the Brave" at
 L\* 59.5 against a hand-tuned L\* 18.8. The full before-and-after is the table
 below; it is not repeated here.
 
-A near-white mat over a Mondrian is the exact failure `CORPUS_MAX_LIGHTNESS`
+A near-white mat over a Mondrian is the exact failure `REQUIREMENT_MAX_LIGHTNESS`
 exists to refuse: `test_mat_corpus.py`'s docstring records that two candidate
 models were rejected during probing for proposing one over a Rothko and a
 Mondrian. The bar was written to keep *models* out of that failure, and the
@@ -1127,7 +1170,7 @@ that produced the corpus says to do in doubt, and which avoids answering a vivid
 work with a grey. Swept over the whole RGB cube the worst realised lightness is
 L\* 45.2. No work among the operator's 40 reaches this path.
 
-`mat.py` clamps derived lightness to **`_DERIVED_LIGHTNESS_CEILING` (45.2)**, and
+`mat.py` clamps derived lightness to **`_ENFORCED_MAX_LIGHTNESS` (45.2)**, and
 that constant is **not a second copy of the corpus's ceiling** —
 `test_mat_corpus.py` derives the lightest mat from `all.json` and fails if the two
 disagree, so a corpus that gains a lighter mat cannot leave the engine enforcing a
@@ -1142,6 +1185,11 @@ bar the corpus no longer sets.
 > it led: someone reconciling code to this artifact greps, finds only the public
 > 50.0, and concludes the clamp should be 50 — restoring exactly the 4.8 L\* of
 > slack that let issue #115 ship.
+>
+> **Renamed 2026-12-14 (#120):** the two are now `REQUIREMENT_MAX_LIGHTNESS` (50.0,
+> the requirement's bar) and `_ENFORCED_MAX_LIGHTNESS` (45.2, the clamp). The old
+> public name read as the corpus's maximum, which is the other number. The note above
+> and the measurement below keep the names they had at the time.
 
 **What the fix bought, measured over the operator's own 40 pairs on 2026-08-11:**
 

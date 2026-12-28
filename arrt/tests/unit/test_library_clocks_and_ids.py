@@ -1,6 +1,6 @@
-"""The Library's two writing services stamp what they write by the clock and ids they were given.
+"""The Library's writing services stamp what they write by the clock and ids they were given.
 
-`CatalogueService` and `DiscoveryService` take a clock and an id source, each
+`CatalogueService`, `DiscoveryService` and `SpendService` take a clock and an id source, each
 defaulting to the machine's, so every construction site is unchanged and a test
 can say what time it is. Each case below is one writing method, called through
 the service with a clock that answers a different instant on every reading and
@@ -29,7 +29,8 @@ from fakes import stored_awaiting_approval
 
 from arrt import clock as ambient
 from arrt.library.services.catalogue import CatalogueService, FacetClaim
-from arrt.library.services.discovery import ChosenWork, DiscoveryService
+from arrt.library.services.discovery import ASKED_AGAIN_AFTER, ChosenWork, DiscoveryService
+from arrt.library.services.spend import SpendService
 from arrt.persistence.catalogue import WorkQuery
 from arrt.persistence.discovery_records import InitiatedBy, RunKind, SpendCategory, Verdict
 from arrt.persistence.records import (
@@ -38,6 +39,7 @@ from arrt.persistence.records import (
     FacetDerivation,
     FetchStatus,
     MatMethod,
+    RecordFacts,
     RenditionKind,
     RightsStatus,
     SourceClass,
@@ -76,6 +78,7 @@ class NamedIds:
 class Library:
     catalogue: CatalogueService
     discovery: DiscoveryService
+    spend: SpendService
     clock: TickingClock
     ids: NamedIds
 
@@ -87,13 +90,14 @@ def library(store, discovery_store) -> Library:
     return Library(
         catalogue=catalogue,
         discovery=DiscoveryService(discovery_store, catalogue, now=clock, mint_id=ids),
+        spend=SpendService(discovery_store, catalogue, now=clock, mint_id=ids),
         clock=clock,
         ids=ids,
     )
 
 
 def _everything(lib: Library) -> dict[tuple[str, str], Any]:
-    """Every record the two services write, keyed by its kind and id, read back from the stores."""
+    """Every record the services write, keyed by its kind and id, read back from the stores."""
     catalogue, discovery = lib.catalogue._store, lib.discovery._store
     held: dict[tuple[str, str], Any] = {}
 
@@ -105,7 +109,7 @@ def _everything(lib: Library) -> dict[tuple[str, str], Any]:
     artworks = catalogue.list_artworks(WorkQuery(), limit=1000, offset=0).artworks
     keep(artworks)
     for artwork in artworks:
-        keep(catalogue.list_facets(artwork.id))
+        keep(catalogue.list_facet_rows(artwork.id))
         keep(catalogue.list_sources(artwork.id))
         keep(catalogue.list_renditions(artwork.id))
         keep(catalogue.list_mat_colors(artwork.id))
@@ -121,11 +125,25 @@ def _everything(lib: Library) -> dict[tuple[str, str], Any]:
             keep(discovery.list_candidate_images(work.id))
     keep(discovery.list_spend_records())
     keep(discovery.list_affinities())
+    # Held under the work's or artist's id: neither record has an id of its own.
+    for subject in (*catalogue.list_artists(), *artworks):
+        for record in (catalogue.get_work_note(subject.id), catalogue.get_fact_lookup(subject.id)):
+            if record is not None:
+                held[(type(record).__name__, subject.id)] = record
     return held
 
 
+#: The times written of something still to come, each with how long after the act it is.
+_LATER = {"search_due_at": ASKED_AGAIN_AFTER[0]}
+
+
 def _times(record: Any) -> dict[str, datetime]:
-    return {f.name: getattr(record, f.name) for f in dataclasses.fields(record) if isinstance(getattr(record, f.name), datetime)}
+    """Each time the record holds, one still to come told as the instant it was counted from."""
+    return {
+        f.name: getattr(record, f.name) - _LATER.get(f.name, timedelta(0))
+        for f in dataclasses.fields(record)
+        if isinstance(getattr(record, f.name), datetime)
+    }
 
 
 @dataclass
@@ -150,7 +168,7 @@ def _act(lib: Library, act: Callable[[], object]) -> tuple[Written, list[datetim
         if earlier == record:
             continue
         kinds.add(key[0])
-        if earlier is None:
+        if earlier is None and hasattr(record, "id"):
             new_ids.add(record.id)
         old_times = {} if earlier is None else _times(earlier)
         for name, value in _times(record).items():
@@ -212,7 +230,9 @@ def _found_work(lib: Library, *, artist: str | None = None, images: int = 1) -> 
             provider="artic",
             source_class=SourceClass.INSTITUTIONAL,
             acquisition_method=AcquisitionMethod.DEZOOMIFY,
-            confidence=0.9,
+            # Sure enough that a work asked to be kept is accepted on it.
+            confidence=0.95,
+            shows_picture=True,
             estimated_width=6000,
             estimated_height=4000,
             rights_status=RightsStatus.PUBLIC_DOMAIN,
@@ -266,6 +286,12 @@ def _replace_sourced_facets(lib: Library) -> Act:
     return lambda: lib.catalogue.replace_sourced_facets(work, source_note="artic", claims=claims)
 
 
+def _replace_inferred_facets(lib: Library) -> Act:
+    work = _work(lib)
+    claims = [FacetClaim(kind=VocabularyKind.PALETTE, value="Blue"), FacetClaim(kind=VocabularyKind.PALETTE, value="Vivid")]
+    return lambda: lib.catalogue.replace_inferred_facets(work, source_note="palette from the image, rule 1", claims=claims)
+
+
 def _add_source(lib: Library) -> Act:
     work = _work(lib)
     return lambda: lib.catalogue.add_source(
@@ -313,6 +339,41 @@ def _record_mat_color(lib: Library) -> Act:
     return lambda: lib.catalogue.record_mat_color(artwork_id=work, hex_rgb="#c8c0b0", method=MatMethod.MANUAL)
 
 
+def _fill_work(lib: Library) -> Act:
+    work = _work(lib)
+    facts = RecordFacts(medium="Oil on canvas")
+    return lambda: lib.catalogue.fill_work(work, facts, sources=["https://museum.example/nighthawks"])
+
+
+def _fill_artist(lib: Library) -> Act:
+    artist = lib.catalogue.add_artist(name="Edward Hopper").id
+    return lambda: lib.catalogue.fill_artist(artist, RecordFacts(born=1882))
+
+
+def _set_note(lib: Library) -> Act:
+    work = _work(lib)
+    return lambda: lib.catalogue.set_note(work, "Seen in Chicago.")
+
+
+def _keep_a_settled_work(lib: Library) -> Act:
+    """The asking that accepts at once, so it writes a work, its source and the decision's time."""
+    work = _found_work(lib, artist="Edward Hopper")
+    lib.discovery.record_resolution(work)
+    return lambda: lib.discovery.keep(work)
+
+
+def _find_a_museum_silent(lib: Library) -> Act:
+    (work,) = lib.discovery.list_candidate_works(_get_run(lib))
+    lib.discovery.keep(work.id)
+    return lambda: lib.discovery.keep_not_asked(work.id, sources=["commons"])
+
+
+def _resolve_a_kept_work(lib: Library) -> Act:
+    work = _found_work(lib, artist="Edward Hopper")
+    lib.discovery.keep(work)
+    return lambda: lib.discovery.record_resolution(work)
+
+
 def _start_discovery_run(lib: Library) -> Act:
     return lambda: _discovery_run(lib)
 
@@ -328,9 +389,7 @@ def _start_resolve_run(lib: Library) -> Act:
 
 def _propose_work(lib: Library) -> Act:
     run = _discovery_run(lib)
-    return lambda: lib.discovery.propose_work(
-        run_id=run, proposed_title="Automat", rationale="A night scene.", work_dedup_key="hopper::automat"
-    )
+    return lambda: lib.discovery.propose_work(run_id=run, proposed_title="Automat", rationale="A night scene.")
 
 
 def _offer_work(lib: Library) -> Act:
@@ -341,7 +400,6 @@ def _offer_work(lib: Library) -> Act:
         title="Automat",
         artist="Edward Hopper",
         rationale="By an artist you asked for.",
-        work_dedup_key="hopper::automat",
         offered_for_artist="Edward Hopper",
         offered_artist_matched=1,
         offered_by="artic",
@@ -392,7 +450,7 @@ def _want_turning_down(lib: Library) -> Act:
 
 
 def _record_spend(lib: Library) -> Act:
-    return lambda: lib.discovery.record_spend(category=SpendCategory.MAT_COLOR_VISION, cost_usd=Decimal("0.01"))
+    return lambda: lib.spend.record_spend(category=SpendCategory.MAT_COLOR_VISION, cost_usd=Decimal("0.01"))
 
 
 def _complete_run(lib: Library) -> Act:
@@ -438,11 +496,18 @@ CASES: dict[str, tuple[Callable[[Library], Act], bool, bool]] = {
     "catalogue.record_event": (_record_event, True, True),
     "catalogue.record_facet": (_record_facet, True, True),
     "catalogue.replace_sourced_facets": (_replace_sourced_facets, True, True),
+    "catalogue.replace_inferred_facets": (_replace_inferred_facets, True, True),
     "catalogue.add_source": (_add_source, False, True),
     "catalogue.record_fetch": (_record_fetch, True, False),
     "catalogue.record_original": (_record_original, False, True),
     "catalogue.record_rendition": (_record_rendition, True, True),
     "catalogue.record_mat_color": (_record_mat_color, True, True),
+    "catalogue.fill_work": (_fill_work, True, False),
+    "catalogue.fill_artist": (_fill_artist, True, False),
+    "catalogue.set_note": (_set_note, True, False),
+    "discovery.keep": (_keep_a_settled_work, True, True),
+    "discovery.keep_not_asked": (_find_a_museum_silent, True, False),
+    "discovery.record_resolution": (_resolve_a_kept_work, True, True),
     "discovery.start_discovery_run": (_start_discovery_run, True, True),
     "discovery.start_get_run": (_start_get_run, True, True),
     "discovery.start_resolve_run": (_start_resolve_run, True, True),
@@ -454,7 +519,7 @@ CASES: dict[str, tuple[Callable[[Library], Act], bool, bool]] = {
     "discovery.set_verdict rejected, writing an observed affinity": (_reject_the_fifth_work_of_an_artist, True, True),
     "discovery.reject_image": (_reject_alternate, True, False),
     "discovery.want turning down": (_want_turning_down, True, False),
-    "discovery.record_spend": (_record_spend, True, True),
+    "spend.record_spend": (_record_spend, True, True),
     "discovery.complete_run": (_complete_run, True, True),
     "discovery.fail_run": (_fail_run, True, True),
     "discovery.halt_run_for_budget": (_halt_run_for_budget, True, True),
@@ -462,7 +527,11 @@ CASES: dict[str, tuple[Callable[[Library], Act], bool, bool]] = {
     "discovery.decline_run": (_decline_run, True, True),
     "discovery.reconcile": (_reconcile, True, True),
     # A reading, not a writer: what "this month" is for the ledger, by the clock it is stamped with.
-    "discovery.now": (lambda lib: lib.discovery.now, False, False),
+    "spend.now": (lambda lib: lib.spend.now, False, False),
+    # A reading too: which searches are owed by now.
+    "discovery.kept_works_due": (lambda lib: lib.discovery.kept_works_due, False, False),
+    "discovery.kept_works_at_start": (lambda lib: lib.discovery.kept_works_at_start, False, False),
+    "discovery.promise_those_left_alone": (lambda lib: lib.discovery.promise_those_left_alone, False, False),
 }
 
 
@@ -493,21 +562,33 @@ _WRITES = ("self._now", "self._mint_id", "self._ended(", "self._end_active(", "s
 
 
 def test_the_cases_cover_every_public_writer_that_mints_or_stamps():
-    """A writer added to either service that reads the clock or mints an id needs a case here.
+    """A writer added to any of these services that reads the clock or mints an id needs a case here.
 
     Read from the source of each service: a public method whose body (or a private
     helper only it reaches) calls `self._now` or `self._mint_id` is named in `CASES`.
     """
     import inspect
+    import re
 
     named = {case.split(" ")[0] for case in CASES}
     missing: list[str] = []
-    for prefix, cls in (("catalogue", CatalogueService), ("discovery", DiscoveryService)):
-        for name, member in inspect.getmembers(cls, inspect.isfunction):
+    for prefix, cls in (("catalogue", CatalogueService), ("discovery", DiscoveryService), ("spend", SpendService)):
+        members = dict(inspect.getmembers(cls, inspect.isfunction))
+        for name, member in members.items():
             if name.startswith("_"):
                 continue
-            body = inspect.getsource(member)
-            if any(marker in body for marker in _WRITES) and f"{prefix}.{name}" not in named:
+            # The public body and every private helper of the class it reaches,
+            # followed transitively: a writer whose stamp moved into a shared
+            # helper is still a writer.
+            bodies, seen, todo = [], set(), [member]
+            while todo:
+                body = inspect.getsource(todo.pop())
+                bodies.append(body)
+                for helper in re.findall(r"self\.(_[a-z]\w*)\(", body):
+                    if helper not in seen and helper in members and helper not in ("_now", "_mint_id"):
+                        seen.add(helper)
+                        todo.append(members[helper])
+            if any(marker in body for body in bodies for marker in _WRITES) and f"{prefix}.{name}" not in named:
                 missing.append(f"{prefix}.{name}")
     assert not missing, f"writers with no case: {missing}"
 

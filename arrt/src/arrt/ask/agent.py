@@ -42,7 +42,7 @@ from arrt import clock as ambient
 from arrt.ask.cards import cards_for
 from arrt.ask.prompt import ASK_SCOPE, ask_system
 from arrt.library.discovery.openrouter import budget_spent, names_the_key_limit
-from arrt.library.services.discovery import SpendTotal
+from arrt.library.services.spend import SpendTotal
 from arrt.mcp.envelope import IMAGE_BLOCKS
 from arrt.mcp.registry import HELP_ACTION
 from arrt.mcp.server import tool_definitions
@@ -590,10 +590,10 @@ _SAID: Final[Mapping[tuple[str, str], str]] = {
     ("art_discovery", "similar_artists"): "Finding artists like them",
     ("art_discovery", "work"): "Reading a work's entry on Wikidata",
     ("art_discovery", "topic"): "Reading a topic's works and artists",
-    ("art_catalogue", "list"): "Looking through your library",
-    ("art_catalogue", "get"): "Reading a work in your library",
-    ("art_catalogue", "topics"): "Looking at your library's topics",
-    ("art_catalogue", "topic"): "Looking at a topic in your library",
+    ("art_catalogue", "list"): "Looking through your collection",
+    ("art_catalogue", "get"): "Reading a work in your collection",
+    ("art_catalogue", "topics"): "Looking at your collection's topics",
+    ("art_catalogue", "topic"): "Looking at a topic in your collection",
     ("art_taste", "list"): "Reading your taste",
     ("art_taste", "set"): "Recording your taste: {sentiment} “{value}”",
 }

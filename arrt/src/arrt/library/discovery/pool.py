@@ -70,7 +70,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Final, Protocol
 
@@ -84,6 +84,7 @@ from arrt.library.discovery.images import (
     ImageQueryUnanswerable,
     ImageSearchFailure,
     LinkGone,
+    asked_to_wait,
     offers_images,
 )
 from arrt.library.sources.loading import (
@@ -129,11 +130,12 @@ class SourcesNotAsked(ImageSearchFailure):
 
     `sources` names them, by plugin id, so a caller counting which source a run
     could not ask (`DiscoveryRunner`) need not read it out of a sentence. The
-    message names the museums.
+    message names the museums. `retry_after` is the longest any of them asked to
+    be left alone for.
     """
 
-    def __init__(self, message: str, *, sources: Sequence[str]) -> None:
-        super().__init__(message)
+    def __init__(self, message: str, *, sources: Sequence[str], retry_after: timedelta | None = None) -> None:
+        super().__init__(message, retry_after=retry_after)
         self.sources: tuple[str, ...] = tuple(sources)
 
 
@@ -175,6 +177,8 @@ class PoolAnswer:
     #: might hold is in doubt as it is for `unreachable`, and its next pass waits
     #: for them (`SourceSearch`).
     owed: tuple[str, ...] = ()
+    #: The longest any source in `unreachable` asked to be left alone for, where one did.
+    retry_after: timedelta | None = None
 
 
 class AskOutcome(StrEnum):
@@ -219,6 +223,8 @@ class SourceAnswer:
     #: When it was not asked because it still owes other works answers
     #: (`StillAsking`), how many it owes; 0 otherwise.
     still_asking: int = 0
+    #: How long it asked to be left alone, when it could not be asked and said so.
+    retry_after: timedelta | None = None
 
 
 #: What the record keeps for each of the pool's answers. Checked complete at
@@ -403,6 +409,7 @@ class ImageSourcePool:
                 # and counting it would keep a work waiting that every source
                 # of images has answered for.
                 (unreachable if answer.offers_images else pages_only).append(answer.provider)
+        longest = _longest_wait(answers, unreachable)
         owed_images = [name for name in self.image_providers if name in owed]
         if not answered:
             # No source of images answered. Nothing is known about the work, so
@@ -411,7 +418,9 @@ class ImageSourcePool:
             # search of the work finds them again.
             if unreachable or owed_images:
                 raise SourcesNotAsked(
-                    _not_asked(unreachable, owed_images, self._window, self.museum), sources=[*unreachable, *owed_images]
+                    _not_asked(unreachable, owed_images, self._window, self.museum),
+                    sources=[*unreachable, *owed_images],
+                    retry_after=longest,
                 )
             cannot = [
                 *(f"{self.museum(name)} cannot" for name in declined),
@@ -424,6 +433,7 @@ class ImageSourcePool:
             pages=tuple(pages),
             gone=tuple(gone),
             owed=tuple(owed_images),
+            retry_after=longest,
         )
 
     def _every_answer(self, query: ImageQuery, work_id: str | None) -> tuple[list[SourceAnswer], frozenset[str]]:
@@ -639,6 +649,7 @@ class ImageSourcePool:
         images: list[FoundImage] = []
         pages: list[FoundPage] = []
         offers = offers_images(source)
+        wait: timedelta | None = None
         try:
             for found in source.find_images(query):
                 if isinstance(found, FoundPage):
@@ -656,6 +667,8 @@ class ImageSourcePool:
                 failure=str(exc),
                 not_asked=True,
                 still_asking=exc.owed if isinstance(exc, StillAsking) else 0,
+                # What it asked for on another work of this pass holds for this one.
+                retry_after=exc.retry_after,
             )
         except ImageQueryUnanswerable:
             outcome, failure = AskOutcome.DECLINED, None
@@ -664,6 +677,8 @@ class ImageSourcePool:
             outcome, failure = AskOutcome.LINK_GONE, str(exc)
         except ImageSearchFailure as exc:
             outcome, failure = AskOutcome.UNREACHABLE, str(exc)
+            # The host's own containment hands on what a plugin set, whatever it is.
+            wait = asked_to_wait(exc)
         else:
             outcome, failure = AskOutcome.ANSWERED, None
         return SourceAnswer(
@@ -673,6 +688,7 @@ class ImageSourcePool:
             images=tuple(images),
             pages=tuple(pages),
             failure=failure,
+            retry_after=wait,
         )
 
     def wait_for_runs(self, provider: str, *, timeout: float) -> bool:
@@ -761,6 +777,12 @@ class ImageSourcePool:
             raise ValueError(
                 f"No image source named {provider!r} is wired; the sources are {', '.join(self.providers)}."
             ) from None
+
+
+def _longest_wait(answers: Sequence[SourceAnswer], unreachable: Sequence[str]) -> timedelta | None:
+    """The longest any of these sources asked to be left alone for, or None where none did."""
+    asked = (answer.retry_after for answer in answers if answer.provider in unreachable)
+    return max((wait for wait in asked if wait is not None), default=None)
 
 
 def _journal_unasked(answer: SourceAnswer, query: ImageQuery) -> None:

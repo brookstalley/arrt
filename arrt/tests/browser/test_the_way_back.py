@@ -3,7 +3,7 @@
 `information-architecture.md` § Direction rules that a back link "returns to the
 page it was opened from". It was once built for a Work opened from a list and nothing else: a work
 opened from Dalí's page said "← Artists", an artist opened from a work said
-"← Artworks", and a work opened from search results lost the query. The
+"← Works", and a work opened from search results lost the query. The
 browser's Back was right every time, so the two disagreed.
 
 An address naming nothing once left the
@@ -22,7 +22,8 @@ pytest.importorskip(
 
 from playwright.sync_api import expect
 
-BACK = "#view > p:first-child a"
+#: First on the page, or in the room that opens it (a theme's cover, `core/room.js`).
+BACK = ":is(#view, #view > .room:first-child) > p:first-child a"
 
 
 def back_link(ui):
@@ -53,7 +54,7 @@ def a_theme_holding_it(services, pablum):
 
 def test_a_work_opened_from_an_artist_returns_to_that_artist(ui, varo, pablum):
     ui.open(f"#artist/{varo.id}")
-    ui.page.click(f"#view a:text-is('{pablum.title}')")
+    ui.page.click(f"#view .hang a:has-text('{pablum.title}')")
     ui.page.wait_for_function("() => document.title === 'Celestial Pablum - Arrt'")
 
     back = back_link(ui)
@@ -123,7 +124,7 @@ def test_a_page_opened_from_a_link_elsewhere_still_names_where_it_returns(ui, va
 
 def test_a_page_opened_cold_returns_to_its_index(ui, pablum):
     ui.open(f"#work/{pablum.id}")
-    expect(back_link(ui)).to_have_text("← Artworks", use_inner_text=True)
+    expect(back_link(ui)).to_have_text("← Works", use_inner_text=True)
 
 
 # -- an address that names nothing -------------------------------------------------------
@@ -134,7 +135,7 @@ DEAD = "00000000-0000-4000-8000-000000000000"
 @pytest.mark.parametrize(
     ("address", "index"),
     [
-        (f"#work/{DEAD}", "Artworks"),
+        (f"#work/{DEAD}", "Works"),
         (f"#artist/{DEAD}", "Artists"),
         (f"#theme/{DEAD}", "Themes"),
     ],
@@ -172,7 +173,7 @@ def test_a_topic_opened_from_a_work_returns_to_that_work(ui, a_wintry_work):
     ui.open(f"#work/{a_wintry_work.id}")
     ui.page.click("#view dl.facets a:text-is('winter')")
     # The address changes, and the router titles the page "Topic", before the
-    # topic paints, while the work's own way back ("← Artworks") still satisfies
+    # topic paints, while the work's own way back ("← Works") still satisfies
     # `back_link`; so wait for the topic's own name, as every other arrival here
     # waits on its destination's title.
     ui.page.wait_for_function("() => document.title === 'Winter - Arrt'")
@@ -185,7 +186,8 @@ def test_a_topic_opened_from_a_work_returns_to_that_work(ui, a_wintry_work):
 
 def test_a_work_opened_from_a_topic_returns_to_that_topic(ui, a_wintry_work):
     ui.open(f"#topic/{WINTER}")
-    ui.page.click(f"#view a:text-is('{a_wintry_work.title}')")
+    # The name of the room's own picture, which this work is; the way back is the same from either.
+    ui.page.locator("#view .hang").get_by_role("link", name=a_wintry_work.title).click()
     ui.page.wait_for_function("() => document.title === 'Celestial Pablum - Arrt'")
 
     expect(ui.page).to_have_url(re.compile(re.escape(f"from=topic%2F{WINTER}")))
@@ -233,7 +235,7 @@ def test_a_failed_repaint_of_the_page_showing_keeps_it(ui, pablum, varo):
     leaves the page the curator was reading.
 
     The Work page with its opener changed is the same work, so the router
-    repaints rather than arrives (Artworks would not do: it clears its own grid
+    repaints rather than arrives (Works would not do: it clears its own grid
     before it reads, whatever the router does).
     """
     ui.open(f"#work/{pablum.id}")

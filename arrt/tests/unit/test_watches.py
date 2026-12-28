@@ -9,11 +9,14 @@ from decimal import Decimal
 import pytest
 
 from arrt import clock as ambient
+from arrt.library.services.catalogue import CatalogueService
 from arrt.library.services.settings import Cadence, SettingsService
+from arrt.library.services.spend import SpendService
 from arrt.library.services.unattended import Refusal, UnattendedAllowance
 from arrt.library.services.watches import MAX_INTENT_CHARS, RETRY_AFTER, WatchRefusal, WatchService
 from arrt.persistence.discovery_records import DiscoveryRun, InitiatedBy, RunKind, RunStatus
 from arrt.persistence.file import open_catalogue_file
+from arrt.persistence.sqlite import SqliteCatalogue
 from arrt.persistence.sqlite_discovery import SqliteDiscovery
 from arrt.services.errors import ServiceError
 
@@ -59,10 +62,15 @@ def watches(discovery, settings, clock, working) -> WatchService:
     return WatchService(
         discovery,
         settings,
-        UnattendedAllowance(settings, discovery, has_key=True, now=clock),
+        UnattendedAllowance(settings, _spend_over(discovery), has_key=True, now=clock),
         working_on=lambda run_id: run_id in working,
         now=clock,
     )
+
+
+def _spend_over(discovery: SqliteDiscovery) -> SpendService:
+    """The ledger over this file, which the allowance reads a Watch's spend through."""
+    return SpendService(discovery, CatalogueService(SqliteCatalogue(discovery._store)))
 
 
 def allowance(settings: SettingsService, amount: str) -> None:
@@ -271,7 +279,10 @@ def test_a_catalogue_file_from_before_watches_opens_and_gains_the_table_and_the_
         assert discovery.get_run("before").watch_id is None
         settings = SettingsService(discovery)
         service = WatchService(
-            discovery, settings, UnattendedAllowance(settings, discovery, has_key=True), working_on=lambda _run_id: False
+            discovery,
+            settings,
+            UnattendedAllowance(settings, _spend_over(discovery), has_key=True),
+            working_on=lambda _run_id: False,
         )
         written = service.create(intent_text=WORDS, surface=InitiatedBy.WEB_UI)
         assert service.list() == [written]

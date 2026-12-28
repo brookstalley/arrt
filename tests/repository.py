@@ -1,7 +1,7 @@
 """What the guards that scan this repository share: its projects, and how CI runs pytest.
 
-A project is a directory holding a tracked `pyproject.toml`, the root's own
-aside. Derived rather than listed, so a project that leaves the repository
+A project is a directory holding a `pyproject.toml` this checkout carries
+(`checkout_files`), the root's own aside. Derived rather than listed, so a project that leaves the repository
 leaves every scan with it, and a new one joins them without an edit.
 """
 
@@ -15,26 +15,39 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 @functools.cache
-def tracked_files() -> tuple[str, ...]:
-    """Every file git tracks in this checkout, listed once for the whole process.
+def checkout_files(root: pathlib.Path = ROOT) -> tuple[str, ...]:
+    """Every file a commit of this checkout would carry: tracked, or untracked and not ignored, and on disk.
 
-    **The one place the guards ask git what this checkout tracks.** Each guard that
-    scans the tracked files reads this list, so the question is put once per process
-    and not once per guard, and a runner that cannot reuse a guard's result for a
-    read of this checkout's own index has one site to name.
+    **The one place the guards ask git which files this checkout holds.** Each guard
+    that scans the repository's files reads this list, so the question is put once
+    per process and not once per guard, and a runner that cannot reuse a guard's
+    result for a read of this checkout's own git state has one site to name.
+
+    Untracked files are listed because CI checks what is committed, and a file not
+    yet staged is committed by the next `git add`: a guard that read the index alone
+    passed here on a file CI then refused. Ignored files are not, by git's own
+    rules, since no commit carries them. A tracked file deleted from the working tree
+    is dropped, because the guards read each file they are given.
+
+    `root` is for a test's own repository, which is read through `git_in`; this
+    checkout is read as the machine configures git.
     """
-    listed = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True, text=True).stdout
-    return tuple(name for name in listed.split("\0") if name)
+    listing = ("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    if root == ROOT:
+        listed = subprocess.run(["git", *listing], cwd=ROOT, capture_output=True, check=True, text=True).stdout
+    else:
+        listed = git_in(root, *listing).stdout
+    return tuple(name for name in listed.split("\0") if name and (root / name).exists())
 
 
-def projects() -> list[str]:
+def projects(root: pathlib.Path = ROOT) -> list[str]:
     """Each project's directory, relative to the repository root. Never empty: a scan over none checks nothing."""
     found = sorted(
         str(pathlib.PurePosixPath(name).parent)
-        for name in tracked_files()
+        for name in checkout_files(root)
         if name.endswith("pyproject.toml") and name != "pyproject.toml"
     )
-    assert found, "no project's pyproject.toml is tracked; a scan over the projects would cover nothing"
+    assert found, "no project's pyproject.toml is in the checkout; a scan over the projects would cover nothing"
     return found
 
 
@@ -60,7 +73,7 @@ def git_in(repository: pathlib.Path, *arguments: str, check: bool = True) -> "su
     it makes is dated is fixed, so what it does is the same on every machine and at
     every moment. Only the variables that name another repository are shed, not every
     `GIT_*`: that would shed the isolation with them. Never for this checkout, which
-    is read as the machine configures git (`tracked_files`).
+    is read as the machine configures git (`checkout_files`).
     """
     environment = {name: value for name, value in os.environ.items() if name not in _POINTS_ELSEWHERE}
     environment.update(
@@ -89,7 +102,7 @@ def projects_present() -> list[str]:
     reuses none of their results. The tree is what a runner is shipped, so this
     names every project it carries; a test that parametrises over it also checks,
     inside the test, that it covers `projects()`, since a project nested deeper or
-    present here but untracked is where the two part.
+    present here but ignored is where the two part.
     """
     return sorted(path.parent.name for path in ROOT.glob("*/pyproject.toml"))
 

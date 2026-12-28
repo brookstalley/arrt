@@ -6,7 +6,7 @@ depends_on:
   - artifact: architecture
   - artifact: data-model
 last_validated: null
-status: program — direction ratified 2026-09-30; waves 0 to 5 closed (4f shipped in v0.7.0), wave 6+ open, and the store split (#216) has no wave (ruling 9 of 2026-11-19)
+status: program — direction ratified 2026-09-30; waves 0 to 5 closed (4f shipped in v0.7.0), wave 6+ open, and the store split has no wave or open item (ruling 9 of 2026-11-19; #216 closed 2026-12-22)
 ---
 
 # Re-architecture: a library, its programming, and players
@@ -160,7 +160,8 @@ a ruling under the existing thin-binding norm, not a norm of its own.
    ones that no longer resolve. Today two foreign keys cross it:
    `theme_memberships.artwork_id` and `directives.pinned_work_id`, both pointing
    at `artworks`. *(Wave 4g, 2026-10-10: the directives table is dropped; the
-   one left is `theme_memberships.artwork_id`, for #216.)*
+   one left is `theme_memberships.artwork_id`. #216, the store split that would
+   have removed it, was closed on 2026-12-22 without it, by ruling 9 of 2026-11-19.)*
 4. **The Library announces changes, and Programming never polls Library tables.**
    In-process events such as `work.accepted`, `work.archived`,
    `work.image_changed` and `work.mat_changed` drive manifest rebuilds and pin
@@ -484,10 +485,13 @@ whose wall it hangs on? If so, it is a Library facet.
 
 - **Library facets already exist** as `WorkFacet` (`data-model.md`), with the
   closed `VocabularyKind` shared with taste (`artist | movement | era | subject |
-  medium | palette`) and each row marked `sourced` or `inferred`. **Nothing
-  writes them yet**, so every smart playlist below depends on a pipeline that
-  does not exist. Filling them means mapping museum fields and inferring the
-  rest with paid model calls, and museum fields rarely copy across unchanged.
+  medium | palette`) and each row marked `sourced` or `inferred`. **What fills
+  them** is in `data-model.md` § WorkFacet: the topic sweep writes movement,
+  era, subject and medium from Wikidata, the artist facet is derived from the
+  catalogue, and the palette is read from each work's image. Mapping museum
+  fields and inferring the rest with paid model calls are not built, and museum
+  fields rarely copy across unchanged, so smart playlists over those still wait
+  on a pipeline that does not exist.
   That needs its own requirements cycle, and wave 6+ schedules it ahead of smart
   playlists.
 - **The line is not objective versus subjective.** Taste (`Affinity`) is
@@ -695,7 +699,7 @@ decided, are in `.prawduct/artifacts/archive/re-architecture-closed-waves.md`. W
 | **4: schema major 2** | 4a to 4e and 4g by 2026-10-10; 4f, scenes and staging, shipped in v0.7.0 (`build-plan-wave-4f-scenes.md`) | The presentation master and the quality profile; each Player composing its own mat; the schedule, wall settings and scenes in manifest major 2, the only major served. |
 | **5: split the repos** | 2026-10-27 (`build-plan-wave-5-split.md`) | Arrt Player in [brookstalley/arrt-player](https://github.com/brookstalley/arrt-player), with its history; the contract as the `arrt-contract` package, which Arrt Player pins by tag. |
 
-**The store split (#216) has no wave.** Ruling 9 of 2026-11-19
+**The store split has no wave, and no open item** (#216 was closed on 2026-12-22, citing the ruling). Ruling 9 of 2026-11-19
 (`owner-rulings.md`): a Library/Programming split is not a requirement now, so
 rule 3's two SQLite files are not built toward. The seam rules already built and
 guarded stand as they are (§ Seam 1).
@@ -716,7 +720,7 @@ rebuilt in this program:
 | 13A, 13B | The label on the panel, and the wall surviving a television power-cycle unattended | Arrt Player. The label code is built and is carried as it stands. The unattended power-cycle check becomes an acceptance check on the Player once it pulls over HTTP (wave 3). |
 | 24 | Measure what the set's power keys do, before any code presses them | Arrt Player power control (wave 6+). `arrt-player:tools/power_probe.py` already exists and is the instrument. |
 | 25, 27 | A three-way power reading, a channel that can press, and a heartbeat that says why | Arrt Player power control (wave 6+). The heartbeat's reason travels in the HTTP heartbeat. |
-| 26 | When the wall may wake and must go dark, and the guardrails against fighting the household | Split: the dark hours are gaps in Programming's schedule (wave 4); the guardrails are Arrt Player power control (wave 6+). |
+| 26 | When the wall may wake and must go dark, and the guardrails against fighting the household | Split: the dark hours are gaps in Programming's schedule, built 2026-12-23 (a wall's dark hours in the household's time zone, `player-contract.md` § Time); the guardrails are Arrt Player power control (wave 6+). |
 | 20 | Backup and restore, and retiring legacy | Backup and restore: wave 3, on NAS storage. Legacy retirement: wave 5. |
 
 `nonfunctional-requirements.md`'s power norm (§ The television belongs to

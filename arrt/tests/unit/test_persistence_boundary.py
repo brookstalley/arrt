@@ -159,6 +159,22 @@ _MAY_REACH_THE_NETWORK = {
     # reads records, image services and previews. `urllib.parse` comes with it, to
     # read an object number out of a record URL.
     "arrt.library.sources.rijksmuseum",
+    # Cleveland's client, beside the Rijksmuseum's: it asks the museum's search and
+    # reads records and previews. `urllib.parse` comes with it, to read an accession
+    # out of a record URL or a page.
+    "arrt.library.sources.cleveland",
+    # The V&A's client, beside Cleveland's: it asks the museum's search and reads
+    # records, image services and previews. `urllib.parse` comes with it, to read a
+    # system number out of a record URL or a page.
+    "arrt.library.sources.vam",
+    # The Smithsonian's client, beside the Rijksmuseum's: it asks the Open Access API's
+    # search and records, and reads image heads and previews. `urllib.parse` comes with
+    # it, to read a record id out of a page.
+    "arrt.library.sources.smithsonian",
+    # The bounded image reads every museum client above makes its previews and image
+    # heads through, on the plugin's own client. `urllib.parse` comes with it, to cut
+    # a URL to its address for a log line.
+    "arrt.library.sources.previews",
     # The picture store. `urllib.parse` only, to normalise a source image URL into
     # the key a kept picture is filed under; the fetch goes through the source's
     # own `fetch_preview`, never through this module.
@@ -168,6 +184,13 @@ _MAY_REACH_THE_NETWORK = {
     # clients. The identity service above it takes a `Registry`, so the matching
     # rules are exercised against stated answers and never against the service.
     "arrt.library.registry.wikidata",
+    # The Wikipedia client, on the far side of `Encyclopedia` in the same
+    # arrangement: the sweep that asks it is handed one, or none.
+    "arrt.library.registry.wikipedia",
+    # The reader of a Commons picture's small copy, on the far side of `SmallPictures`:
+    # the service that takes a mat from it is handed one, or none. It names the three
+    # hosts it may ask, and checks each redirect against them.
+    "arrt.library.registry.pictures",
     # `urllib.parse` only, for reading identifiers out of legacy filenames. No
     # request is made; the module is listed because the guard matches on the
     # top-level name rather than pretending to know which submodule is inert.

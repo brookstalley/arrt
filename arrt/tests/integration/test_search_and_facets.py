@@ -242,6 +242,18 @@ class TestTheHttpSurface:
             "Surrealism": 1,
         }
 
+    def test_the_artist_rail_is_read_from_who_made_each_work(self, faceted_http):
+        """No artist facet is written anywhere in this catalogue; the rail derives it from each work's artist."""
+        payload = faceted_http.get("/api/works").raise_for_status().json()
+        artist = next(group for group in payload["facets"] if group["kind"] == "artist")
+
+        assert {option["value"]: option["count"] for option in artist["options"]} == {
+            "Charles Demuth": 1,
+            "Salvador Dalí": 1,
+        }
+        chosen = faceted_http.get("/api/works", params={"artist": "Salvador Dalí"}).raise_for_status().json()
+        assert [work["title"] for work in chosen["works"]] == ["The Persistence of Memory"]
+
     def test_a_repeated_parameter_means_either(self, faceted_http):
         payload = (
             faceted_http.get("/api/works", params=[("movement", "Realism"), ("movement", "Surrealism")]).raise_for_status().json()
@@ -382,7 +394,7 @@ class TestSearchIgnoresAccentsAndCase:
         assert self.titles(folded_http, "goldoil") == []
 
     def test_one_artists_works_by_their_catalogue_id_with_counts_to_match(self, folded_http, seeded_service):
-        """The Artist page's *In your library*: by the work's own link to its artist, not by the facet."""
+        """The Artist page's *In your collection*: by the work's own link to its artist, not by the facet."""
         entries = seeded_service.list_artworks().entries
         dali = next(entry.artwork for entry in entries if entry.artwork.title == "The Persistence of Memory")
 

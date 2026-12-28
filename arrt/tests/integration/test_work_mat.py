@@ -14,7 +14,7 @@ import inspect
 import httpx
 import pytest
 
-from arrt.http import api as http_api
+from arrt.http.routes.works import set_work_mat
 from arrt.library.acquisition.mat import MAT_PRESETS, derive
 from arrt.mcp import bindings
 from arrt.mcp.server import dispatch
@@ -167,7 +167,7 @@ def _body(function) -> ast.FunctionDef:
     return node
 
 
-@pytest.mark.parametrize("binding", [http_api.set_work_mat, bindings._set_mat_color], ids=lambda f: f.__module__)
+@pytest.mark.parametrize("binding", [set_work_mat, bindings._set_mat_color], ids=lambda f: f.__module__)
 def test_neither_binding_judges_the_mat_choice_itself(binding):
     """Each binding maps its arguments onto the one act and refuses nothing of its own (the thin-binding norm).
 
@@ -191,7 +191,7 @@ def test_neither_binding_judges_the_mat_choice_itself(binding):
 
 def test_the_http_binding_cannot_ask_the_paid_model():
     """HTTP cannot ask the model: its choice is built with no fallback, so naming nothing is refused."""
-    body = _body(http_api.set_work_mat)
+    body = _body(set_work_mat)
     named = [
         node
         for node in ast.walk(body)
@@ -200,7 +200,7 @@ def test_the_http_binding_cannot_ask_the_paid_model():
 
     assert len(named) == 1, "set_work_mat builds its choice once, through MatRequest.named"
     assert "otherwise" not in {keyword.arg for keyword in named[0].keywords}
-    assert "MODEL" not in inspect.getsource(http_api.set_work_mat)
+    assert "MODEL" not in inspect.getsource(set_work_mat)
 
 
 def test_an_unknown_preset_is_refused_by_name(http, service, held):

@@ -39,6 +39,8 @@ from arrt.http import api, ask, pages, player
 from arrt.http.hosts import HostGuard
 from arrt.library.acquisition.queue import start_acquisition_queue
 from arrt.library.heresay.sender import Sender
+from arrt.library.services.fact_sweep import start_fact_sweep
+from arrt.library.services.finds import start_finds
 from arrt.library.services.scheduler import start_scheduler
 from arrt.library.services.topic_sweep import start_topic_sweep
 from arrt.mcp.server import build_server, dispatch
@@ -83,21 +85,31 @@ def _start_jobs(
     services: Services,
     *,
     sweep_topics: bool,
+    fill_facts: bool,
+    gather_finds: bool,
     acquire_queue: bool,
     schedule: bool,
     backup: CatalogueBackup | None,
     backup_interval_seconds: int,
 ) -> list[Callable[[], None]]:
-    """Start each background job asked for, in this order; each one's halt, in the same order."""
+    """Start each background job asked for, in this order; each one's halt, in the same order.
+
+    Each reports its passes to the task board (`services.tasks`), which System › Tasks reads.
+    """
+    board = services.tasks
     halts: list[Callable[[], None]] = []
     if sweep_topics:
-        halts.append(start_topic_sweep(services.topic_sweep))
+        halts.append(start_topic_sweep(services.topic_sweep, board=board))
+    if fill_facts:
+        halts.append(start_fact_sweep(services.fact_sweep, board=board))
+    if gather_finds:
+        halts.append(start_finds(services.finds, board=board))
     if acquire_queue:
-        halts.append(start_acquisition_queue(services.acquisition_queue))
+        halts.append(start_acquisition_queue(services.acquisition_queue, board=board))
     if schedule:
-        halts.append(start_scheduler(services.scheduler))
+        halts.append(start_scheduler(services.scheduler, board=board))
     if backup is not None:
-        halts.append(start_backups(backup, interval_seconds=backup_interval_seconds))
+        halts.append(start_backups(backup, interval_seconds=backup_interval_seconds, board=board))
     return halts
 
 
@@ -105,6 +117,8 @@ def create_app(
     services: Services,
     *,
     sweep_topics: bool = False,
+    fill_facts: bool = False,
+    gather_finds: bool = False,
     acquire_queue: bool = False,
     schedule: bool = False,
     backup: CatalogueBackup | None = None,
@@ -128,6 +142,12 @@ def create_app(
     **The topic sweep is off unless asked for**: a suite reading facet rows must
     not race a thread writing them. Asked for with no registry configured, it
     starts nothing and says so once.
+
+    **Filling labels is off unless asked for (`fill_facts`), for the same
+    reason**: it writes works a suite is reading, and asks museums about them.
+
+    **So are Today's finds (`gather_finds`)**, which ask the registry: without
+    them the page says they are being gathered, or that no registry is configured.
 
     **The acquisition queue is off unless asked for, for the same reason and a
     stronger one**: it writes originals, renditions and spend rows behind a test
@@ -165,6 +185,8 @@ def create_app(
         halts = _start_jobs(
             services,
             sweep_topics=sweep_topics,
+            fill_facts=fill_facts,
+            gather_finds=gather_finds,
             acquire_queue=acquire_queue,
             schedule=schedule,
             backup=backup,
@@ -174,7 +196,11 @@ def create_app(
             log.info("the catalogue will not be backed up; BACKUP_DIR is not set")
         else:
             log.info("backing up the catalogue every %ds", backup_interval_seconds)
-        sending = None if heresay_sender is None else asyncio.create_task(heresay_sender.run(), name="heresay-sender")
+        sending = (
+            None
+            if heresay_sender is None
+            else asyncio.create_task(heresay_sender.run(board=services.tasks), name="heresay-sender")
+        )
         try:
             async with session_manager.run():
                 log.info("server ready; MCP server mounted at %s", MCP_PATH)
@@ -250,8 +276,12 @@ def create_app(
 
         Deliberately not `/api/health`, which reads the whole health panel — the
         wall's heartbeat, the backup's age, the queue — and so is the right page
-        for a person and the wrong probe for a supervisor that calls every few
-        seconds and restarts what does not answer. This touches nothing.
+        for a person and the wrong probe for a healthcheck that calls on a short
+        interval for as long as the container runs. This touches nothing.
+
+        When it stops answering, Docker marks the container unhealthy, and that
+        is all: nothing in this repository restarts an unhealthy container, and
+        the compose file's restart policy acts only when the process exits.
         """
         return PlainTextResponse("ok")
 
@@ -277,7 +307,7 @@ def _record_ask_cost(services: Services, cost: ReplyCost) -> None:
     (`ReplyCost.unknown_calls`).
     """
     if cost.cost_usd > 0:
-        services.discovery.record_spend(
+        services.spend.record_spend(
             category=SpendCategory.ASK_TOKENS,
             cost_usd=cost.cost_usd,
             model_id=cost.model_id,
@@ -285,7 +315,7 @@ def _record_ask_cost(services: Services, cost: ReplyCost) -> None:
             output_tokens=cost.output_tokens,
         )
     for _ in range(cost.unknown_calls):
-        services.discovery.record_spend(
+        services.spend.record_spend(
             category=SpendCategory.ASK_TOKENS,
             cost_usd=Decimal(0),
             model_id=cost.unknown_model_id,

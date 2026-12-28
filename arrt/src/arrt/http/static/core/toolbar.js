@@ -94,8 +94,9 @@ export function menuButton({ label, options, current, onChoose }) {
  * `label` is the trigger's accessible name (*More acts on {title}*), since a
  * glyph alone names nothing; `items` is `[{ label, act }]`, and `act(trigger)`
  * runs once the menu has closed and the keyboard is back on the trigger, so a
- * dialog an act opens returns it there, and a refusal is said beside it. */
-export function actionMenu({ label, items: acts }) {
+ * dialog an act opens returns it there, and a refusal is said beside it. `text` is
+ * what the button shows, for a page with room for a word. */
+export function actionMenu({ label, items: acts, text = "⋯" }) {
   const id = `menu-${label.toLowerCase().replace(/\W+/g, "-")}`;
   const button = el("button", {
     class: "action quiet menu-button-trigger action-menu-trigger",
@@ -104,7 +105,7 @@ export function actionMenu({ label, items: acts }) {
     "aria-expanded": "false",
     "aria-controls": id,
     "aria-label": label,
-    text: "⋯",
+    text,
   });
   const items = acts.map((one) => el("li", { role: "menuitem", tabindex: "-1", text: one.label }));
   const menu = el("ul", { id, class: "toolbar-menu", role: "menu", "aria-label": label }, items);

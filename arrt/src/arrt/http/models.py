@@ -19,7 +19,7 @@ repository may bind to it.
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
 class ArtistOut(BaseModel):
@@ -92,7 +92,7 @@ class ArtistListOut(BaseModel):
 
 
 class InReviewOut(BaseModel):
-    """A proposed work waiting for a verdict in To review: Review is `#review/{run_id}`, the card `candidate_work_id`.
+    """A proposed work waiting for a verdict in New arrivals: Review is `#review/{run_id}`, the card `candidate_work_id`.
 
     A registry row carrying one is *Waiting for review* and is not offered for a
     Get: a run has already found it.
@@ -113,6 +113,10 @@ class RegistryWorkOut(BaseModel):
     #: A Commons file URL, and only ever one: anything else the registry
     #: offered was dropped before it got here.
     image: str | None
+    #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
+    #: of something else. Shown with a sentence saying so, and offered nowhere. Null where that
+    #: was not looked into: nothing is said of it, and it stands for nothing by itself.
+    image_doubted: bool | None
     #: The library's works in circulation that are this one (matched by QID).
     #: Empty when not held; more than one is a duplicate for the curator to see.
     held_artwork_ids: list[str]
@@ -174,7 +178,8 @@ class ArtistRegistryOut(BaseModel):
     description: str | None
     movements: list[str]
     works: list[RegistryWorkOut]
-    #: How many works the registry lists in all; `works` is the most renowned of them.
+    #: How many works the registry lists in all; `works` is the most renowned of them,
+    #: and where few of those are pictures that can be seen, the most renowned that are.
     works_total: int
     holdings: list[RegistryHoldingOut]
     #: State `no_identity` only: who Wikidata's name search says the library's
@@ -199,6 +204,17 @@ class RegistryHolderOut(BaseModel):
     inventory: str | None
 
 
+class AskedForOut(BaseModel):
+    """The search of an item somebody asked for: `run_id` follows it at `/api/runs/{run_id}`, whose `works` hold `work_id`.
+
+    `artwork_id` is the library's own work it became, once it is accepted, and null until then.
+    """
+
+    run_id: str
+    work_id: str
+    artwork_id: str | None
+
+
 class RegistryWorkPageOut(BaseModel):
     """One work as Wikidata knows it, for the page of a work the library may not hold.
 
@@ -217,6 +233,10 @@ class RegistryWorkPageOut(BaseModel):
     sitelinks: int | None
     #: A Commons file URL, and only ever one.
     image: str | None
+    #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
+    #: of something else. Shown with a sentence saying so, and offered nowhere. Null where that
+    #: was not looked into: nothing is said of it, and it stands for nothing by itself.
+    image_doubted: bool | None
     creators: list[RegistryCreatorOut]
     media: list[str]
     holders: list[RegistryHolderOut]
@@ -225,6 +245,10 @@ class RegistryWorkPageOut(BaseModel):
     #: `held_artwork_ids` rather than instead of it: the page decides which mark
     #: wins (held), and both are true when a wanted work has since been acquired.
     wanted: bool
+    #: While the item is looked for, or what was found of it waits in New
+    #: arrivals: a Get goes on after its page is left, and this is how the page
+    #: says so to somebody who comes back. Null for a held work.
+    asked: AskedForOut | None
     #: The work's own height and width in centimetres, each null where Wikidata
     #: gives none, or more than one that disagree.
     height_cm: float | None
@@ -264,6 +288,8 @@ class LookPictureOut(BaseModel):
     #: Why phase 2 keeps it, in the words a review card uses, under the name a
     #: scan's carries everywhere else (`InstanceOut`, `list_images`).
     selection_rationale: str
+    #: As `InstanceOut.shows_picture`.
+    shows_picture: bool | None = None
 
 
 class LookSourceOut(BaseModel):
@@ -313,11 +339,20 @@ class RegistryPersonFoundOut(BaseModel):
 
 
 class RegistryWorkFoundOut(BaseModel):
+    """A work a search found. The list's order is the one to show: those the words name, then the rest, each by renown."""
+
     qid: str
     title: str
+    year: int | None
+    #: Whether the words asked for are its title, its title and its maker's name, or the start of a famous title.
+    named: bool
     sitelinks: int
     #: A Commons file URL, and only ever one.
     image: str | None
+    #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
+    #: of something else. Shown with a sentence saying so, and offered nowhere. Null where that
+    #: was not looked into: nothing is said of it, and it stands for nothing by itself.
+    image_doubted: bool | None
     creator: RegistryCreatorOut | None
     #: The library's works in circulation that are this one: by QID, or, for a
     #: held work with none, by title and artist. A held work is never also not held.
@@ -440,6 +475,10 @@ class TopicWorkOut(BaseModel):
     year: int | None
     #: A Commons file URL, and only ever one.
     image: str | None
+    #: Whether `image` may not be a picture of the work itself: Commons files it as a photograph
+    #: of something else. Shown with a sentence saying so, and offered nowhere. Null where that
+    #: was not looked into: nothing is said of it, and it stands for nothing by itself.
+    image_doubted: bool | None
     creators: list[RegistryCreatorOut]
     #: A maker recorded as unknown: somebody made it and nobody knows who.
     creator_unknown: bool
@@ -459,7 +498,7 @@ class TopicWorkOut(BaseModel):
 
 
 class TopicWorksOut(BaseModel):
-    """*Representative works*: up to 50, the most renowned first, or why there are none.
+    """*Representative works*: pictures made to hang and then the rest, each by renown, or why there are none.
 
     `state` is `known`, `not_found`, `not_configured` or `unavailable`, with a
     `note` for every state but `known`.
@@ -501,6 +540,13 @@ class TopicSearchOut(BaseModel):
     topics: list[TopicFoundOut]
 
 
+class PictureOut(BaseModel):
+    """A held picture's size in pixels."""
+
+    width: int
+    height: int
+
+
 class WorkOut(BaseModel):
     """One work as a grid card shows it."""
 
@@ -526,12 +572,26 @@ class WorkOut(BaseModel):
     #: with no size must not read like a card whose work is small.
     fit_note: str | None
     image: ImageOut
+    #: The first year `date_created` states ("1921/33" is 1921, "c. 1834" 1834),
+    #: negative before the common era. Null when it states none: a century is not
+    #: a year. For ordering and counting; the words to show are `date_created`.
+    year: int | None
+    #: The work's own height and width in centimetres, read from `dimensions`.
+    #: Each is null when the source does not surely say it: a framed size, a
+    #: mount's and one panel's are not the picture's.
+    height_cm: float | None
+    width_cm: float | None
+    #: The colours it is made of, in words, the most present first; empty until read.
+    palette: list[str]
+    #: The mat in force, as `#rrggbb`; null while none is chosen.
+    mat: str | None
+    #: The held picture's size in pixels, so a page can lay it out before it loads.
+    picture: PictureOut | None
 
 
 class WorkFacetOut(BaseModel):
     """One thing a work is said to be."""
 
-    facet_id: str
     #: One of the six shared vocabulary kinds — `artist`, `movement`, `era`,
     #: `subject`, `medium`, `palette`.
     kind: str
@@ -541,9 +601,14 @@ class WorkFacetOut(BaseModel):
     #: only the rare `sourced` value; badging every inferred row is a label on
     #: almost everything, which is a label nobody reads.
     derivation: str
-    #: Which field of which provider, or which model. Null where nobody recorded it.
+    #: Where the claim came from: which field of which provider ("Wikidata" for
+    #: the topic sweep's), "the Library" for the derived `artist` facet, or which
+    #: model or rule inferred it (the palette's names its rule). Null where nobody recorded it.
     source_note: str | None
-    #: The Wikidata item the value names, the Topic page it opens; null where none.
+    #: The Wikidata item the value names; null where none. For the four topic
+    #: kinds (`movement`, `era`, `subject`, `medium`) it is the Topic page the
+    #: value opens; for `artist` it is the artist's own item, which opens the
+    #: Artist page, never a Topic page.
     value_qid: str | None
 
 
@@ -773,12 +838,20 @@ class FailureCauseOut(BaseModel):
     failed: int
     gave_up: int
     #: When the cause is what one plugin's fetches said, that outcome and the
-    #: plugin, and the museum it answers for; all null for a cause grouped by
-    #: its own words. Works whose fetches said one thing at one plugin share a
-    #: cause however the holder worded each.
+    #: plugin, and the museum it answers for. Works whose fetches said one thing
+    #: at one plugin share a cause however the holder worded each.
     outcome: str | None
+    #: The plugin and its museum: beside `outcome`, or beside `kind` when a
+    #: plugin read the source; null for a cause no plugin answered.
     plugin: str | None
     museum: str | None
+    #: When the cause is a kind of failure the schedule retries (`FailureKind`:
+    #: `unreachable`, `http_missing`, `too_large`, `not_prepared` and so on),
+    #: that kind, with `outcome` null: works that failed for one kind at one
+    #: plugin share a cause whatever per-work detail each one's words carry.
+    #: `outcome` and `kind` are both null for a cause grouped by its own words,
+    #: a failure recorded before kinds were.
+    kind: str | None
 
 
 class FailureCausesOut(BaseModel):
@@ -824,6 +897,17 @@ class WorkGetOut(BaseModel):
     accepted_at: str
 
 
+class TextCreditOut(BaseModel):
+    """Where a text came from and the licence it is shown under."""
+
+    #: "Art Institute of Chicago", "Wikipedia".
+    source: str
+    #: The page the text stands on, always `https`.
+    url: str
+    #: "CC BY 4.0", "CC0", "CC BY-SA 4.0".
+    licence: str
+
+
 class WorkDetailOut(BaseModel):
     """One work in full."""
 
@@ -845,6 +929,13 @@ class WorkDetailOut(BaseModel):
     #: which every grid card carries: one history read per card for a fact
     #: only the Work page shows.
     get: WorkGetOut | None
+    #: The person's private note and when it was last written; both null with no
+    #: note. On the detail only, and nowhere a wall or a model reads.
+    note: str | None = None
+    note_updated_at: str | None = None
+    #: Whose words `work.description` is, for the page to credit beside it; null
+    #: when there is no description, or one a person or an older release wrote.
+    description_credit: TextCreditOut | None = None
 
 
 class ThemeOut(BaseModel):
@@ -870,6 +961,8 @@ class ThemeOut(BaseModel):
     #: Themes index and the theme pickers leave these out; a wall hanging one
     #: says "a selection" rather than printing this theme's made-up name.
     hidden: bool
+    #: The work that stands for the theme, or null.
+    cover_work_id: str | None
 
 
 class WallRefOut(BaseModel):
@@ -1082,9 +1175,13 @@ class WallOut(BaseModel):
     #: The work the wall showed last, whatever its screen does now, or null while
     #: it has shown nothing. What Walls draws for a dark screen.
     last_shown: LastShownOut | None = None
+    #: The work the wall's published schedule has up now, whether or not a Player
+    #: shows it: what Walls draws for a wall none does. Null in the wall's dark
+    #: hours and with no feed published.
+    scheduled: SlotOut | None = None
     #: Up to three works the wall's published schedule puts up next, in order,
     #: not counting the one on it now. Empty with no feed published.
-    upcoming: list[UpcomingOut] = []
+    upcoming: list[SlotOut] = []
     #: The Player the wall waits for while that Player is still being set up,
     #: as `GET /api/health` says it (`services.health.walls_waiting`), or null:
     #: `display_state` still reads `silent`, and this says nothing shows the
@@ -1095,6 +1192,24 @@ class WallOut(BaseModel):
     #: when it can be read or none was written. A wall made `silent` by an
     #: unreadable report is told apart from one never reported for by this.
     report_problem: str | None = None
+    #: The wall's dark hours, or null for a wall lit all day.
+    dark_hours: DarkHoursOut | None = None
+    #: While the wall's published feed has it dark by schedule now, the instant
+    #: it is lit again (RFC 3339); null otherwise. The server's reading of its own
+    #: feed, apart from `display_state`'s `dark`, which is the screen's report.
+    dark_by_schedule_until: str | None = None
+
+
+class DarkHoursOut(BaseModel):
+    """A wall's dark hours: local times of day, the zone they are read in, and whether its feed honours them."""
+
+    #: `HH:MM`, local; a start after its end crosses midnight.
+    dark_from: str
+    dark_until: str
+    #: The household's time zone (`TIME_ZONE`), an IANA name, or null while none is set.
+    time_zone: str | None
+    #: Why the wall's feed does not leave these hours dark, or null while it does.
+    not_applied: str | None = None
 
 
 class LastShownOut(BaseModel):
@@ -1109,8 +1224,8 @@ class LastShownOut(BaseModel):
     ended: bool
 
 
-class UpcomingOut(BaseModel):
-    """One slot of a wall's published schedule still to come."""
+class SlotOut(BaseModel):
+    """One slot of a wall's published schedule: the one up now, or one still to come."""
 
     work_id: str
     starts_at: str
@@ -1147,6 +1262,9 @@ class ReportedLabelOutputOut(BaseModel):
     connected: bool
     #: [width, height] in pixels, or null when the client does not know it.
     size: list[int] | None
+    #: Why the panel cannot be used, in the Player's words, or null when the
+    #: Player says nothing is wrong. Text, never markup.
+    problem: str | None
 
 
 class LabelOutputOut(BaseModel):
@@ -1191,6 +1309,10 @@ class OutputStateOut(BaseModel):
     state: str
     #: As the current report says, only while `state` is `reporting`; null otherwise.
     connected: bool | None
+    #: Why a label panel cannot be used, in the Player's words, as the current
+    #: report says, only while `state` is `reporting`; null otherwise, and
+    #: always for a screen. Text, never markup.
+    problem: str | None
 
 
 class PlayerStateOut(BaseModel):
@@ -1332,60 +1454,30 @@ class ManifestOut(BaseModel):
     considered: int
     rotation_interval_seconds: int
     shuffle: bool
+    #: Whether somebody has arranged the theme: its works stand in another order
+    #: than the one they joined in. With `shuffle` true as well, the wall plays it
+    #: in no order of theirs, which a page says where it was hung.
+    arranged: bool
     #: One sentence saying how much of the theme reached the wall, stated even
     #: when nothing was excluded — a message that appeared only on trouble would
     #: train a reader to skim past its absence.
     summary: str
 
 
-class HeartbeatOut(BaseModel):
-    """What the server can observe about a Player, stated as observation.
+class ObservedOut(BaseModel):
+    """What the server found of a document a job wrote to say it ran, stated as observation (`observations.Observation`).
 
-    Never a verdict. `absent` and `problem` are different answers on purpose:
-    nothing has ever run is normal on a fresh deployment, and a file that will
-    not parse is a fault.
+    Never a verdict. The base of the heartbeat's answer and the backup's, which
+    add only the instant under their own document's name, so a fact added to
+    what an observed document reports is added here once and reaches both.
     """
 
     path: str
-    reported_at: str | None
+    #: How long ago the document's instant was, in seconds; null when there is nothing to age.
     age_seconds: float | None
-    absent: bool
-    problem: str | None
-    #: One sentence stating what was observed, never a judgement about it.
-    description: str
-    #: The document as the Player wrote it, handed through untouched.
-    #:
-    #: **This is what gives the failure table a reader.** TV connectivity, e-paper
-    #: state and the last error are all mapped onto this document by
-    #: `observability-strategy.md`, and until it reached the panel those rows named
-    #: a signal nothing displayed — a monitoring plan whose evidence existed only
-    #: in a file no surface opened.
-    #:
-    #: Passed through rather than unpacked into named fields, because
-    #: `reported_at` is the *only* key that artifact makes contract and the rest is
-    #: explicitly the writer's to shape. Naming them here would invent a second
-    #: contract the writer never agreed to, and a writer that spelled one
-    #: differently would go silently unreported — the exact failure the one named
-    #: key exists to prevent, reintroduced for every other field.
-    reported: dict[str, Any] | None
-
-
-class BackupOut(BaseModel):
-    """When the catalogue was last safely copied, or that nothing has copied it.
-
-    The catalogue is the irreplaceable asset — the image tree is deliberately not
-    backed up, because every file in it can be fetched again. A backup that
-    silently stopped succeeding a month ago is the failure this reading exists to
-    make visible, and it is the same silent-failure class as everything else here.
-    """
-
-    path: str
-    completed_at: str | None
-    age_seconds: float | None
-    #: True when no backup has ever recorded itself. Held apart from `problem`
-    #: for the reason the heartbeat holds them apart: never run is normal on a
-    #: deployment whose backup is not yet scheduled, and a receipt that will not
-    #: parse is a fault.
+    #: True when nothing has ever written the document. Held apart from
+    #: `problem` on purpose: never run is normal on a fresh deployment, and a
+    #: document that will not parse is a fault.
     absent: bool
     problem: str | None
     #: One sentence stating what was observed, never a judgement about it. There
@@ -1393,9 +1485,39 @@ class BackupOut(BaseModel):
     #: unremarkable for a destination that is usually asleep, and this surface
     #: does not know which deployment it is on.
     description: str
-    #: The receipt as the backup job wrote it, past the one key this side reads.
-    #: Where the copy went and how large it was are the job's to record.
+    #: The document as it was kept, handed through untouched past the keys this
+    #: side reads: the writer's, and a heartbeat's with the instant the server
+    #: received it beside the Player's own (`received_at`).
     reported: dict[str, Any] | None
+
+
+class HeartbeatOut(ObservedOut):
+    """What the server can observe about a Player, stated as observation.
+
+    **`reported` is what gives the failure table a reader.** TV connectivity,
+    e-paper state and the last error are all mapped onto the heartbeat by
+    `observability-strategy.md`, and until it reached the panel those rows named
+    a signal nothing displayed. It is passed through rather than unpacked into
+    named fields, because `reported_at` is the *only* key that artifact makes
+    contract and the rest is explicitly the writer's to shape: naming them here
+    would invent a second contract the writer never agreed to, and a writer that
+    spelled one differently would go silently unreported.
+    """
+
+    reported_at: str | None
+
+
+class BackupOut(ObservedOut):
+    """When the catalogue was last safely copied, or that nothing has copied it.
+
+    The catalogue is the irreplaceable asset — the image tree is deliberately not
+    backed up, because every file in it can be fetched again. A backup that
+    silently stopped succeeding a month ago is the failure this reading exists to
+    make visible, and it is the same silent-failure class as everything else here.
+    Where the copy went and how large it was are the job's to record, in `reported`.
+    """
+
+    completed_at: str | None
 
 
 class WallWaitOut(BaseModel):
@@ -1549,7 +1671,7 @@ class HeresayOut(BaseModel):
 
 
 class PlayerHealthOut(BaseModel):
-    """One Player and its state, for Status and the top bar."""
+    """One Player and its state, for Status and the masthead."""
 
     client_id: str
     name: str
@@ -1579,7 +1701,7 @@ class FailedFetchesOut(BaseModel):
 
 
 class TroubleOut(BaseModel):
-    """One fault the top bar and the System badge count, never a setup step (`HealthReading.troubles`)."""
+    """One fault the masthead and the System badge count, never a setup step (`HealthReading.troubles`)."""
 
     #: `wall`, `player`, `display_fault`, `backup`, `source`, `watch`,
     #: `failed_fetches`, `feed` (a wall keeping the feed it has because its
@@ -1658,10 +1780,10 @@ class HealthOut(BaseModel):
     players: list[PlayerHealthOut]
     #: What the queue holds as failed; null when it holds no failed work.
     failed_fetches: FailedFetchesOut | None
-    #: Every fault this reading holds, in one list: what the top bar and the
+    #: Every fault this reading holds, in one list: what the masthead and the
     #: System badge count. Derived only from states whose setup flag is false.
     troubles: list[TroubleOut]
-    #: Every step of setting up not yet taken, which the top bar states beside
+    #: Every step of setting up not yet taken, which the masthead states beside
     #: the troubles and never counts as one: no wall recorded, a wall no Player
     #: shows, a Player with no token or no report yet (one step, naming the walls
     #: that wait for it). A household with no wall
@@ -1732,7 +1854,7 @@ class RunOut(BaseModel):
     #: against, and then in a total nobody reconciles.
     estimated_cost_usd: str | None
     actual_cost_usd: str | None
-    #: `actual_cost_usd` in words (`DiscoveryService.run_summary`,
+    #: `actual_cost_usd` in words (`SpendService.run_summary`,
     #: `SpendTotal.words`): "at least" when one of the run's own calls never said
     #: what it cost. Null while the run record has no figure.
     summary: str | None
@@ -1816,6 +1938,24 @@ class CandidateWorkOut(BaseModel):
     #: confirmed. The card marks anything not confirmed *Not confirmed*, and the
     #: review listing sorts unconfirmed works after confirmed ones.
     confirmation: str
+    #: Whether the curator asked to keep the work as they chose it.
+    keep: bool = False
+    #: Why the search left such a work for review: `doubtful_match`,
+    #: `below_minimum` (the best copy that shows the picture is too small, whatever could
+    #: not be asked), `size_unknown`, `not_found`, `not_asked` (nothing to show, and
+    #: `not_asked_of` could not be asked), `turned_down` (the curator has turned down a scan of it),
+    #: `already_held`, `another_picture` (no scan large enough shows the picture the
+    #: curator pressed), `not_compared` (nothing could be compared with it) or
+    #: `looked_again` (looked for again while it waited with a scan to judge). Null
+    #: until a search has settled it, once it is accepted, and on a work never asked
+    #: to be kept.
+    not_kept_because: str | None = None
+    #: The sources, by provider id, that could not be asked about such a work in its
+    #: last search, where that leaves it unsettled; empty otherwise.
+    not_asked_of: list[str] = Field(default_factory=list)
+    #: When the server searches for it again by itself, and null where it does not: a
+    #: client promises another try only from this.
+    asked_again_at: datetime | None = None
 
 
 class RunTallyOut(BaseModel):
@@ -1891,7 +2031,7 @@ class RunListOut(BaseModel):
     total: int
     truncated: bool
     #: Works with an image and no verdict yet, across every run and not only the
-    #: listed ones: what *To review* counts.
+    #: listed ones: what *New arrivals* shows.
     awaiting_works: int
     #: The same, by run id, for the listed runs that hold any; a run with none is
     #: absent. Beside the runs rather than on each, because a run read on its own
@@ -2073,6 +2213,11 @@ class InstanceOut(BaseModel):
     rejected: bool
     rights_status: str | None
     selection_rationale: str | None
+    #: Whether the scan shows the whole of the picture the work's page shows: false
+    #: where it seems a detail of it or something else, and null where the two were
+    #: not compared. Scans that show it are listed first. It refuses nothing: a
+    #: curator may choose any scan. Additive: a client that ignores it says less.
+    shows_picture: bool | None = None
     #: The scan's own size in pixels, as its provider reported it, or null when
     #: nobody recorded it. What the browser shows a curator as the scan's
     #: resolution, and the fit below says whether those pixels meet the quality
@@ -2108,11 +2253,27 @@ class CandidateCardOut(BaseModel):
     #: must be shown, labelled and selectable rather than hidden — and a card
     #: carrying no image because nothing was auto-selected would hide it.
     shown_is_on_offer: bool
+    #: Whether a scan other than the pictured one is on offer. An acceptance that names
+    #: no scan is then refused, until one is chosen: it would take a scan the card does
+    #: not show. Additive: a client that ignores it learns so from the refusal.
+    another_on_offer: bool = False
     instances_held: int
     instances_surviving: int
-    #: The catalogue artwork this work already became through an earlier run,
-    #: or null. Additive: a client that ignores it offers Accept as before.
+    #: The catalogue artwork this work already is, or null: by its item, through an
+    #: earlier run, or by its title and maker. Additive: a client that ignores it
+    #: offers Accept as before.
     held_artwork_id: str | None = None
+    #: When it was made and of what, as a label says them, or null where neither the
+    #: scan's own record, the registry's kept answer nor the held work says.
+    date_created: str | None = None
+    medium: str | None = None
+    #: The picture Wikidata names for the work, by its address on Commons, while its
+    #: answer is kept: what a card shows of a work no scan was found of. No scan, and
+    #: nothing a verdict can accept.
+    registry_image: str | None = None
+    #: Whether `registry_image` may not be a picture of the work itself, as `image_doubted`
+    #: says it of a registry work: null where it was not looked into.
+    registry_image_doubted: bool | None = False
 
 
 class CandidatePageOut(BaseModel):
@@ -2198,13 +2359,28 @@ class StartGet(BaseModel):
     #: default. An unknown theme refuses the Get and starts nothing. Creating a
     #: new theme is an earlier `POST /api/themes`, never something this does.
     theme_id: str | None = None
+    #: True to keep these works as they are chosen: each one found by a confirmed
+    #: scan at or above the quality minimum is accepted with no second act, and
+    #: the rest wait in New arrivals with `not_kept_because`.
+    keep: bool = False
 
 
 class SkippedOut(BaseModel):
-    """An item a Get left out, and why: `held`, `being_got`, `in_review` or `not_found`."""
+    """An item a Get left out, and why: `held`, `being_got`, `in_review`, `not_found` or `kept`.
+
+    `kept` is given only to a Get with `keep`: the work was waiting in New arrivals
+    on a scan to be sure of, and is accepted now. With `keep`, a `being_got`
+    work is now to be kept when it is found, and an `in_review` one is not
+    certain enough to accept unseen, nor will a search running over it accept it.
+
+    `asked` says how to follow a work a run proposed already: the re-search under way over
+    it, or the Get that proposed it. Null for one held, one Wikidata does not have, and one
+    that waits under its title and artist and not under this item.
+    """
 
     qid: str
     reason: str
+    asked: AskedForOut | None = None
 
 
 class GetOut(BaseModel):
@@ -2228,6 +2404,10 @@ class SetVerdict(BaseModel):
     #: "rejected because it is a studio copy" are the same row to the pipeline and
     #: different evidence to whoever reads it later.
     reason: str | None = None
+    #: The scan to accept the work on, chosen and accepted in one act. Left out, it is
+    #: the one on offer, and refused where the card pictures another (`another_on_offer`).
+    #: Refused beside `rejected`, and for a scan of another work.
+    image_id: str | None = None
 
 
 class WantWork(BaseModel):
@@ -2321,10 +2501,27 @@ class SightingHostOut(BaseModel):
     works: int
 
 
+class SightingClaimedOut(BaseModel):
+    """A host and the installed plugin that claims its pages, with how many open works it has such pages for.
+
+    Where a reader that exists falls short: the plugin claimed a page, and the
+    work is still open. Names only, as `SightingHostOut` is.
+    """
+
+    host: str
+    plugin: str
+    works: int
+
+
 class SightingHostsOut(BaseModel):
-    """Every such host, most works first. Named as `art_review(action='sighting_hosts')` names the same facts."""
+    """Every such host, most works first. Named as `art_review(action='sighting_hosts')` names the same facts.
+
+    `claimed` is the second reading: pages a plugin claims for works still open.
+    It fills from the runs made since claimed pages were kept.
+    """
 
     hosts: list[SightingHostOut]
+    claimed: list[SightingClaimedOut]
 
 
 class SelectImage(BaseModel):
@@ -2354,6 +2551,9 @@ class EditTheme(BaseModel):
 
     name: str
     description: str | None = None
+    #: A work in the theme. Read only when the key is present, as `description`
+    #: is; null or "" clears it.
+    cover_work_id: str | None = None
 
 
 class CreateWall(BaseModel):
@@ -2383,6 +2583,22 @@ class MatPresetOut(BaseModel):
     hex_rgb: str
 
 
+class MatCandidatesEstimateOut(BaseModel):
+    """What asking the vision model for three mat colours is expected to cost, and whether it can be asked.
+
+    `estimated_cost_usd` is a configured bound (`MAT_CANDIDATES_ESTIMATE_USD`),
+    not a typical figure, and `tier` is what the control shows. `available` is
+    false on a server with no OpenRouter key and for a work with no picture,
+    and `note` then says why; asking would be refused for the same reason.
+    """
+
+    estimated_cost_usd: str
+    tier: str
+    basis: str
+    available: bool
+    note: str | None
+
+
 class WorkMatOut(BaseModel):
     """A work's mat and the choices a curator has for it, before and after a choice.
 
@@ -2394,14 +2610,62 @@ class WorkMatOut(BaseModel):
     current: MatColorOut | None
     presets: list[MatPresetOut]
     derived_hex_rgb: str | None
+    #: What *Ask for three…* would cost, and whether it can be pressed.
+    candidates_estimate: MatCandidatesEstimateOut
+
+
+class MatCandidateOut(BaseModel):
+    """One colour an offer holds: its index, the colour, the model's reason, and what it was lifted from, if it was."""
+
+    index: int
+    hex_rgb: str
+    reason: str
+    #: The model's own colour when it was darker than the mat floor and was
+    #: lifted to it to be offered; null when offered as the model gave it.
+    lifted_from: str | None
+
+
+class MatCandidatesOut(BaseModel):
+    """Up to three colours the vision model offered for a work, kept for a pick until `expires_at`.
+
+    Pick one with `POST /api/works/{artwork_id}/mat` and `{offer_id, index}`;
+    the colour, its reason and the model recorded are the offer's. Nothing is
+    recorded until then. `cost_usd` is what asking cost, already recorded.
+    """
+
+    offer_id: str
+    artwork_id: str
+    candidates: list[MatCandidateOut]
+    model_id: str | None
+    cost_usd: str
+    expires_at: str
 
 
 class SetWorkMat(BaseModel):
-    """Choose a work's mat: one of the presets by its key, or `derive` for the
-    work's own dominant colour. Exactly one."""
+    """Choose a work's mat: one of the presets by its key, `derive` for the work's
+    own dominant colour, or one of an offer's colours by `offer_id` and `index`
+    (`MatCandidatesOut`). Exactly one.
+
+    **A pick carries no provenance**: what is recorded as the vision model's,
+    its reason and its model, is read from the offer the server kept, so a
+    field sent beside them is ignored.
+    """
 
     preset: str | None = None
     derive: bool = False
+    offer_id: str | None = None
+    index: int | None = None
+
+
+class SetCommentary(BaseModel):
+    """A work's commentary, the curator's own line on its label: the words, or null (or nothing but spaces) to clear it.
+
+    Required, so a body that names nothing is refused rather than read as a
+    clearing nobody asked for. Trimmed at its ends, its line breaks kept, and
+    refused over `MAX_COMMENTARY_CHARS`, by the service.
+    """
+
+    commentary: str | None
 
 
 class SetMatMode(BaseModel):
@@ -2424,6 +2688,17 @@ class SetPlayback(BaseModel):
     shuffle: bool | None = None
     tallest: str | None = None
     widest: str | None = None
+
+
+class SetDarkHours(BaseModel):
+    """A wall's daily dark hours, each `HH:MM` in the household's local time, or both null to light it all day.
+
+    Both or neither, and never equal; a start after its end crosses midnight.
+    Refused while the household has no time zone (`TIME_ZONE`), except to clear.
+    """
+
+    dark_from: str | None
+    dark_until: str | None
 
 
 class AssignDisplay(BaseModel):
@@ -2837,7 +3112,7 @@ class UnattendedOut(BaseModel):
 
 
 class WatchOut(BaseModel):
-    """One Watch: a standing request Arrt re-runs with nobody watching, and leaves its finds in To review."""
+    """One Watch: a standing request Arrt re-runs with nobody watching, and leaves its finds in New arrivals."""
 
     watch_id: str
     intent_text: str
@@ -2899,3 +3174,276 @@ class UpdateWatch(BaseModel):
     cadence: str | None = Field(default=None, max_length=20)
     monthly_cap_usd: str | None = Field(default=None, max_length=40)
     enabled: bool | None = None
+
+
+class AboutOut(BaseModel):
+    """What this server is and how long it has run: the end of System › Status (`services.system.About`)."""
+
+    version: str
+    #: The commit the image was built from (`ARRT_COMMIT`), or null when the build recorded none.
+    commit: str | None
+    started_at: str
+    uptime_seconds: float
+    python_version: str
+    #: The manifest schema the Player routes serve, and the source-plugin interface offered, each `major.minor`.
+    manifest_schema: str
+    plugin_interface: str
+    #: Where the server keeps the Library. The browser shows it only under `?debug`.
+    art_root: str
+
+
+class LogLineOut(BaseModel):
+    """One log line as the journal holds it: its columns, and every other field it carried."""
+
+    time: str
+    level: str
+    logger: str
+    event: str | None
+    message: str
+    fields: dict[str, Any]
+
+
+class LogsOut(BaseModel):
+    """The newest lines held since this server started, newest first (`services.system.LogsReading`)."""
+
+    lines: list[LogLineOut]
+    #: What was asked: the lowest level returned (null for every level), and at most how many lines.
+    level: str | None
+    limit: int
+    #: How many lines are held, of every level, and at most how many are.
+    held: int
+    capacity: int
+    #: Records that could not be formatted, so are not held.
+    unformatted: int
+
+
+class TaskOut(BaseModel):
+    """One background job: its last pass and its next (`services.tasks.TaskReading`)."""
+
+    task: str
+    title: str
+    schedule: str
+    interval_seconds: float
+    #: True when something can run it before `next_due_at` (an acceptance, a nudge).
+    wakes_early: bool
+    running_since: str | None
+    last_started_at: str | None
+    last_ended_at: str | None
+    last_seconds: float | None
+    #: `ok` or `failed`, or null before a pass has ended.
+    last_outcome: str | None
+    last_detail: str | None
+    next_due_at: str | None
+
+
+class TasksOut(BaseModel):
+    """Every background job that runs on this server, in the order each started."""
+
+    tasks: list[TaskOut]
+
+
+class SetNote(BaseModel):
+    """A work's private note; an empty or blank one clears it.
+
+    `replaces` is the `note_updated_at` the caller read, or null where it read no
+    note; where another note is there now the write is refused with a
+    `NoteChangedOut`. Left out, whatever is there is replaced.
+    """
+
+    note: str
+    replaces: AwareDatetime | None = None
+
+
+class RegistryWorkMatOut(BaseModel):
+    """The mat of a work the library may not hold, read off its picture as `#rrggbb`; null where there is none to give."""
+
+    mat: str | None
+
+
+class NoteChangedOut(BaseModel):
+    """A 409: the note is no longer the one the caller read. What is there now, null where it was cleared."""
+
+    error: str
+    note: str | None
+    note_updated_at: str | None
+
+
+class ReasonOut(BaseModel):
+    """Why a work is offered: a kind (`library/reasons.py`) and what it names. The client writes the words.
+
+    `value` is null for a kind that names nothing: `surprise`, `never_hung`, `chosen`.
+    """
+
+    kind: str
+    value: str | None
+
+
+class MatchOut(BaseModel):
+    """What of a held work the words of a search found, as its own record says it."""
+
+    #: `nationality`, `movement`, `subject`, `palette`, `medium`, `era` (the decade or
+    #: century asked for, or the date as written) or `description` (the word itself).
+    kind: str
+    value: str
+
+
+class FoundWorkOut(BaseModel):
+    """A held work a search found, and what answered. `matched` is empty where its title or its artist's name did."""
+
+    work: WorkOut
+    matched: list[MatchOut]
+    #: Whether the words asked for are its title, or its title and its artist's name.
+    named: bool
+
+
+class HeldSearchOut(BaseModel):
+    """What is held that a few words fit, the most directly named first."""
+
+    works: list[FoundWorkOut]
+    #: Every work found, given here or not.
+    total: int
+    #: How many `GET /api/works` finds with the same words as its `q`: what Collection shows for them.
+    by_words: int
+
+
+class RelatedWorkOut(BaseModel):
+    """A held work to go to from another, and up to three things they share, the strongest first."""
+
+    work: WorkOut
+    reasons: list[ReasonOut]
+
+
+class RelatedOut(BaseModel):
+    """About a dozen, the closest first; the last one or two share nothing (`surprise`). Empty when nothing else is held."""
+
+    related: list[RelatedWorkOut]
+
+
+class WallTimesOut(BaseModel):
+    wall_id: str
+    #: Null for a wall removed since.
+    name: str | None
+    times: int
+
+
+class WorkLifeOut(BaseModel):
+    """When a work came, and when and where it has hung."""
+
+    added_at: str
+    first_hung_at: str | None
+    last_hung_at: str | None
+    times_hung: int
+    #: The most often first.
+    walls: list[WallTimesOut]
+    #: When the record of what the walls show begins, where that is after the
+    #: work arrived: before it, nobody knows. Null where the record covers it all.
+    counted_since: str | None
+
+
+class RegionOut(BaseModel):
+    """A part of a picture: its left, top, width and height as fractions of the picture's own."""
+
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+class TodayLeadOut(BaseModel):
+    """The day's picture. `wall` is set, and `why` is `on_wall`, only while a wall is showing it."""
+
+    work: WorkOut
+    why: ReasonOut
+    wall: WallRefOut | None
+
+
+class TodayDetailOut(BaseModel):
+    """A part of one work, worth recognising."""
+
+    work: WorkOut
+    region: RegionOut
+
+
+class TodayThreadOut(BaseModel):
+    """Three to six works sharing one thing: `decade`, `palette`, `subject`, `movement` or `medium`, the earliest first."""
+
+    kind: str
+    value: str
+    works: list[WorkOut]
+
+
+class TodayUnseenOut(BaseModel):
+    work: WorkOut
+    #: Null for a work no wall has shown.
+    last_hung_at: str | None
+
+
+class TodayAnniversaryOut(BaseModel):
+    """Works made `years` ago this year: 50, 75, 100, and every fifty after."""
+
+    years: int
+    works: list[WorkOut]
+
+
+class TodayOut(BaseModel):
+    """The first page, the same all day. Each part is null or empty where there is nothing true to put in it."""
+
+    #: The household's date, by its time zone (`TIME_ZONE`), or by UTC while it has none.
+    date: str
+    #: Null only while no work with a picture is held.
+    lead: TodayLeadOut | None
+    detail: TodayDetailOut | None
+    thread: TodayThreadOut | None
+    unseen: list[TodayUnseenOut]
+    anniversary: TodayAnniversaryOut | None
+    #: The works in New arrivals.
+    waiting: int
+
+
+class OfferedWorkOut(BaseModel):
+    """A work the library does not hold, to look at and to get. Its names are registry text: show them as text."""
+
+    qid: str
+    title: str
+    artist: str | None
+    artist_qid: str | None
+    year: int | None
+    #: A Commons file URL, and only ever one.
+    image: str
+    #: `image_found` (nothing done about it yet), `in_review`, `getting`, `wanted` or `declined`. Never held: those are left out.
+    state: str
+    #: The card in New arrivals, with `in_review`.
+    in_review: InReviewOut | None
+    reasons: list[ReasonOut]
+    #: The picture's size in pixels, so a page can lay it out before it loads. Null but
+    #: for the pictures this server carries the names of: Wikidata does not say.
+    picture: PictureOut | None = None
+
+
+class BeyondOut(BaseModel):
+    """The works not held that a picture leads to, or why there are none.
+
+    `state` is `ready`, or `unavailable` with a `reason`: `not_configured`,
+    `registry_unavailable` or `nothing_to_go_on`. `complete` is false when part
+    of the answer was late: what it asked goes on being asked, so the same
+    request a little later has it.
+    """
+
+    beyond: list[OfferedWorkOut]
+    state: str
+    reason: str | None
+    complete: bool
+
+
+class TodayFindsOut(BaseModel):
+    """Eight works not held, another eight tomorrow; read from what a daily job gathered.
+
+    Up to twelve on the days a small library begins with: four that follow from what
+    it holds beside eight chosen by the date. `state` is `ready`, `gathering` (ask
+    again later), or `unavailable` with a `reason`: `not_configured` or
+    `registry_unavailable`.
+    """
+
+    finds: list[OfferedWorkOut]
+    state: str
+    reason: str | None

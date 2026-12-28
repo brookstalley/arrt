@@ -95,7 +95,7 @@ whether the label leads with a maker at all.
 | Person's name | `artist_title` | `artistDisplayName` |
 | Maker as printed | `artist_display` | `artistDisplayName` + `artistDisplayBio` |
 | Culture | **`artist_display`, in the maker slot** | **`culture`, its own field** |
-| When no person is known | `artist_title` is `null`; `artist_display` carries the culture | `artistDisplayName` is `""`; `culture` may or may not be set |
+| When no person is known | `artist_title` is `null` and `artist_display` carries a place or people, unless the museum keeps the culture as an agent ("Moche"), which is then `artist_title` itself (measured 2026-12-23, `artic-api-findings.md` § A record no named person made) | `artistDisplayName` is `""`; `culture` may or may not be set |
 
 **The Art Institute puts the culture where the artist goes.** Observed
 2026-08-13 through the public API:

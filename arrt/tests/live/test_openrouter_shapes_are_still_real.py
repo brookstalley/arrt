@@ -184,7 +184,7 @@ def test_a_spent_key_halts_a_real_run_for_budget(services, settings):
     them apart would keep paying to be told it has no money.
     """
     engine = build_engine(EXHAUSTED, model=DEFAULT_DISCOVERY_MODEL, max_output_tokens=2000, search_results=10)
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run = runner.start(intent_text="anything at all", initiated_by=InitiatedBy.MCP_CLIENT)
 
@@ -197,8 +197,8 @@ def test_a_spent_key_halts_a_real_run_for_budget(services, settings):
 def test_a_spent_key_records_no_spend_because_nothing_was_generated(services, settings):
     """The refusal arrives before any tokens exist, so a charge would be invented."""
     engine = build_engine(EXHAUSTED, model=DEFAULT_DISCOVERY_MODEL, max_output_tokens=2000, search_results=10)
-    runner = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda work: work())
+    runner = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda work: work())
 
     run = runner.start(intent_text="anything at all", initiated_by=InitiatedBy.MCP_CLIENT)
 
-    assert services.discovery.run_cost(run.id).direct == Decimal(0)
+    assert services.spend.run_cost(run.id).direct == Decimal(0)

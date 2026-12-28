@@ -25,7 +25,7 @@ Each rule is one line of at most 250 characters. This file is capped, so a new r
 - When an artifact works a rule on two cases, derive the rule from one and check the other.
 - When testing idempotence, vary the inputs between runs, not just the repetition — because a test that holds the inputs still tests the wrong half.
 - When a backlog body, 'cannot work here' note or comment describes current state, re-check the tree or machine before acting — because records freeze on the day written while the world moves.
-- When code is added, moved or retired, ask which guards were scoped to the old shape or to where you looked, and carry them to the surviving code — because the guard stops at its scope and the failure does not.
+- When code is moved, added or retired, carry guards scoped to its old shape; if it now runs beside other work, check concurrent writes, shutdown and a failure that repeats at one point — because a guard stops at its scope and the failure does not.
 - When prose explains a distinction, check a mechanism records it — because prose explaining a distinction is not a mechanism recording it.
 - When you write a negative claim, run the search that would have falsified it.
 - When you argue a derived artifact is device-independent, name a second, different device it would be wrong for — because with one device in the room every device-specific choice passes as content.

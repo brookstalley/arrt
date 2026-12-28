@@ -13,11 +13,10 @@ would make the row a claim about one configuration that goes silently wrong the
 day the minimum changes.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from pathlib import Path
 from typing import Any
 
 from arrt import observations
@@ -35,7 +34,7 @@ class ArtworkStatus(StrEnum):
 
 
 class WorkOrder(StrEnum):
-    """The orders a works listing can come back in: the toolbar's Sort.
+    """The orders the store can list works in: the toolbar's Sort (`ordering.WorkSort`), less what no column holds.
 
     Kept apart from `WorkQuery` deliberately. A query says *which* works, and its
     one object is what keeps a page, its total and its facet counts describing
@@ -137,8 +136,8 @@ class FetchOutcome(StrEnum):
     - `FAULTED`: the plugin answered outside its interface. Tried again once
       Arrt next loads its plugins.
     - `FAILED`: anything else, and every failure recorded before outcomes were
-      (a row whose outcome is null). On the queue's schedule: 1 h, 1 d, 3 d,
-      then given up.
+      (a row whose outcome is null). On the queue's schedule
+      (`queue.RETRY_AFTER`), then given up.
     """
 
     OK = "ok"
@@ -169,6 +168,79 @@ class FetchOutcome(StrEnum):
             return None
         if not isinstance(value, str):
             raise TypeError(f"A stored fetch outcome is text, not {value!r}.")
+        try:
+            return cls(value)
+        except ValueError:
+            return None
+
+
+class FailureKind(StrEnum):
+    """What kind of failure a fetch or a preparation met, beside the words it gave: what Activity › Queue groups by.
+
+    **Display grouping only.** It never decides when a work is tried again: every
+    failure that carries one is on the queue's schedule (`FetchOutcome.FAILED`, or
+    a failure that was no fetch's), and `queue.RETRY_RULES` reads the outcome
+    alone. So a kind can be added, merged or reworded without a retry rule, and a
+    work's own sentence (`detail`) still says what happened to it. It exists
+    because that sentence carries per-work detail (an address, a size, an
+    exception's words), so grouping by it gave one group per work.
+
+    - `UNREACHABLE`: the source could not be reached, or the download stalled
+      or was cut off.
+    - `HTTP_REFUSED`, `HTTP_MISSING`, `HTTP_SERVER`: the holder answered with an
+      HTTP error: a refusal (a 4xx other than the two below), nothing there (404,
+      410), or a failure of its own (5xx).
+    - `TOO_LARGE`: more bytes than the byte ceiling, an image over the pixel
+      ceiling that cannot be reduced to it, or more pixels than the server decodes.
+    - `EMPTY`: the answer had no bytes.
+    - `UNREADABLE`: bytes arrived and are no image this server reads.
+    - `URL_REFUSED`: the fetch policy refused the address before it was fetched.
+    - `REDIRECT_REFUSED`: the source redirected in a way the transport does not
+      follow: too many hops in a row, or to no address.
+    - `NOT_WRITTEN`: the bytes could not be written to this server's own
+      folder (a permission, an I/O error); a full or read-only disk pauses the
+      queue instead and is no work's failure.
+    - `TILES_FAILED`, `TIMED_OUT`: a tiled fetch wrote no image, or did not end
+      in the time allowed.
+    - `NO_FETCH_PATH`: the source names a way of fetching that nothing builds.
+    - `NO_SOURCE`, `NO_PRIMARY`: no source to fetch from (or the one named is not
+      the work's), or several and none primary.
+    - `NOT_PREPARED`: the image was fetched and its preparation refused.
+    - `UNEXPECTED`: an error nothing anticipated, counted against the work: a
+      fault of this server's own, or of its wiring, and anything a fetch raised
+      that no kind above names.
+    """
+
+    UNREACHABLE = "unreachable"
+    HTTP_REFUSED = "http_refused"
+    HTTP_MISSING = "http_missing"
+    HTTP_SERVER = "http_server"
+    TOO_LARGE = "too_large"
+    EMPTY = "empty"
+    UNREADABLE = "unreadable"
+    URL_REFUSED = "url_refused"
+    REDIRECT_REFUSED = "redirect_refused"
+    NOT_WRITTEN = "not_written"
+    TILES_FAILED = "tiles_failed"
+    TIMED_OUT = "timed_out"
+    NO_FETCH_PATH = "no_fetch_path"
+    NO_SOURCE = "no_source"
+    NO_PRIMARY = "no_primary"
+    NOT_PREPARED = "not_prepared"
+    UNEXPECTED = "unexpected"
+
+    @classmethod
+    def read(cls, value: object) -> FailureKind | None:
+        """A stored kind, or `None` for one this release does not know, which groups by its words as before.
+
+        Lenient for `FetchOutcome.read`'s reason: a later release may add a kind,
+        and a rollback to this one then meets it. A value that is not text is
+        refused.
+        """
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise TypeError(f"A stored failure kind is text, not {value!r}.")
         try:
             return cls(value)
         except ValueError:
@@ -290,6 +362,72 @@ class FacetDerivation(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class TextCredit:
+    """Whose words a text is, where they are published, and under what licence.
+
+    All three or none: a text shown without its source is a text nobody can
+    check, and most licences that let it be shown ask for its author's name.
+    """
+
+    #: The author as a page credits them: "Art Institute of Chicago", "Wikipedia".
+    source: str
+    #: The page the words stand on, an `https` address.
+    url: str
+    #: The licence's short name, as its text is commonly cited: "CC BY 4.0", "CC0".
+    licence: str
+
+
+@dataclass(frozen=True, slots=True)
+class RecordFacts:
+    """What one source says of a work and of the one person who made it.
+
+    A plugin sets the fields its holder's record states, in the record's own
+    words, and leaves the rest `None`: nothing here is derived, rounded or
+    translated. `Arrt` fills only fields the catalogue has empty, so a wrong
+    value outlives a right one that comes later, and an unsure one is left out.
+    """
+
+    #: When the work was made, as the record prints it: "1889", "c. 1665", "1884–86".
+    date: str | None = None
+    medium: str | None = None
+    #: The work's own size, never its frame's or its mount's.
+    dimensions: str | None = None
+    #: The holder's paragraph about this work, as HTML (plain text is escaped by
+    #: whoever reads it). Kept only with its `credit`.
+    description: str | None = None
+    credit: TextCredit | None = None
+    #: The maker's, and only where the record names one person as the maker: a
+    #: workshop's, a follower's or two people's are left out.
+    nationality: str | None = None
+    born: int | None = None
+    died: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FactLookup:
+    """What was last asked, on behalf of one work or one artist, to fill its empty facts.
+
+    Kept so that what no source knows is not asked every day, and so that a fact
+    a person took out stays out: `had` names the fields known to have held a
+    value, and one of them found empty was emptied by someone.
+    """
+
+    #: The artwork's id or the artist's. Both are minted ids, so neither can be the other's.
+    subject_id: str
+    looked_at: datetime
+    #: The Wikidata item the registry last answered about, and the addresses of the
+    #: sources whose museum's record was read; another one is a new question.
+    wikidata_qid: str | None = None
+    sources: frozenset[str] = frozenset()
+    had: frozenset[str] = frozenset()
+    #: What was learned through the item, by field, as it was written: Wikidata's
+    #: facts, and the words of an article or a museum's page the item records. A
+    #: field that still reads the same is the item's word and nobody else's, so it
+    #: goes when a person says the item was the wrong one.
+    from_item: Mapping[str, str | int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
 class Artist:
     """A person a work is attributed to.
 
@@ -367,6 +505,9 @@ class Artwork:
     #: (`data-model.md` § Artwork, Registry identity).
     wikidata_qid: str | None = None
     wikidata_qid_set_by: IdentitySetBy | None = None
+    #: Whose words `description` is. Null for one recorded before it was kept,
+    #: and for one a person typed.
+    description_credit: TextCredit | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -377,6 +518,10 @@ class WorkFacet:
     once. The uniqueness is not decoration — the facet counts a curator reads off
     the collection are a plain `COUNT(*)` per value, and a second Baroque row on
     one work would inflate every one of them.
+
+    **The `artist` facet is not stored.** It is read from the work's artist
+    (`sqlite.py` `_FACETS`): one per attributed work, `sourced`, from the
+    catalogue, so it cannot drift from `Artwork.artist_id`. Writes refuse it.
 
     **`era` sits BESIDE `Artwork.date_created`, never over it.** `date_created` is
     free text — "1931", "c. 1650", "1888-89" — because normalising would destroy
@@ -515,6 +660,12 @@ class QueuedAcquisition:
     #: included. Null for a work that has not failed since its last Retry, and
     #: for a failure recorded before this was (not recorded, never guessed).
     failed_at: datetime | None = None
+    #: What kind of failure the last one was (`FailureKind`), when it was one
+    #: the schedule retries: what Activity › Queue groups it under, beside its
+    #: plugin. Null for a failure whose outcome is classified (its outcome
+    #: groups it), and for one recorded before kinds were, which groups by its
+    #: own words. Never read by a retry rule.
+    failure_kind: FailureKind | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -642,6 +793,9 @@ class Theme:
     #: made it as a theme and would not recognise it in a list of theirs. Set
     #: when the theme is made and never changed.
     hidden: bool = False
+    #: The member work that stands for the theme, or None. Cleared when that
+    #: work leaves the theme or is archived.
+    cover_work_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -782,6 +936,13 @@ class Wall:
     #: The widest shape this wall shows, as width over height, or None for no
     #: limit. A portrait wall showing "nothing wider than 1:1" holds 1.0 here.
     max_aspect_ratio: float | None = None
+    #: The wall's dark hours, each `HH:MM` in the household's local time
+    #: (`TIME_ZONE`), or both None for a wall lit all day. Both or neither, and
+    #: never equal; a start after its end crosses midnight. The curator's choice
+    #: for the room, like its pace: its feed leaves each night's span with no
+    #: slot (`programming/schedule.py`, `DarkHours`).
+    dark_from: str | None = None
+    dark_until: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -803,6 +964,24 @@ class ThemeAssignment:
     wall_id: str
     theme_id: str
     assigned_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class AskedWork:
+    """The work a curator last asked for by name on a wall (*Show now*).
+
+    A dark wall opens on it though the theme does not hold it, and the wall's
+    feed cannot say so: it names a work taken out of the theme while the theme
+    hung nowhere in the same way, and that one must not open the wall. So the
+    asking is a record of its own, one a wall. By itself it says nothing about
+    what the wall shows: it is read against the feed, and counts only for a work
+    the feed still has to come (`FeedPublisher._asked_for`), so it needs no
+    clearing once shown. `work_id` is an opaque reference, as everywhere
+    Programming names a work.
+    """
+
+    wall_id: str
+    work_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -828,6 +1007,17 @@ class Showing:
     #: When the wall reported something else, and null until it does: a wall
     #: still showing it, or one that has stopped reporting.
     ended_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WallHangings:
+    """How often one wall has shown one work, and when it first and last did: a wall's `Showing`s of it, counted."""
+
+    #: As a `Showing` names it: the wall may have been removed since.
+    wall_id: str
+    times: int
+    first_at: datetime
+    last_at: datetime
 
 
 class SceneStatus(StrEnum):
@@ -1004,31 +1194,21 @@ class ArtworkPage:
 
 
 @dataclass(frozen=True, slots=True)
-class BackupReading:
+class BackupReading(observations.Observation):
     """When the catalogue was last backed up, stated as an observation.
 
-    `absent` and `unreadable` are different answers, as they are for the
-    heartbeat: nothing has ever run is the normal state of a deployment whose
-    backup is not yet scheduled, and a receipt that will not parse is a fault.
+    An `Observation`, whose `absent` and `problem` are different answers, as
+    they are for the heartbeat: nothing has ever run is the normal state of a
+    deployment whose backup is not yet scheduled, and a receipt that will not
+    parse is a fault. Its `contents` are handed through untouched past
+    `completed_at`: where the copy went, and how large it was, are the job's to
+    record and the panel's to show.
     """
 
-    path: Path
-    #: None when no receipt exists at all.
-    completed_at: datetime | None
-    #: How long ago the backup finished, in seconds. None when there is nothing
-    #: to age.
-    age_seconds: float | None
-    #: The receipt as the backup job wrote it, or None if absent or unreadable.
-    #: Handed through untouched past `completed_at`: where the copy went, and how
-    #: large it was, are the job's to record and the panel's to show.
-    contents: dict[str, Any] | None
-    #: Set when a receipt is present but could not be read.
-    problem: str | None
-
     @property
-    def absent(self) -> bool:
-        """True when no backup has ever recorded itself here."""
-        return self.contents is None and self.problem is None
+    def completed_at(self) -> datetime | None:
+        """When the backup finished, the instant the reading is aged from; None when there is nothing to age."""
+        return self.at
 
     def describe(self) -> str:
         """One sentence stating what was observed, never a verdict about it.
@@ -1045,3 +1225,16 @@ class BackupReading:
         if self.age_seconds is None:
             return f"No backup has been recorded at {self.path}; nothing has written one yet."
         return f"The Library was last backed up {observations.ago(self.age_seconds)}."
+
+
+@dataclass(frozen=True, slots=True)
+class WorkNote:
+    """The person's private note on a work: their own diary line.
+
+    A record of its own, never a field of `Artwork`. Labels, feeds, model
+    prompts and assistant answers are all built from `Artwork`, so a note that
+    is not on it cannot reach them by being carried along.
+    """
+
+    text: str
+    updated_at: datetime

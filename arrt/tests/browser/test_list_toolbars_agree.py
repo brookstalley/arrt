@@ -1,7 +1,7 @@
 """The list pages share one toolbar, and a way back is a link.
 
 `design-direction.md` § Component Patterns, "How a page reads" (ruling 1 of
-2026-10-27): acts on the left; View, Sort, Filters and Select on the right; the
+2026-10-27): acts on the left; View, Sort, Narrow and Select on the right; the
 count in the page's line of facts; a detail page's way back a breadcrumb link
 above the name, never a button. Two list pages that disagree, and a back link drawn
 as a button, are what they prevent.
@@ -36,7 +36,7 @@ def dali(seeded_service):
 def list_pages(dali):
     artist, _work = dali
     return {
-        "Artworks": ("#collection", "ul.grid li"),
+        "Works": ("#collection", ".hang li"),
         "Artists": ("#artist", "ul.artist-posters li"),
         "Search": ("#search?q=persistence", "#view button.select-toggle:visible"),
         "Artist": (f"#artist/{artist.id}", "#view button.select-toggle:visible"),
@@ -48,7 +48,7 @@ NAME_OF = """(button) => {
   const words = button.textContent.trim();
   if (words.startsWith('View:')) return 'view';
   if (words.startsWith('Sort:')) return 'sort';
-  if (/^(Hide|Show) filters$/.test(words)) return 'filters';
+  if (words === 'Narrow') return 'filters';
   if (words === 'Select' || words === 'Stop selecting') return 'select';
   return `act: ${words}`;
 }"""
@@ -107,8 +107,29 @@ def test_the_list_pages_hold_their_controls_in_one_order_on_the_right(ui, dali):
     assert sum("select" in side["right"] for side in read.values()) == 3
 
 
+def test_every_list_at_the_front_is_named_alike_and_its_controls_are_words(ui, dali):
+    """One head for all of them: the name in one size and weight, with the count on its line, and
+    how a list is shown in words without a box, so only an act on it looks like a button."""
+    themes_and_topics = {"Themes": ("#theme", "#view .page-facts"), "Topics": ("#topics", "#view h1")}
+    named = {}
+    for page, (address, painted) in (list_pages(dali) | themes_and_topics).items():
+        if page == "Artist":  # not a list's name but a person's, on the label of their room
+            continue
+        ui.open(address)
+        expect(ui.page.locator(painted).first).to_be_visible()
+        named[page] = ui.page.locator("#view h1").evaluate("""(name) => {
+              const { fontSize, fontWeight, fontFamily } = getComputedStyle(name);
+              return [fontSize, fontWeight, fontFamily];
+            }""")
+        boxes = ui.page.locator("#view .page-toolbar-controls button:visible").evaluate_all("""(all) => all
+              .filter((one) => getComputedStyle(one).borderTopColor !== 'rgba(0, 0, 0, 0)')
+              .map((one) => one.textContent)""")
+        assert boxes == [], f"{page} draws a control as a button"
+    assert len({tuple(look) for look in named.values()}) == 1, f"the lists' names are set differently: {named}"
+
+
 #: The lists that have a selection to act on (the Artists index has none).
-SELECTING = ("Artworks", "Search", "Artist")
+SELECTING = ("Works", "Search", "Artist")
 
 
 def test_hang_is_among_every_selection_s_acts_on_the_left_and_select_stays_last(ui, dali):
@@ -160,26 +181,28 @@ def test_each_list_page_says_its_count_once_above_its_toolbar(ui, dali):
 
 @pytest.mark.parametrize(
     "opened",
-    ["work from Artworks", "artist from Artists", "results from Walls"],
+    ["work from Works", "artist from Artists", "results from Walls"],
 )
 def test_no_way_back_is_drawn_as_a_button(ui, dali, opened):
-    """The "← Artworks" way back and its kin must not be links in the act's
+    """The "← Works" way back and its kin must not be links in the act's
     bordered shape. Read from what is drawn as well as from the class, since a
     border is what makes a link look like a button."""
     artist, work = dali
     address = {
-        "work from Artworks": f"#work/{work.id}",
+        "work from Works": f"#work/{work.id}",
         "artist from Artists": f"#artist/{artist.id}",
         "results from Walls": "#search?q=persistence&from=walls",
     }[opened]
     ui.open(address)
-    back = ui.page.locator("#view > p:first-child a")
+    back = ui.page.locator("#view > p:first-child a, #view > .room:first-child > p:first-child a")
     expect(back).to_have_text(re.compile(r"^← "))
     expect(back).to_have_class("back-link")
     expect(back).to_have_css("border-top-width", "0px")
     expect(back).not_to_have_css("text-decoration-line", "underline")
     # A breadcrumb: the page's first thing, above its name.
-    expect(ui.page.locator("#view > p.breadcrumb:first-child")).to_have_count(1)
+    expect(
+        ui.page.locator("#view > p.breadcrumb:first-child, #view > .room:first-child > p.breadcrumb:first-child")
+    ).to_have_count(1)
     above = back.evaluate(
         "(link) => Boolean(link.compareDocumentPosition(document.querySelector('#view h1'))"
         " & Node.DOCUMENT_POSITION_FOLLOWING)"

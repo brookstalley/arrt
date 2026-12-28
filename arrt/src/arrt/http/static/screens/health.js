@@ -1,13 +1,13 @@
 /* Status — the observations the panel states: what needs attention, each
  * wall's state and last report, each Player's state and its outputs', the
  * failed fetches, the image sources, the Watches, the kept pictures and the
- * backup.
+ * backup; and last, About: what this server is and how long it has run.
  *
  * **One health model**: a wall's
  * state is its display state and a Player's its Player state, as the server
  * states them on `GET /api/health` and as Walls and Players draw them, in the
  * contract's words (`core/states.js`). "Needs attention" is the server's
- * `troubles`, the list the top bar and the System badge are made of; nothing on
+ * `troubles`, the list the masthead and the System badge are made of; nothing on
  * this page judges a reading again, and a setup step (a wall no Player shows, a
  * Player with no token or no report yet) is drawn as a step, never a fault.
  *
@@ -249,7 +249,7 @@ function heartbeatPanels(health, titles) {
     ];
   }
   // The server's own step for a household with no wall (`setup_steps`), said as
-  // the top bar says it: this panel holds no judgement of its own about it.
+  // the masthead says it: this panel holds no judgement of its own about it.
   const none = Array.isArray(health.setup_steps) ? health.setup_steps.find((step) => step.about === "no_wall") : null;
   if (none) {
     return [
@@ -279,7 +279,7 @@ function troubleTarget(trouble) {
   return null;
 }
 
-/* What needs attention: the server's troubles, the same list the top bar's
+/* What needs attention: the server's troubles, the same list the masthead's
  * words and the System badge's count are made of (`core/status.js`), each
  * linking to where it is mended. Nothing here judges a reading again, so the
  * page and the badge cannot count one fault differently. Setup steps are not
@@ -684,8 +684,48 @@ function spendPanel() {
   ]);
 }
 
+/* What this server is, read apart from the health reading so a server that
+ * cannot say it still paints its Status: the reading, or why it could not be
+ * read. */
+async function aboutReading() {
+  try {
+    return { about: await api("/api/system/about"), problem: null };
+  } catch (failure) {
+    return { about: null, problem: failure.message };
+  }
+}
+
+/* About, last on Status, where Sonarr and Radarr put theirs
+ * (`information-architecture.md` § The *arr layout): the server's version,
+ * the commit its image was built from, how long it has run, the Python it runs
+ * on, and the versions it serves. The art root is a path, and debug's (ruling
+ * 1 of 2026-10-11). */
+function aboutPanel({ about, problem }) {
+  if (!about) {
+    return el("div", { class: "panel about-reading" }, [
+      el("h2", { text: "About" }),
+      el("p", { class: "note", text: `This server's version and uptime could not be read: ${problem}` }),
+    ]);
+  }
+  return el("div", { class: "panel about-reading" }, [
+    el("h2", { text: "About" }),
+    facts([
+      ["Version", about.version],
+      // Said, never left out: an image built without the argument is a fact
+      // about the build, and a missing row would read as a page that forgot it.
+      ["Commit", about.commit || "Not recorded"],
+      ["Started", dated(about.started_at)],
+      ["Running for", inWords(about.uptime_seconds)],
+      ["Python", about.python_version],
+      ["Player manifest", `Schema ${about.manifest_schema}`],
+      ["Source plugins", `Interface ${about.plugin_interface}`],
+    ]),
+    DEBUG ? facts([["Art root", about.art_root]]) : null,
+  ]);
+}
+
 export async function viewHealth(generation) {
-  const [health, yields] = await Promise.all([api("/api/health"), sourceYields()]);
+  const [health, yields, about] = await Promise.all([api("/api/health"), sourceYields(), aboutReading()]);
   const titles = await showingTitles(Array.isArray(health.walls) ? health.walls : []);
   render(
     generation,
@@ -698,7 +738,7 @@ export async function viewHealth(generation) {
     // Only over more than one wall: over one it is the wall's own panel said a
     // second time, a line above it.
     health.description && (health.walls || []).length > 1 ? el("p", { class: "note", text: health.description }) : null,
-    // What the top bar and the System badge say, first, each linking to where
+    // What the masthead and the System badge say, first, each linking to where
     // it is mended; then the readings they were found in.
     troublesPanel(health),
     setupPanel(health),
@@ -733,7 +773,7 @@ export async function viewHealth(generation) {
             // yet" would be a claim about the project rather than about the file
             // in front of it, and would be wrong the day that job ships with
             // nothing to catch it — the same trap the heartbeat's note avoids.
-            text: "No backup has recorded itself here. The Library is the irreplaceable asset — the images can all be fetched again — so this is the reading to watch.",
+            text: "No backup has recorded itself here. The Library is the irreplaceable asset — most of its images can be fetched again from their museums, but nothing else keeps what was chosen — so this is the reading to watch.",
           })
         : null,
       details(
@@ -746,5 +786,6 @@ export async function viewHealth(generation) {
         reportedFacts(health.backup.reported),
       ),
     ]),
+    aboutPanel(about),
   );
 }

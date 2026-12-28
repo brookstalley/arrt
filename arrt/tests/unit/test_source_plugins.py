@@ -11,6 +11,7 @@ import importlib.metadata
 import logging
 import pathlib
 import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import plugin_fakes
@@ -18,14 +19,14 @@ import pytest
 from fakes import FakeRegistry
 from plugin_fakes import Answers, StubCollection, StubFinder, StubReader, claims_example
 
-from arrt.http.api import _health
+from arrt.http.routes.health import _health
 from arrt.library import sources as sources_interface
 from arrt.library.discovery.browse import CollectionBrowseFailure
 from arrt.library.discovery.images import ImageQuery, ImageQueryUnanswerable, ImageSearchFailure, LinkGone
-from arrt.library.discovery.pool import ImageSourcePool
+from arrt.library.discovery.pool import ImageSourcePool, SourcesNotAsked
 from arrt.library.services.pictures import PictureStore
 from arrt.library.services.watches import WatchesReading
-from arrt.library.sources import API_VERSION, Declined, SourceContext, SourceParts, SourcePlugin
+from arrt.library.sources import API_VERSION, Declined, RecordFacts, SourceContext, SourceParts, SourcePlugin, TextCredit
 from arrt.library.sources.loading import (
     ENTRY_POINT_GROUP,
     FAULT_LOGGER,
@@ -406,8 +407,36 @@ def test_this_distribution_registers_the_built_in_plugins_as_entry_points():
     """Read from the installed metadata: the injected tests above cannot see a typo in pyproject."""
     installed = {point.name: point for point in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP)}
 
-    assert {"commons", "artic", "wikidata", "met", "smk", "navigart", "nga", "yale", "getty", "rijksmuseum"} <= set(installed)
-    for name in ("commons", "artic", "wikidata", "met", "smk", "navigart", "nga", "yale", "getty", "rijksmuseum"):
+    assert {
+        "commons",
+        "artic",
+        "wikidata",
+        "met",
+        "smk",
+        "navigart",
+        "nga",
+        "yale",
+        "getty",
+        "rijksmuseum",
+        "cleveland",
+        "vam",
+        "smithsonian",
+    } <= set(installed)
+    for name in (
+        "commons",
+        "artic",
+        "wikidata",
+        "met",
+        "smk",
+        "navigart",
+        "nga",
+        "yale",
+        "getty",
+        "rijksmuseum",
+        "cleveland",
+        "vam",
+        "smithsonian",
+    ):
         assert isinstance(installed[name].load(), SourcePlugin), name
 
 
@@ -422,7 +451,7 @@ def test_the_built_in_plugins_load_through_the_real_entry_points():
     )
 
     # Named by the default order first, then the rest by name.
-    assert [finder.provider for finder in roster.finders][:3] == ["commons", "artic", "getty"]
+    assert [finder.provider for finder in roster.finders][:3] == ["commons", "artic", "cleveland"]
     assert roster.collection is not None
     assert roster.collection.provider == "artic"
 
@@ -441,13 +470,14 @@ def test_each_installed_plugin_says_which_distribution_and_version_it_came_from(
     )
     identity = {reading.name: reading.identity for reading in roster.observe()}
 
-    for name in ("met", "smk", "navigart", "nga", "yale", "getty", "rijksmuseum"):
+    for name in ("met", "smk", "navigart", "nga", "yale", "getty", "rijksmuseum", "cleveland", "vam"):
         assert identity[name] == PluginIdentity(
             distribution="arrt", version=version, api_major=1, provides=(PluginPart.FINDS_IMAGES, PluginPart.READS)
         ), name
     assert identity["wikidata"].provides == (PluginPart.FINDS_PAGES,)
     # Declined: where it came from is known, and it provides nothing here.
     assert identity["artic"] == PluginIdentity(distribution="arrt", version=version, api_major=1, provides=())
+    assert identity["smithsonian"] == PluginIdentity(distribution="arrt", version=version, api_major=1, provides=())
 
 
 def test_a_plugin_registered_by_hand_or_unimportable_says_what_could_be_read():
@@ -499,6 +529,7 @@ def test_a_package_whose_metadata_cannot_be_read_costs_its_origin_and_not_startu
     ("name", "environ", "said"),
     [
         ("artic", {}, "ARTIC_USER_AGENT is unset"),
+        ("smithsonian", {}, "SMITHSONIAN_API_KEY is unset"),
         ("commons", {"WIKIDATA_USER_AGENT": "arrt-tests/0"}, "no registry is configured"),
         ("commons", {}, "WIKIDATA_USER_AGENT is unset"),
         ("wikidata", {"WIKIDATA_USER_AGENT": "arrt-tests/0"}, "no registry is configured"),
@@ -532,13 +563,16 @@ def test_the_built_in_plugin_modules_are_read_from_the_entry_points():
     """An empty or short list would let the guard below pass over nothing."""
     assert _built_in_modules() == [
         "artic.py",
+        "cleveland.py",
         "commons.py",
         "getty.py",
         "met.py",
         "navigart.py",
         "nga.py",
         "rijksmuseum.py",
+        "smithsonian.py",
         "smk.py",
+        "vam.py",
         "wikidata.py",
         "yale.py",
     ]
@@ -553,6 +587,8 @@ NOT_A_PLUGIN: dict[str, str] = {
     "plugin.py": "the interface's types, which import the types they are made of",
     "reading.py": "the interface's reader types",
     "iiif.py": "the IIIF parsers a plugin may use (1.3), which import the interface's failure and locator from where they live",
+    "previews.py": "the bounded image reads a plugin may use (1.9), which import the interface's failure from where it lives",
+    "record_text.py": "the label-line readers a plugin may use (1.11), which import nothing",
     "names.py": "the host's museum names, read by every sentence the server writes; gathers the built-ins' own",
     "loading.py": "the host's loader and containment: Arrt's own, never imported by a plugin",
     "testing.py": (
@@ -564,7 +600,7 @@ NOT_A_PLUGIN: dict[str, str] = {
 
 #: The modules above that import nothing from `arrt`: the rule has nothing to say of them,
 #: and they are named only so the list is whole.
-IMPORTS_NOTHING: frozenset[str] = frozenset({"reading.py"})
+IMPORTS_NOTHING: frozenset[str] = frozenset({"reading.py", "record_text.py"})
 
 
 def _offences(module: str, source: str) -> list[str]:
@@ -897,6 +933,10 @@ def _image(provider: str, **fields) -> object:
         ({"title": "T" * 2001}, "title is 2,001 characters, past 2,000"),
         ({"artist": "A" * 2001}, "artist is 2,001 characters, past 2,000"),
         ({"title": None}, "title is a NoneType, not text"),
+        ({"culture": "C" * 2001}, "culture is 2,001 characters, past 2,000"),
+        ({"culture": 7}, "culture is a int, not text"),
+        ({"from_registry": 1}, "from_registry is 1, not a bool"),
+        ({"from_registry": "yes"}, "from_registry is 'yes', not a bool"),
     ],
 )
 def test_an_image_whose_size_or_words_break_the_interface_is_a_contained_fault(fields, said):
@@ -909,9 +949,49 @@ def test_an_image_whose_size_or_words_break_the_interface_is_a_contained_fault(f
     assert said in roster.observe()[0].last_fault
 
 
+_CREDIT = TextCredit(source="Tidy Museum", url="https://tidy.example/1", licence="CC0")
+
+
+@pytest.mark.parametrize(
+    ("facts", "said"),
+    [
+        ({"date": "1942"}, "they are a dict, not RecordFacts"),
+        (RecordFacts(date=1942), "the date is not text of at most 2,000 characters"),
+        (RecordFacts(medium="M" * 2001), "the medium is not text of at most 2,000 characters"),
+        (RecordFacts(description="D" * 20_001, credit=_CREDIT), "the description is not text of at most 20,000 characters"),
+        (RecordFacts(born="1882"), "born is '1882', not a year"),
+        (RecordFacts(died=True), "died is True, not a year"),
+        (RecordFacts(credit="Tidy Museum"), "the credit is a str, not a TextCredit"),
+        (RecordFacts(credit=replace(_CREDIT, licence="")), "the credit does not name a source, a page and a licence"),
+        (RecordFacts(credit=replace(_CREDIT, url="javascript:alert(1)")), "the credit's page is not an https address"),
+        (RecordFacts(credit=replace(_CREDIT, url='https://a.example/"onclick=x')), "the credit's page is not an https address"),
+    ],
+)
+def test_facts_arrt_cannot_keep_are_dropped_and_the_image_stands(facts, said, caplog):
+    """A credit's page becomes a link in a browser, and the texts are set on a label."""
+    roster = SourceRoster.of(finders=[Answers("sloppy", [_image("sloppy", facts=facts)])])
+
+    with caplog.at_level("WARNING"):
+        found = list(roster.finders[0].find_images(ImageQuery(title="Nighthawks")))
+
+    assert found == [_image("sloppy")]
+    (line,) = [r for r in caplog.records if getattr(r, "event", None) == "source.plugin_facts_refused"]
+    assert line.plugin == "sloppy"
+    assert line.getMessage().endswith(said)
+
+
+def test_sound_facts_arrive_as_the_plugin_gave_them():
+    facts = RecordFacts(date="1942", medium="M" * 2000, description="D" * 20_000, credit=_CREDIT, born=1882, died=1967)
+    roster = SourceRoster.of(finders=[Answers("tidy", [_image("tidy", facts=facts)])])
+
+    (found,) = roster.finders[0].find_images(ImageQuery(title="Nighthawks"))
+
+    assert found.facts == facts
+
+
 def test_an_image_at_the_bounds_passes():
     """The edges the checks above refuse past: a 1 px side, no size at all, and exactly the longest text."""
-    found = _image("tidy", estimated_width=1, estimated_height=None, title="T" * 2000, artist="A" * 2000)
+    found = _image("tidy", estimated_width=1, estimated_height=None, title="T" * 2000, artist="A" * 2000, culture="C" * 2000)
     roster = SourceRoster.of(finders=[Answers("tidy", [found])])
 
     assert list(roster.finders[0].find_images(ImageQuery(title="Nighthawks"))) == [found]
@@ -985,11 +1065,14 @@ def test_one_plugin_claiming_a_url_says_nothing_of_overlap(caplog):
 # -- 1.5: a plugin says which minor it needs ------------------------------------------
 
 
-def test_the_interface_is_1_8():
-    assert API_VERSION == (1, 8)
+def test_the_interface_is_1_12():
+    assert API_VERSION == (1, 12)
 
 
-@pytest.mark.parametrize(("minor", "loads"), [(0, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, False)])
+@pytest.mark.parametrize(
+    ("minor", "loads"),
+    [(0, True), *((minor, True) for minor in range(4, 13)), (13, False)],
+)
 def test_a_plugin_needing_a_newer_minor_is_refused_naming_both_versions(minor, loads):
     plugin = SourcePlugin(api_major=1, create=plugin_fakes._good, api_minor=minor)
 
@@ -1000,8 +1083,38 @@ def test_a_plugin_needing_a_newer_minor_is_refused_naming_both_versions(minor, l
         assert (state, reason) == (PluginState.LOADED, None)
     else:
         assert state is PluginState.FAILED
-        assert reason == "it needs source interface 1.9, and this Arrt is 1.8"
+        assert reason == "it needs source interface 1.13, and this Arrt is 1.12"
         assert roster.finders == ()
+
+
+def test_a_plugin_written_for_1_9_loads_and_its_images_are_judged_and_worded_as_before():
+    """1.10 only appended two defaulted fields to `FoundImage`, so a 1.9 plugin's image, built positionally
+    with every field 1.9 had, still builds; it carries no culture and is a holder's record."""
+    from arrt.library.discovery.phase_two import UNATTRIBUTED_RECORD, PhaseTwoEngine
+    from arrt.library.services.quality import QualityProfile
+    from arrt.library.sources import AcquisitionMethod, FoundImage, RightsStatus, SourceClass
+
+    written_for_1_9 = FoundImage(
+        "https://older.example/1",
+        "older",
+        SourceClass.INSTITUTIONAL,
+        AcquisitionMethod.DIRECT_HTTP,
+        "Stirrup Spout Vessel",
+        None,
+        None,
+        4044,
+        5055,
+        RightsStatus.PUBLIC_DOMAIN,
+    )
+    plugin = SourcePlugin(api_major=1, api_minor=9, create=lambda _c: SourceParts(finder=Answers("older", [written_for_1_9])))
+    roster = load_sources(context(), entry_points=[_Fixed(entry("older", "GOOD"), plugin)], order=())
+
+    assert states(roster)["older"] == (PluginState.LOADED, None)
+    engine = PhaseTwoEngine(ImageSourcePool(roster.finders), profile=QualityProfile(minimum_long_edge_px=1000))
+    (entry_,) = engine.resolve(ImageQuery(title="Stirrup Spout Vessel", artist="Moche culture")).instances
+    assert (entry_.found.culture, entry_.found.from_registry, entry_.found.facts) == (None, False, None)
+    assert entry_.confidence == UNATTRIBUTED_RECORD
+    assert entry_.rationale.startswith("older holds this as 'Stirrup Spout Vessel', with no artist recorded, ")
 
 
 @pytest.mark.parametrize("minor", ["5", -1, True])
@@ -1027,7 +1140,7 @@ def test_a_plugin_passing_a_keyword_this_arrt_does_not_take_is_told_it_may_need_
     assert state is PluginState.FAILED
     assert reason.startswith("it could not be imported: TypeError")
     assert "unexpected keyword argument 'api_wish'" in reason
-    assert reason.endswith("; it may need a newer Arrt than this one, which provides source interface 1.8")
+    assert reason.endswith("; it may need a newer Arrt than this one, which provides source interface 1.12")
 
 
 def test_a_plugin_that_cannot_be_imported_for_another_reason_is_not_told_about_versions():
@@ -1122,6 +1235,41 @@ def test_a_finder_s_link_gone_passes_the_containment_as_itself_and_counts_as_an_
     assert (reading.answered, reading.unasked, reading.faults) == (1, 0, 0)
 
 
+@pytest.mark.parametrize("said", ["HTTP 429", "HTTP 429 for https://example.org/?key=secret"], ids=["clean", "scrubbed"])
+@pytest.mark.parametrize("contained", [True, False], ids=["contained", "asked by the pool alone"])
+def test_a_plugin_s_own_kind_of_failure_that_never_calls_the_interface_s_initializer_is_one_like_any_other(said, contained):
+    class OwnFailure(ImageSearchFailure):
+        def __init__(self, status: str) -> None:
+            Exception.__init__(self, status)
+
+    class Busy(StubFinder):
+        def find_images(self, query):
+            raise OwnFailure(said)
+
+    busy = Busy("busy")
+    finders = SourceRoster.of(finders=(busy,)).finders if contained else (busy,)
+
+    with pytest.raises(SourcesNotAsked) as failure:
+        ImageSourcePool(finders).find_images(ImageQuery(title="Anything"))
+
+    assert (failure.value.sources, failure.value.retry_after) == (("busy",), None)
+
+
+@pytest.mark.parametrize("said", ["HTTP 429", "HTTP 429 for https://example.org/?key=secret"], ids=["clean", "scrubbed"])
+def test_how_long_a_finder_was_asked_to_wait_leaves_the_containment_with_its_words(said):
+    class Busy(StubFinder):
+        def find_images(self, query):
+            raise ImageSearchFailure(said, retry_after=timedelta(minutes=7))
+
+    roster = SourceRoster.of(finders=(Busy("busy"),))
+
+    with pytest.raises(ImageSearchFailure) as failure:
+        roster.finders[0].find_images(ImageQuery(title="Anything"))
+
+    assert "secret" not in str(failure.value)
+    assert failure.value.retry_after == timedelta(minutes=7)
+
+
 def test_a_finder_s_link_gone_carrying_a_key_is_scrubbed_and_keeps_its_kind():
     finder = StubFinder("good", raises=LinkGone("https://gallery.example/q?key=SECRET answered 410"))
     roster = SourceRoster.of(finders=[finder])
@@ -1201,3 +1349,102 @@ def test_the_guide_s_outcomes_table_is_the_queue_s_rules_and_the_coarse_status_b
 
     tabled = {outcome.strip("`"): (status.strip("`"), rule.strip("`")) for outcome, _from, status, rule in rows}
     assert tabled == {str(outcome): (str(outcome.fetch_status), str(RETRY_RULES[outcome])) for outcome in FetchOutcome}
+
+
+# -- 1.10: a finder that lists a page's works ----------------------------------------
+
+
+class ListingFinder(StubFinder):
+    """A `StubFinder` with `list_works`, answering whatever `answer` makes of the call."""
+
+    def __init__(self, provider: str, answer) -> None:
+        super().__init__(provider)
+        self._answer = answer
+        self.asked: list[tuple[str, str]] = []
+
+    def list_works(self, page: str, artist: str):
+        self.asked.append((page, artist))
+        return self._answer(page, artist)
+
+
+def listed_image(provider: str, n: int) -> sources_interface.FoundImage:
+    return sources_interface.FoundImage(
+        url=f"https://example.org/works/{n}",
+        provider=provider,
+        source_class=sources_interface.SourceClass.CONTEMPORARY_WEB,
+        acquisition_method=sources_interface.AcquisitionMethod.DIRECT_HTTP,
+        title=f"Work {n}",
+        artist="An Artist",
+    )
+
+
+def listing_roster(finder) -> SourceRoster:
+    return SourceRoster.of(finders=[finder], readers={finder.provider: (claims_example, StubReader())}, now=lambda: MOMENT)
+
+
+PAGE = "https://example.org/artists/an-artist/works/"
+
+
+def test_the_plugin_that_claims_a_page_is_asked_what_it_lists_there():
+    finder = ListingFinder("gallery", lambda page, artist: [listed_image("gallery", 1), listed_image("gallery", 2)])
+
+    listed = listing_roster(finder).list_works(PAGE, "An Artist", at_most=24)
+
+    assert finder.asked == [(PAGE, "An Artist")]
+    assert [found.title for found in listed or ()] == ["Work 1", "Work 2"]
+
+
+def test_a_page_no_plugin_claims_or_whose_finder_cannot_list_is_answered_none():
+    """`None` is "nobody here can be asked", apart from an empty list, which is a plugin saying the page lists nothing."""
+    finder = ListingFinder("gallery", lambda page, artist: [])
+
+    assert listing_roster(finder).list_works("https://elsewhere.example.net/artists/x/", "An Artist", at_most=24) is None
+    assert listing_roster(StubFinder("gallery")).list_works(PAGE, "An Artist", at_most=24) is None
+    assert listing_roster(finder).list_works(PAGE, "An Artist", at_most=24) == ()
+
+
+def test_a_listing_is_read_no_further_than_asked():
+    """A plugin answering without end costs a bounded read, not the process."""
+    pulled = []
+
+    def endless(page, artist):
+        n = 0
+        while True:
+            n += 1
+            pulled.append(n)
+            yield listed_image("gallery", n)
+
+    listed = listing_roster(ListingFinder("gallery", endless)).list_works(PAGE, "An Artist", at_most=25)
+
+    assert len(listed or ()) == 25
+    assert len(pulled) <= 26
+
+
+@pytest.mark.plugin_fault_expected
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(lambda page, artist: [sources_interface.FoundPage(PAGE)], id="a-page"),
+        pytest.param(lambda page, artist: [listed_image("another", 1)], id="another-plugin-s-image"),
+        pytest.param(lambda page, artist: None, id="not-a-list"),
+    ],
+)
+def test_a_listing_outside_the_interface_is_a_fault_and_could_not_be_asked(answer):
+    roster = listing_roster(ListingFinder("gallery", answer))
+
+    with pytest.raises(ImageSearchFailure):
+        roster.list_works(PAGE, "An Artist", at_most=24)
+
+    assert {r.name: r.faults for r in roster.observe()} == {"gallery": 1}
+
+
+def test_a_plugin_s_own_failure_to_list_is_could_not_be_asked_and_no_fault():
+    def down(page, artist):
+        raise ImageSearchFailure("the gallery answered 503")
+
+    roster = listing_roster(ListingFinder("gallery", down))
+
+    with pytest.raises(ImageSearchFailure, match="503"):
+        roster.list_works(PAGE, "An Artist", at_most=24)
+
+    assert {r.name: (r.faults, r.unasked) for r in roster.observe()} == {"gallery": (0, 1)}

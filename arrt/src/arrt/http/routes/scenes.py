@@ -7,7 +7,7 @@ whether the wall's heartbeat reports the scene."""
 from fastapi import APIRouter, Request
 
 from arrt.http.models import ApplyScene, PinScene, SceneOut, ScenesOut, SceneWallOut
-from arrt.http.routes.common import API_PREFIX, _services
+from arrt.http.routes.common import API_PREFIX, services_of
 from arrt.programming.display import SceneView
 from arrt.services.container import Services
 
@@ -17,48 +17,48 @@ router = APIRouter(prefix=API_PREFIX)
 @router.get("/scenes/live")
 def get_scenes(request: Request) -> ScenesOut:
     """The scene on the walls now and the one being assembled, either null."""
-    return _scenes(_services(request))
+    return _scenes(services_of(request))
 
 
 @router.post("/scenes")
 def draft_scene(request: Request) -> SceneOut:
     """Start assembling a scene, or answer with the one already being assembled."""
-    services = _services(request)
+    services = services_of(request)
     return _scene(services, services.display.draft_scene())
 
 
 @router.put("/scenes/{scene_id}/pins/{wall_id}")
 def pin_scene(request: Request, scene_id: str, wall_id: str, body: PinScene) -> SceneOut:
     """Put a work on a wall in the scene being assembled, and stage it there. Refused as show now refuses."""
-    services = _services(request)
+    services = services_of(request)
     return _scene(services, services.display.pin_scene(scene_id, wall_id, body.work_id))
 
 
 @router.delete("/scenes/{scene_id}/pins/{wall_id}")
 def unpin_scene(request: Request, scene_id: str, wall_id: str) -> SceneOut:
     """Take a wall out of the scene being assembled, and stop staging its work."""
-    services = _services(request)
+    services = services_of(request)
     return _scene(services, services.display.unpin_scene(scene_id, wall_id))
 
 
 @router.post("/scenes/{scene_id}/apply")
 def apply_scene(request: Request, scene_id: str, body: ApplyScene) -> SceneOut:
     """Show the scene on every wall it pins, now, ending any other live scene."""
-    services = _services(request)
+    services = services_of(request)
     return _scene(services, services.display.apply_scene(scene_id, lifetime=body.lifetime, minutes=body.minutes))
 
 
 @router.post("/scenes/{scene_id}/release")
 def release_scene(request: Request, scene_id: str) -> SceneOut:
     """End a live scene now; each wall returns to its schedule where the schedule is now."""
-    services = _services(request)
+    services = services_of(request)
     return _scene(services, services.display.release_scene(scene_id))
 
 
 @router.delete("/scenes/{scene_id}")
 def discard_scene(request: Request, scene_id: str) -> ScenesOut:
     """Forget a scene being assembled, and stop staging its works. Answers with what is left."""
-    services = _services(request)
+    services = services_of(request)
     services.display.discard_scene(scene_id)
     return _scenes(services)
 

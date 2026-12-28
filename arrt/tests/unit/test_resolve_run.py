@@ -51,6 +51,7 @@ def previews(settings, museum) -> PreviewCache:
 def runner(services, engine, settings, museum, previews) -> DiscoveryRunner:
     return DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         settings.discovery_settings,
         images=PhaseTwoEngine(ImageSourcePool([museum]), profile=settings.quality_profile),
@@ -199,15 +200,15 @@ def test_what_a_re_search_spends_rolls_up_to_the_run_that_proposed_the_works(ser
     """ "What did asking for Dalí cost" is the total, and a re-search is part of it."""
     parent, works = reviewed("The Elephants")
     work = works["The Elephants"]
-    before = services.discovery.run_cost(parent.id)
+    before = services.spend.run_cost(parent.id)
 
     resolve = re_search(runner, work)
-    services.discovery.record_spend(category=SpendCategory.IMAGE_RESEARCH, cost_usd=Decimal("0.40"), discovery_run_id=resolve.id)
+    services.spend.record_spend(category=SpendCategory.IMAGE_RESEARCH, cost_usd=Decimal("0.40"), discovery_run_id=resolve.id)
 
-    parent_cost = services.discovery.run_cost(parent.id)
+    parent_cost = services.spend.run_cost(parent.id)
     assert parent_cost.total == before.total + Decimal("0.40")
     assert parent_cost.direct == before.direct, "the re-search's own bill is not the parent's"
-    assert services.discovery.run_cost(resolve.id).direct == Decimal("0.40")
+    assert services.spend.run_cost(resolve.id).direct == Decimal("0.40")
 
 
 def test_the_parent_stays_completed_while_a_re_search_runs_under_it(services, runner, reviewed):
@@ -520,6 +521,7 @@ def test_status_on_a_re_search_holds_while_the_work_is_actually_happening(servic
     museum.holdings = {"The Elephants": (an_image("The Elephants"),)}
     threaded = DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         settings.discovery_settings,
         images=PhaseTwoEngine(ImageSourcePool([museum]), profile=settings.quality_profile),
@@ -609,7 +611,7 @@ def test_a_deployment_with_no_image_provider_refuses_a_re_search_rather_than_min
     """
     _, works = reviewed("The Elephants")
     work = works["The Elephants"]
-    blind = DiscoveryRunner(services.discovery, engine, settings.discovery_settings, spawn=lambda job: job())
+    blind = DiscoveryRunner(services.discovery, services.spend, engine, settings.discovery_settings, spawn=lambda job: job())
 
     with pytest.raises(ServiceError, match="no image provider"):
         blind.resolve_images(candidate_work_ids=[work.id], initiated_by=InitiatedBy.WEB_UI)

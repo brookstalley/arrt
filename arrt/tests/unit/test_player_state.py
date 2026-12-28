@@ -100,6 +100,65 @@ def test_a_player_not_reporting_lists_its_recorded_outputs_in_its_own_state_and_
     ]
 
 
+#: A panel that would not open, and one that opened with no area to draw in, beside a screen.
+TROUBLED_PANELS = {
+    "outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}],
+    "label_outputs": [
+        {"name": "epd-0", "kind": "epaper", "connected": False, "size": None, "problem": "It did not answer when opened."},
+        {"name": "epd-1", "kind": "epaper", "connected": True, "size": [250, 122], "problem": "No area is left to draw in."},
+        {"name": "epd-2", "kind": "epaper", "connected": True, "size": [800, 480]},
+    ],
+}
+
+
+def test_a_reporting_panel_carries_the_problem_its_player_reports_and_a_screen_none(tmp_path):
+    """The problem rides on the panel's state, which stays `reporting`: it is what the panel reports, not a state."""
+    reading = player_reading(token_issued=True, reading=report_of(tmp_path, TROUBLED_PANELS))
+
+    assert [(o.name, o.state, o.connected, o.problem) for o in reading.outputs] == [
+        ("hdmi-a-1", PlayerState.REPORTING, True, None),
+        ("epd-0", PlayerState.REPORTING, False, "It did not answer when opened."),
+        ("epd-1", PlayerState.REPORTING, True, "No area is left to draw in."),
+        ("epd-2", PlayerState.REPORTING, True, None),
+    ]
+
+
+def test_a_panels_problem_in_a_report_that_says_nothing_about_now_is_not_carried(tmp_path):
+    stale = report_of(tmp_path, TROUBLED_PANELS, age=timedelta(hours=2))
+
+    reading = player_reading(token_issued=True, reading=stale, recorded_labels=["epd-0", "epd-1"])
+
+    assert reading.state is PlayerState.NOT_HEARD_FROM
+    assert [(o.name, o.problem) for o in reading.outputs] == [("epd-0", None), ("epd-1", None)]
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [None, 42, "", "x" * (client_heartbeat.MAX_LABEL_PROBLEM_CHARACTERS + 1)],
+    ids=["null", "not-text", "empty", "over-the-bound"],
+)
+def test_a_problem_that_fails_the_contracts_check_is_no_problem_and_the_report_is_kept(tmp_path, problem):
+    document = {
+        "outputs": [],
+        "label_outputs": [{"name": "epd-0", "kind": "epaper", "connected": True, "size": None, "problem": problem}],
+    }
+
+    reading = report_of(tmp_path, document)
+
+    assert reading.problem is None
+    assert [(label.name, label.problem) for label in reading.label_outputs] == [("epd-0", None)]
+
+
+def test_a_problem_at_the_bound_is_carried_whole(tmp_path):
+    longest = "x" * client_heartbeat.MAX_LABEL_PROBLEM_CHARACTERS
+    document = {
+        "outputs": [],
+        "label_outputs": [{"name": "epd-0", "kind": "epaper", "connected": True, "size": None, "problem": longest}],
+    }
+
+    assert [label.problem for label in report_of(tmp_path, document).label_outputs] == [longest]
+
+
 def test_an_output_both_reported_and_recorded_is_listed_once(tmp_path):
     document = {"outputs": [{"name": "hdmi-a-1", "kind": "framebuffer", "connected": True, "screen": [1920, 1080]}]}
 

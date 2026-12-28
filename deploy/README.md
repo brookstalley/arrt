@@ -22,7 +22,9 @@ Player's steps are in its repository.
   unprivileged user, serves on 8770, writes under `/art` and, when
   `BACKUP_DIR` is set, under `/backups` (both mounts must be writable by it), and answers
   `/healthz` for the container's healthcheck. Build it for the NAS with
-  `docker buildx build --platform linux/amd64 -t arrt:<commit> arrt/`; run the
+  `docker buildx build --platform linux/amd64 --build-arg ARRT_COMMIT=<commit> -t arrt:<commit> arrt/`
+  (the argument is the commit System › Status › About names; without it, it says
+  *Not recorded*); run the
   curation suite inside it with `--target test --build-context repo=.`, as the
   app's own user. CI builds that target natively on amd64 on every pull request
   into `main`, which is a release, so the image is built before every release

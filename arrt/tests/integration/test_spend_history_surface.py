@@ -6,7 +6,7 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from arrt.library.services.discovery import SpendTotal
+from arrt.library.services.spend import SpendTotal
 from arrt.persistence.discovery_records import CostStatus, InitiatedBy, SpendCategory
 
 
@@ -33,10 +33,10 @@ def http(server_url):
 def test_the_months_answer_in_the_servers_own_sentences(http, services):
     now = _now()
     run = services.discovery.start_discovery_run(intent_text="Dalí", initiated_by=InitiatedBy.WEB_UI)
-    services.discovery.record_spend(
+    services.spend.record_spend(
         category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("0.0213"), discovery_run_id=run.id, model_id="the-model", at=now
     )
-    unknown = services.discovery.record_spend(
+    unknown = services.spend.record_spend(
         category=SpendCategory.DISCOVERY_TOKENS,
         cost_usd=Decimal(0),
         discovery_run_id=run.id,
@@ -78,7 +78,7 @@ def test_a_month_with_nothing_spent_says_so_in_the_same_form(http):
 
 def test_a_spend_below_the_finest_figure_is_not_said_as_nothing(http, services):
     """$0.000012 is not "$0.00", the words of a month with no spend; it is under the finest figure, never rounded up."""
-    services.discovery.record_spend(category=SpendCategory.MAT_COLOR_VISION, cost_usd=Decimal("0.000012"), model_id="m")
+    services.spend.record_spend(category=SpendCategory.MAT_COLOR_VISION, cost_usd=Decimal("0.000012"), model_id="m")
 
     month = http.get("/api/spend").raise_for_status().json()["months"][0]
 
@@ -92,7 +92,7 @@ def test_a_spend_below_the_finest_figure_is_not_said_as_nothing(http, services):
 
 def test_a_spend_of_a_thousand_dollars_or_more_is_grouped_as_a_count_is(http, services):
     """ "$1,234.56", grouped as the client writes a count ("2,000"); still rounded down, to the cent."""
-    services.discovery.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("1234.567"), model_id="m")
+    services.spend.record_spend(category=SpendCategory.DISCOVERY_TOKENS, cost_usd=Decimal("1234.567"), model_id="m")
 
     month = http.get("/api/spend").raise_for_status().json()["months"][0]
 

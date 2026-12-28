@@ -32,14 +32,21 @@ arrives rather than scaffolding for one that has not.
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from datetime import timedelta
+from email.utils import parsedate_to_datetime
+from typing import Final, Protocol, runtime_checkable
 
+from arrt import clock as ambient
 from arrt.defaults import DEFAULT_PREVIEW_MAX_BYTES
 from arrt.library.registry import ItemId
-from arrt.persistence.records import AcquisitionMethod, RightsStatus, SourceClass
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus, SourceClass
 
 #: Re-exported from `arrt.defaults`, where they are declared: importing them from here gives the same object.
 __all__ = ["DEFAULT_PREVIEW_MAX_BYTES"]
+
+#: The longest a `Retry-After` is read as asking: one that asks for more is asking to be
+#: left alone, and a number past what a date can hold must not raise.
+_LONGEST_WAIT: Final[timedelta] = timedelta(days=30)
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +91,26 @@ class FoundImage:
     Dimensions are the *master's*, not the preview's. They are what the rendered
     size on the wall is computed from, so a provider that reports a preview's
     dimensions here would put every instance below the floor.
+
+    **`culture` is the people a makerless record attributes the work to**
+    (interface 1.10), as the holder writes it in the maker's place: "Moche" for a
+    vessel no named person made. It is kept apart from `artist` because the
+    identity check reads `artist` as a person's name, and a culture there would
+    refuse "Moche culture" against "Moche". A provider sets it only when the
+    record names no person; phase 2 accepts an asked artist keyed equal to it.
+
+    **`from_registry` says the title and artist are the registry item's, not a
+    holder's record** (interface 1.10). A provider that finds a file through the
+    work's Wikidata item, as Commons does, reports the item's label and creator,
+    so the identity check compared the request with Wikidata and no museum
+    record; the rationale says so rather than "the museum holds this as".
+
+    **`facts` is what the same record says of the work beyond its name**
+    (interface 1.11): its date, medium, size, description and its maker's years.
+    Carried because the finder has just read the record, so a work accepted on
+    this image is labelled without asking the holder again. It is evidence of
+    nothing: phase 2 does not read it. `None` for a finder that reads no record,
+    or was written before 1.11.
     """
 
     url: str
@@ -96,6 +123,9 @@ class FoundImage:
     estimated_width: int | None = None
     estimated_height: int | None = None
     rights_status: RightsStatus | None = None
+    culture: str | None = None
+    from_registry: bool = False
+    facts: RecordFacts | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +158,47 @@ class ImageSearchFailure(Exception):
     provider being unreachable says nothing about whether the work exists. A run
     that recorded the second as the first would tell a curator their painting is
     not in the collection because a server was briefly down.
+
+    `retry_after` is how long the provider asked to be left alone, where it said
+    (source interface 1.12): a `Retry-After`, read by `retry_after`. A search made again
+    by itself waits at least so long.
     """
+
+    #: On the class too: a plugin's own kind of this need not call this one's initializer.
+    retry_after: timedelta | None = None
+
+    def __init__(self, *said: object, retry_after: timedelta | None = None) -> None:
+        super().__init__(*said)
+        self.retry_after = retry_after
+
+
+def asked_to_wait(failure: ImageSearchFailure) -> timedelta | None:
+    """How long the provider asked to be left alone, or None where the plugin set something that is no length of time.
+
+    A plugin may set anything, so an absurd wait is cut short as `retry_after` cuts one.
+    """
+    wait = failure.retry_after
+    return min(wait, _LONGEST_WAIT) if isinstance(wait, timedelta) and wait > timedelta(0) else None
+
+
+def retry_after(header: str | None) -> timedelta | None:
+    """How long a `Retry-After` header asks its reader to wait, or `None` where it asks nothing that can be read.
+
+    Both of the header's forms are read, a number of seconds and a date, and a wait that
+    is over already is none.
+    """
+    if header is None:
+        return None
+    said = header.strip()
+    if said.isascii() and said.isdigit():
+        wait = timedelta(seconds=min(int(said), int(_LONGEST_WAIT.total_seconds())))
+    else:
+        try:
+            until = parsedate_to_datetime(said)
+        except ValueError:
+            return None
+        wait = min(until - ambient.now(), _LONGEST_WAIT) if until.tzinfo is not None else timedelta(0)
+    return wait if wait > timedelta(0) else None
 
 
 class LinkGone(ImageSearchFailure):
@@ -183,6 +253,18 @@ class Finder(Protocol):
     as when no source can be asked, instead of being recorded as held by nobody.
     An attribute rather than a member of this protocol, so a finder written
     before it needs no change.
+
+    **A finder that reads a holder's page of an artist's works says so with a
+    method `list_works(page, artist)`** (interface 1.10), optional for the same
+    reason. Arrt asks it only of the plugin whose `claims` takes the page, and
+    only for a page a run's search cited that phase 1 named as an artist's page
+    at a gallery whose excerpt named no works. It answers the `FoundImage`s the
+    page shows for that artist, in the holder's own words, as `find_images`
+    answers, or raises `ImageSearchFailure` when the page could not be read.
+    Arrt takes at most `LISTED_WORKS_PER_GALLERY` of them, in the page's order,
+    and proposes each by its title and artist; phase 2 then searches for it as
+    for any proposed work, with the page among the query's `pages`. A finder
+    without the method, as every one written for 1.9 is, is never asked.
     """
 
     @property
@@ -214,14 +296,17 @@ class Finder(Protocol):
         wagging the dog.
 
         **An implementation must bound what it reads.** `url` came out of a
-        provider's own response and the fetch follows redirects, so its size and
-        its final host are both the provider's choice, and the bytes are held
+        provider's own response, so its size and its host are both the
+        provider's choice (and a redirect, if one were followed, would choose
+        the host again), and the bytes are held
         whole in memory before any caller sees them — an unbounded read here is
         an unbounded allocation driven by a foreign service. Enforce the ceiling
         while streaming rather than trusting `Content-Length`, which is that
         same service's claim about itself, and report an over-ceiling body as
         the `None` this signature already has: it is one more preview that did
-        not arrive, and no curator could act on the distinction.
+        not arrive, and no curator could act on the distinction. The interface's
+        `read_preview` (1.9) does all of this, with the plugin's host check and
+        no redirect followed, and every built-in calls it.
         """
 
 

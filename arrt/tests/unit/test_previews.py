@@ -4,7 +4,7 @@ The store's own rules are `test_pictures.py`'s. What is tested here is the seam
 the runner holds: that the path a row records is the store's, keyed by the
 instance rather than its preview, that a second record of the same picture asks
 no source, and that a picture which cannot be kept costs a card and not a run.
-Each drives a whole run, because the caller is `DiscoveryRunner._record_instance`
+Each drives a whole run, because the caller is `DiscoveryRunner._compared`
 and testing the cache beside the engine would prove each half and not the seam.
 """
 
@@ -43,6 +43,7 @@ def a_run(services, engine, settings, museum, pictures, *titles: str) -> str:
     engine.result = WorkList(works=tuple(a_work(title) for title in titles))
     runner = DiscoveryRunner(
         services.discovery,
+        services.spend,
         engine,
         settings.discovery_settings,
         images=PhaseTwoEngine(ImageSourcePool([museum]), profile=settings.quality_profile),

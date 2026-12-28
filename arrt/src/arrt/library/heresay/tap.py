@@ -46,6 +46,10 @@ is told only to Arrt's own audience (`Search.wire()` says `product`).
 A record read while the host's search call runs is linked to the latest search
 that call queued (`arrt.library.heresay.calls`).
 
+**A page's read.** Every request, marked or not, is noted as it goes out, and a
+marked one again when its answer is queued (`arrt.library.heresay.reads`), which is
+how the backfill knows whether a page whose reader failed had its record told.
+
 **Redirects.** httpx follows a redirect by sending the next request through the
 same transport, and nothing on that request says it is a redirect. So a labelled
 request answered with a redirect is remembered by the address it points to, and
@@ -87,7 +91,7 @@ from heresay_client import Document, Fetch, Search, SearchResult
 from httpx._utils import URLPattern, is_ipv4_hostname, is_ipv6_hostname
 
 from arrt import clock as ambient
-from arrt.library.heresay import calls
+from arrt.library.heresay import calls, reads
 from arrt.library.sources.plugin import OutgoingRequest, SearchHit, TellFetch, TellSearch
 from arrt.persistence.heresay_outbox import Kind, Outbox, Put
 
@@ -455,8 +459,10 @@ class TellingTransport(httpx.BaseTransport):
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
+        noted = reads.asking()
         followed = self._followed(url)
-        url_requested, tell = followed if followed is not None else (url, self._labelled(request))
+        noted.marked = followed is not None
+        url_requested, tell = followed if followed is not None else (url, self._labelled(request, noted))
         try:
             response = self._inner.handle_request(request)
         except httpx.TransportError as exc:
@@ -469,7 +475,7 @@ class TellingTransport(httpx.BaseTransport):
             raise
         if tell is not None:
             try:
-                self._tap(request, response, url_requested, tell)
+                self._tap(request, response, url_requested, tell, noted)
             except Exception as exc:  # noqa: BLE001  # prawduct:allow prawduct/broad-except -- never fails the fetch
                 self._dropped(exc)
         return response
@@ -481,7 +487,7 @@ class TellingTransport(httpx.BaseTransport):
             extra={"event": "heresay.not_copied", "source": self._source, "error": repr(exc)},
         )
 
-    def _guarded(self, step: Callable[[], None]) -> None:
+    def _guarded(self, step: Callable[[], object]) -> None:
         try:
             step()
         except Exception as exc:  # noqa: BLE001  # prawduct:allow prawduct/broad-except -- never fails the fetch
@@ -494,7 +500,14 @@ class TellingTransport(httpx.BaseTransport):
             extra={"event": "heresay.search_not_told", "source": self._source, "reason": reason},
         )
 
-    def _tap(self, request: httpx.Request, response: httpx.Response, url_requested: str, tell: TellFetch | _Asked) -> None:
+    def _tap(
+        self,
+        request: httpx.Request,
+        response: httpx.Response,
+        url_requested: str,
+        tell: TellFetch | _Asked,
+        noted: reads.Request,
+    ) -> None:
         """Remember a redirect, queue a gone record or a failed search, or copy a text body as it is read."""
         url = str(request.url)
         if response.is_redirect and "location" in response.headers:
@@ -505,7 +518,8 @@ class TellingTransport(httpx.BaseTransport):
             self._queue_search(tell, error=f"HTTP {status} {httpx.codes.get_reason_phrase(status)}")
             return
         if isinstance(tell, TellFetch) and response.status_code in _GONE:
-            self._queue_gone(url_requested, url, response.status_code, tell)
+            put = self._queue_gone(url_requested, url, response.status_code, tell)
+            noted.answered(reads.Telling.GONE, kept=put is Put.QUEUED)
             return
         content_type = response.headers.get("content-type", "")
         if not (response.is_success and is_text(content_type)):
@@ -525,9 +539,10 @@ class TellingTransport(httpx.BaseTransport):
 
         def ended(read: _Copy) -> None:
             if isinstance(tell, _Asked):
-                self._queue_answered(tell, read)
+                put = self._queue_answered(tell, read)
             else:
-                self._queue_read(url_requested, url, read, media, tell, etag=etag, last_modified=last_modified)
+                put = self._queue_read(url_requested, url, read, media, tell, etag=etag, last_modified=last_modified)
+            noted.answered(reads.Telling.READ, kept=put is Put.QUEUED)
 
         if read_already:
             copy.feed(response.content)
@@ -548,7 +563,13 @@ class TellingTransport(httpx.BaseTransport):
 
     # -- the label ------------------------------------------------------------
 
-    def _labelled(self, request: httpx.Request) -> TellFetch | _Asked | None:
+    def _labelled(self, request: httpx.Request, noted: reads.Request) -> TellFetch | _Asked | None:
+        """What the plugin's label says of a request, or None for one that is not told.
+
+        `noted` is marked for every request the label did not leave alone, a label
+        that raised or that asks for what cannot be told included: whatever such a
+        request was for, nobody can say its answer was not the record's.
+        """
         try:
             body, streamed = request.content, False
         except httpx.RequestNotRead:
@@ -556,6 +577,7 @@ class TellingTransport(httpx.BaseTransport):
             # the label sees none.
             body, streamed = b"", True
         outgoing = OutgoingRequest(method=request.method, url=str(request.url), body=body)
+        noted.marked = True
         try:
             tell = self._label(outgoing)
         except Exception as exc:  # noqa: BLE001  # prawduct:allow prawduct/broad-except -- a raising label is not told
@@ -565,6 +587,7 @@ class TellingTransport(httpx.BaseTransport):
                 extra={"event": "heresay.label_failed", "source": self._source, "error": repr(exc)},
             )
             return None
+        noted.marked = tell is not None
         if tell is not None and not isinstance(tell, TellFetch | TellSearch):
             log.warning(
                 "a plugin's label answered something other than a TellFetch or a TellSearch, so its request is not told",
@@ -620,7 +643,7 @@ class TellingTransport(httpx.BaseTransport):
         *,
         etag: str | None,
         last_modified: datetime | None,
-    ) -> None:
+    ) -> Put:
         kept, total = copy.chars
         fetch = Fetch(
             reader=self._reader,
@@ -635,9 +658,9 @@ class TellingTransport(httpx.BaseTransport):
             last_modified=last_modified,
             document=Document(text=copy.text, mime_type=media),
         )
-        self._outbox.put(Kind.FETCH, source=self._source, payload=fetch.wire(), search_key=calls.linked())
+        return self._outbox.put(Kind.FETCH, source=self._source, payload=fetch.wire(), search_key=calls.linked())
 
-    def _queue_gone(self, url_requested: str, url_final: str, status: int, tell: TellFetch) -> None:
+    def _queue_gone(self, url_requested: str, url_final: str, status: int, tell: TellFetch) -> Put:
         fetch = Fetch(
             reader=self._reader,
             witness_audience=tell.audience,
@@ -647,18 +670,18 @@ class TellingTransport(httpx.BaseTransport):
             outcome="failed",
             reason=f"HTTP {status} {httpx.codes.get_reason_phrase(status)}",
         )
-        self._outbox.put(Kind.FETCH, source=self._source, payload=fetch.wire(), search_key=calls.linked())
+        return self._outbox.put(Kind.FETCH, source=self._source, payload=fetch.wire(), search_key=calls.linked())
 
-    def _queue_answered(self, asked: _Asked, copy: _Copy) -> None:
-        """A search the museum answered: its results, read off the response by the label."""
+    def _queue_answered(self, asked: _Asked, copy: _Copy) -> Put | None:
+        """A search the museum answered: its results, read off the response by the label. None when it cannot be told."""
         if copy.cut:
             self._not_told(f"the museum's answer is past the {TEXT_CAP_BYTES}-byte cap, so its results cannot all be read")
-            return
+            return None
         try:
             answer = json.loads(copy.text)
         except ValueError as exc:
             self._not_told(f"the museum's answer is not JSON ({exc})")
-            return
+            return None
         try:
             hits = list(asked.label.results(answer))
         except Exception as exc:  # noqa: BLE001  # prawduct:allow prawduct/broad-except -- a results reader is plugin code
@@ -666,10 +689,10 @@ class TellingTransport(httpx.BaseTransport):
                 "a plugin's search results could not be read, so its search is not told",
                 extra={"event": "heresay.label_failed", "source": self._source, "error": repr(exc)},
             )
-            return
-        self._queue_search(asked, hits=hits)
+            return None
+        return self._queue_search(asked, hits=hits)
 
-    def _queue_search(self, asked: _Asked, *, hits: Sequence[SearchHit | None] = (), error: str | None = None) -> None:
+    def _queue_search(self, asked: _Asked, *, hits: Sequence[SearchHit | None] = (), error: str | None = None) -> Put:
         """Queue one search with the results Heresay takes, and say what was left out."""
         results: list[SearchResult] = []
         unreadable = untitled = past_cap = 0
@@ -708,8 +731,10 @@ class TellingTransport(httpx.BaseTransport):
             degradation={"arrt_left_out": {"returned": len(hits), **left_out}} if left_out else None,
         )
         key = ambient.new_id()
-        if self._outbox.put(Kind.SEARCH, source=self._source, payload=search.wire(), key=key) is Put.QUEUED:
+        put = self._outbox.put(Kind.SEARCH, source=self._source, payload=search.wire(), key=key)
+        if put is Put.QUEUED:
             calls.told(key)
+        return put
 
 
 def _http_date(value: str | None) -> datetime | None:

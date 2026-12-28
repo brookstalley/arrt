@@ -43,8 +43,8 @@ import builtins
 import logging
 import re
 import unicodedata
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Mapping, Sequence
+from html import escape
 from typing import Any, Final, NamedTuple
 from urllib.parse import urlsplit
 
@@ -62,6 +62,7 @@ from arrt.library.sources import (
     ItemId,
     LocatorKind,
     OutgoingRequest,
+    RecordFacts,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -72,6 +73,9 @@ from arrt.library.sources import (
     SourcePlugin,
     TellFetch,
     TellSearch,
+    TextCredit,
+    height_by_width,
+    read_preview,
 )
 
 log = logging.getLogger(__name__)
@@ -236,13 +240,21 @@ class _Rijksmuseum:
             raise ImageSearchFailure(f"The Rijksmuseum's image service describes another image ({service.id}).")
         return service
 
-    @contextmanager
-    def preview(self, url: str) -> Iterator[httpx.Response]:
-        """A streamed read of a rendering on the museum's image host, and of nothing anywhere else."""
-        if not _on_image_host(url):
-            raise ImageSearchFailure(f"{url!r} is not on the Rijksmuseum's image service, so it is not read.")
-        with self._http.stream("GET", url, headers=self._image_headers) as response:
-            yield response
+    def preview(self, url: str, *, max_bytes: int) -> bytes | None:
+        """A rendering on the museum's image host, read through the interface's bounded read, and nothing anywhere else.
+
+        The one place this plugin reads a preview, so the host check
+        `security-model.md` § Source plugins claims has one owner.
+        """
+        return read_preview(
+            self._http,
+            url,
+            max_bytes=max_bytes,
+            allowed=_on_image_host,
+            provider=PROVIDER,
+            museum=MUSEUM,
+            headers=self._image_headers,
+        )
 
     def _get(self, url: str, *, headers: Mapping[str, str], what: str, params: Mapping[str, str] | None = None) -> httpx.Response:
         try:
@@ -406,6 +418,59 @@ def _numbered(pages: Sequence[str]) -> list[tuple[str, str]]:
     return list(numbers.items())[:_RESULT_LIMIT]
 
 
+#: What the museum's data calls each statement, as Getty vocabulary terms: the
+#: medium, the dimensions, the text written beside the object, and the record's own rights.
+_MEDIUM_STATEMENT: Final[str] = "http://vocab.getty.edu/aat/300435429"
+_SIZE_STATEMENT: Final[str] = "http://vocab.getty.edu/aat/300435430"
+_LABEL_TEXT: Final[str] = "http://vocab.getty.edu/aat/300048722"
+_CC0: Final[str] = "https://creativecommons.org/publicdomain/zero/1.0/"
+
+#: One side in the dimensions statement: "height 379.5 cm x width 453.5 cm x weight 337 kg".
+_SIDE: Final[re.Pattern[str]] = re.compile(r"\b(height|width) (\d+(?:\.\d+)?) cm\b")
+
+
+def _facts(record: Mapping[str, Any], *, page: str) -> RecordFacts:
+    """What the record says of the work in English. Its maker's years are in the maker's own record, which is not read."""
+
+    def stated(kind: str) -> str | None:
+        texts = [
+            text
+            for entry in _entries(record, "referred_to_by")
+            if _classified(entry, kind) and _english(entry) and (text := _text(entry.get("content"))) is not None
+        ]
+        return texts[0] if len(texts) == 1 else None
+
+    sides = _SIDE.findall(stated(_SIZE_STATEMENT) or "")
+    produced = record.get("produced_by")
+    span = produced.get("timespan") if isinstance(produced, Mapping) else None
+    dates = [
+        text
+        for name in (_entries(span, "identified_by") if isinstance(span, Mapping) else [])
+        if _english(name) and (text := _text(name.get("content"))) is not None
+    ]
+    written = [
+        text
+        for entry in _entries(record, "subject_of")
+        if _english(entry)
+        for part in _entries(entry, "part")
+        if _classified(part, _LABEL_TEXT) and (text := _text(part.get("content"))) is not None
+    ]
+    # The museum states its data's licence in the record itself; without it the text is not taken.
+    free = any(
+        right.get("id") == _CC0 or _classified(right, _CC0)
+        for entry in _entries(record, "subject_of")
+        for right in _entries(entry, "subject_to")
+    )
+    told = len(written) == 1 and free
+    return RecordFacts(
+        date=dates[0] if len(dates) == 1 else None,
+        medium=stated(_MEDIUM_STATEMENT),
+        dimensions=height_by_width([n for side, n in sides if side == "height"], [n for side, n in sides if side == "width"]),
+        description=escape(written[0]) if told else None,
+        credit=TextCredit(source=MUSEUM, url=page.replace("http://", "https://", 1), licence="CC0") if told else None,
+    )
+
+
 class RijksmuseumFinder:
     """The image of a work at the Rijksmuseum, found from the record its Wikidata item names, or by its maker and title."""
 
@@ -451,39 +516,8 @@ class RijksmuseumFinder:
         return found
 
     def fetch_preview(self, url: str) -> bytes | None:
-        """The preview bytes, read against the preview ceiling, or `None`."""
-        try:
-            with self._rijks.preview(url) as response:
-                if response.status_code != httpx.codes.OK:
-                    log.warning(
-                        "could not cache a Rijksmuseum preview",
-                        extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "status": response.status_code},
-                    )
-                    return None
-                chunks: list[bytes] = []
-                received = 0
-                for chunk in response.iter_bytes():
-                    received += len(chunk)
-                    if received > self._preview_max_bytes:
-                        log.warning(
-                            "a preview exceeded the size ceiling and was refused",
-                            extra={"event": "phase_two.preview_too_large", "provider": PROVIDER, "preview_url": url},
-                        )
-                        return None
-                    chunks.append(chunk)
-        except ImageSearchFailure as exc:
-            log.warning(
-                "refused a Rijksmuseum preview from elsewhere",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        except httpx.HTTPError as exc:
-            log.warning(
-                "could not cache a Rijksmuseum preview",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        return b"".join(chunks)
+        """The preview bytes, read against the preview ceiling, or `None` (`read_preview`)."""
+        return self._rijks.preview(url, max_bytes=self._preview_max_bytes)
 
     def _by_item(self, qid: ItemId) -> list[FoundImage] | None:
         """The images of the objects the item's records name. None when the item names no object the museum knows."""
@@ -545,6 +579,7 @@ class RijksmuseumFinder:
             estimated_width=service.width,
             estimated_height=service.height,
             rights_status=shown.rights,
+            facts=_facts(record, page=page),
         )
 
 

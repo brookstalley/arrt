@@ -66,3 +66,35 @@ def search_fold(text: str) -> str:
 def _fold_run(run: re.Match[str]) -> str:
     decomposed = unicodedata.normalize("NFKD", run.group())
     return "".join(character for character in decomposed if not unicodedata.combining(character)).translate(_UNDECOMPOSED)
+
+
+#: What follows a name and is not its surname: "the Younger" in Hans Holbein
+#: the Younger. Matched as whole trailing words, folded.
+GENERATIONAL_SUFFIXES: Final = (("the", "elder"), ("the", "younger"), ("jr",), ("sr",), ("jr.",), ("sr.",))
+
+
+def surname_fold(name: str | None, family_name: str | None) -> str:
+    """The surname an artist is shelved under, folded: the one rule both screens sort by.
+
+    The stored `family_name` where the catalogue holds one (the seed and the
+    catalogue write it for the wall label); otherwise the last word of the name
+    once a generational suffix is set aside, so *Hans Holbein the Younger* files
+    under H, *Vincent van Gogh* under G (a particle such as "van" is never the
+    last word, so it never decides), and a single name such as *Moche* under
+    itself. Folded like search, so accents and case move no one. An absent name
+    gives the empty string, which is what an unattributed work sorts by if a
+    caller asks.
+
+    Registered as a SQL function (`define_function`) so Artworks' Sort › Artist
+    orders by the same rule the Artists index does, with nothing stored to go
+    stale on a rename. It has to stay deterministic.
+    """
+    if family_name:
+        return search_fold(family_name)
+    folded = search_fold(name or "")
+    words = folded.replace(",", " ").split()
+    for suffix in GENERATIONAL_SUFFIXES:
+        if tuple(words[-len(suffix) :]) == suffix:
+            words = words[: -len(suffix)]
+            break
+    return words[-1] if words else folded

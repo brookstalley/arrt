@@ -27,7 +27,7 @@ from threetears.agent.tools.builtin.web_search import create_web_search_tool
 from arrt.app import _record_ask_cost
 from arrt.ask.agent import _SAID, TURNS_REMEMBERED, Ask, ReplyCost, Threads, said, surface_tools
 from arrt.ask.prompt import ASK_SCOPE, ASK_SYSTEM
-from arrt.library.services.discovery import SpendTotal
+from arrt.library.services.spend import SpendTotal
 from arrt.persistence.discovery_records import CostStatus, SpendCategory
 from arrt.services.errors import ServiceError
 

@@ -283,29 +283,68 @@ def _minor_1(at, work_id):
     return {"schema": {"major": 1, "minor": 1}, "reported_at": at.isoformat(), "current_work_id": work_id}
 
 
-def test_a_rotation_reported_by_heartbeat_is_kept_as_showings(display, hung, wall_id, a_player_shows_the_wall):
-    first, second = hung
-    now = _now()
+def _beat(display, wall_settings, wall_id, document) -> datetime:
+    """Record one heartbeat and return when the server received it, as the file it kept says."""
+    display.record_heartbeat(wall_id, document)
+    kept = json.loads(wall_settings.heartbeat_path(wall_id).read_text(encoding="utf-8"))
+    return datetime.fromisoformat(kept["received_at"])
 
-    display.record_heartbeat(wall_id, _heartbeat(now - 3 * MINUTE, work_id=first.id, since=now - 4 * MINUTE))
-    display.record_heartbeat(wall_id, _heartbeat(now - 2 * MINUTE, work_id=first.id, since=now - 4 * MINUTE))
-    display.record_heartbeat(wall_id, _heartbeat(now - MINUTE, work_id=second.id, since=now - MINUTE))
-    display.record_heartbeat(wall_id, _heartbeat(now, state="dark", since=now))
+
+def test_a_rotation_reported_by_heartbeat_is_kept_as_showings(
+    display, hung, wall_id, wall_settings, shared_clock, a_player_shows_the_wall
+):
+    """Each report a minute apart, from a Player whose clock is right: each showing seen when its report arrived."""
+    first, second = hung
+    start = _now()
+
+    _beat(display, wall_settings, wall_id, _heartbeat(start, work_id=first.id, since=start - MINUTE))
+    shared_clock.advance(MINUTE)
+    seen_first = _beat(display, wall_settings, wall_id, _heartbeat(start + MINUTE, work_id=first.id, since=start - MINUTE))
+    shared_clock.advance(MINUTE)
+    seen_second = _beat(
+        display, wall_settings, wall_id, _heartbeat(start + 2 * MINUTE, work_id=second.id, since=start + 2 * MINUTE)
+    )
+    shared_clock.advance(MINUTE)
+    _beat(display, wall_settings, wall_id, _heartbeat(start + 3 * MINUTE, state="dark", since=start + 3 * MINUTE))
 
     assert display.last_showing(wall_id) == Showing(
-        wall_id=wall_id, work_id=second.id, started_at=now - MINUTE, last_seen_at=now - MINUTE, ended_at=now
+        wall_id=wall_id, work_id=second.id, started_at=start + 2 * MINUTE, last_seen_at=seen_second, ended_at=start + 3 * MINUTE
     )
-    assert display.last_shown_by_work() == {first.id: now - 2 * MINUTE, second.id: now - MINUTE}
+    assert display.last_shown_by_work() == {first.id: seen_first, second.id: seen_second}
 
 
-def test_a_player_before_minor_3_is_kept_from_its_current_work(display, hung, wall_id, a_player_shows_the_wall):
+def test_a_player_before_minor_3_is_kept_from_its_current_work(
+    display, hung, wall_id, wall_settings, shared_clock, a_player_shows_the_wall
+):
     first, _ = hung
-    now = _now()
+    start = _now()
 
-    display.record_heartbeat(wall_id, _minor_1(now - MINUTE, first.id))
-    display.record_heartbeat(wall_id, _minor_1(now, first.id))
+    began = _beat(display, wall_settings, wall_id, _minor_1(start, first.id))
+    shared_clock.advance(MINUTE)
+    seen = _beat(display, wall_settings, wall_id, _minor_1(start + MINUTE, first.id))
 
-    assert display.last_showing(wall_id) == Showing(wall_id=wall_id, work_id=first.id, started_at=now - MINUTE, last_seen_at=now)
+    assert display.last_showing(wall_id) == Showing(wall_id=wall_id, work_id=first.id, started_at=began, last_seen_at=seen)
+
+
+def test_a_showing_is_dated_by_when_its_report_arrived_not_by_the_players_clock(
+    display, hung, wall_id, wall_settings, shared_clock, a_player_shows_the_wall
+):
+    """A Pi booted on a clock a week stale: its report keeps the showing open now, never a week in the past.
+
+    The showing's start is still the Player's `since`, which the label rule
+    holds on the Player's own clock; when it was last seen is the server's.
+    """
+    first, _ = hung
+    start = _now()
+    began = _beat(display, wall_settings, wall_id, _heartbeat(start, work_id=first.id, since=start))
+    shared_clock.advance(MINUTE)
+    week = timedelta(days=7)
+
+    seen = _beat(display, wall_settings, wall_id, _heartbeat(start + MINUTE - week, work_id=first.id, since=start))
+
+    assert seen > began
+    assert display.last_showing(wall_id) == Showing(wall_id=wall_id, work_id=first.id, started_at=start, last_seen_at=seen)
+    assert display.last_shown_by_work() == {first.id: seen}
 
 
 def test_a_work_the_walls_feed_does_not_carry_is_not_recorded_and_is_logged(
@@ -352,8 +391,11 @@ def test_a_superseded_report_of_a_stranger_is_not_logged(display, hung, ready_wo
     now = _now()
     display.record_heartbeat(wall_id, _heartbeat(now, work_id=first.id))
 
+    # Kept directly rather than by heartbeat: a heartbeat is dated by its
+    # receipt, which is never before the one kept already, and a report of
+    # state from another source (display state on change) carries its own instant.
     with caplog.at_level(logging.INFO, logger="arrt.programming.display"):
-        display.record_heartbeat(wall_id, _heartbeat(now - MINUTE, work_id=stranger.id))
+        display.keep_showing(wall_id, ReportedState(state=ScreenState.SHOWING_ART, work_id=stranger.id, since=now), at=now)
 
     assert _not_in_feed(caplog) == []
 

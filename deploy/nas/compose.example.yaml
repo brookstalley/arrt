@@ -2,7 +2,7 @@
 #
 # This repository is public, so the real file, with the house's addresses, ports,
 # paths and env file, lives in the operator's private homelab repository and is
-# applied from there (`build-plan-nas.md` Chunk 03). Everything in angle
+# applied from there. Everything in angle
 # brackets is the house's to fill in.
 
 services:

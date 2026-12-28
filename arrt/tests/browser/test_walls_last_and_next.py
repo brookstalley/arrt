@@ -10,6 +10,7 @@ server's log of showings (`programming/showings.py`) and the next three are the
 schedule hanging a theme published.
 """
 
+import json
 import re
 from datetime import timedelta
 
@@ -20,10 +21,12 @@ pytest.importorskip(
     reason="the browser suite needs its own dependency group: uv sync --group browser",
 )
 
+from hang_sheet import hang_button
 from playwright.sync_api import expect
 
 from arrt import clock as ambient
 from arrt.persistence.records import MatMethod, RenditionKind
+from arrt.programming.manifest import heartbeat
 
 #: Each work's slot: long enough that no test crosses one while it runs.
 SLOT = 900
@@ -83,6 +86,14 @@ def report_state(services, wall, state, work_id=None, *, since, at=None):
             "display_state": {"state": state, "work_id": work_id, "since": since.isoformat(timespec="seconds")},
         },
     )
+
+
+def received(settings, wall, at):
+    """Set the wall's kept report as received `at`: the instant the server ages a report by."""
+    path = settings.heartbeat_path(wall.id)
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    assert heartbeat.RECEIVED_AT_KEY in kept, "the kept report names no receipt, so this would age nothing"
+    path.write_text(json.dumps({**kept, heartbeat.RECEIVED_AT_KEY: at.isoformat()}), encoding="utf-8")
 
 
 def screen_off_on(services, hall):
@@ -260,37 +271,37 @@ def test_a_wall_with_no_feed_says_nothing_is_next(ui, the_wall):
 
 
 def test_history_is_a_link_and_hanging_is_a_control(ui, the_wall, went_dark):
-    """Renamed from *…and change is a button*: Change became the Hanging picker
-    (ruling 3 of 2026-10-27), which is a form control with a border, and History
-    stays a link with none, in the card's foot."""
+    """Hanging something else is an act, drawn as one with a border; History is a
+    link with none, in the wall's last line."""
     open_walls(ui)
     history = card(ui, the_wall).locator("footer.wall-foot").get_by_role("link", name=f"History of {the_wall.name}")
-    picker = card(ui, the_wall).locator(f"select#hang-{the_wall.id}")
+    hangs = hang_button(ui, the_wall.name)
 
     expect(history).not_to_have_attribute("class", re.compile(re.escape("action")))
 
     def border(locator):
         return locator.evaluate("node => getComputedStyle(node).borderTopStyle")
 
-    assert border(picker) == "solid"
+    assert border(hangs) == "solid"
     assert border(history) == "none"
 
 
-def test_a_wall_no_screen_shows_leads_with_that_and_not_with_what_it_showed(ui, services, the_wall, went_dark):
+def test_a_wall_no_screen_shows_leads_with_what_it_would_show_and_not_with_what_it_showed(
+    ui, services, the_wall, works, went_dark
+):
+    """The work its schedule has up now, as it would hang; never "Last shown", which was a screen it has no more."""
     services.clients.unassign_wall(the_wall.id)
+    up_now = services.display.get_wall_view(the_wall.id).scheduled
+    [title] = [work.title for work in works if work.id == up_now.work_id]
+    assert title != went_dark.title, "the work it showed last must differ from the one it would show"
     open_walls(ui)
 
-    # Hidden (ruling of 2026-10-27): the badge says No Player and the line under it has
-    # the way to fix it, so the lead adds nothing (a state is worded once).
     lead = card(ui, the_wall).locator(".wall-now")
-    lead.wait_for(state="attached")
     expect(lead).to_have_attribute("data-state", "unassigned")
-    expect(lead).to_be_hidden()
-    # Hidden by its attribute, not merely by being empty: an empty element is
-    # "hidden" to Playwright, so the line above alone passed with `hidden` gone.
-    expect(lead).to_have_attribute("hidden", "")
-    expect(lead.locator("figure")).to_have_count(0)
-    expect(card(ui, the_wall).locator("figure")).to_have_count(0)
+    expect(lead.locator("figure").get_by_role("link", name=title)).to_have_count(1)
+    expect(lead.get_by_role("button", name=f"Choose the Player for {the_wall.name}…")).to_have_count(1)
+    expect(lead.locator(".wall-pencilled")).to_have_count(0)
+    expect(lead).not_to_contain_text("Last shown", use_inner_text=True)
 
 
 @pytest.mark.parametrize(("state", "words"), [("in_use", "Somebody is using the screen"), ("unreachable", "Not known")])
@@ -307,13 +318,20 @@ def test_a_screen_showing_nothing_of_ours_leads_with_the_last_shown_work(ui, ser
     expect(lead.locator("figure.wall-last").get_by_role("link", name="Gas")).to_have_count(1)
 
 
-def test_a_silent_wall_whose_last_report_named_no_work_leads_with_the_last_shown_work(ui, services, the_wall, hopper, works):
-    """Its last report said the screen was off, ten minutes ago: silent, and the work before that still leads."""
+def test_a_silent_wall_whose_last_report_named_no_work_leads_with_the_last_shown_work(
+    ui, services, settings, the_wall, hopper, works
+):
+    """Its last report said the screen was off and arrived ten minutes ago: silent, and the work before that still leads.
+
+    A report is aged by when the server received it, not by the time the
+    Player wrote in it, so the kept report's receipt is what is set back here.
+    """
     now = ambient.now()
     report_state(
         services, the_wall, "showing_art", works[3].id, since=now - timedelta(minutes=30), at=now - timedelta(minutes=20)
     )
     report_state(services, the_wall, "dark", since=now - timedelta(minutes=15), at=now - timedelta(minutes=10))
+    received(settings, the_wall, now - timedelta(minutes=10))
     open_walls(ui)
 
     lead = card(ui, the_wall).locator(".wall-now")

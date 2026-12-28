@@ -43,7 +43,7 @@ from arrt.library.acquisition.color import (
     scale_lightness,
 )
 from arrt.library.discovery.openrouter import Completion, CostUnknown, ImageAttachment, OpenRouterClient, OpenRouterError
-from arrt.library.services.imaging import reading
+from arrt.library.services.imaging import UNREADABLE, draft_with_headroom, reading
 from arrt.persistence.records import MatMethod
 
 log = logging.getLogger(__name__)
@@ -99,6 +99,45 @@ MAT_SCHEMA: Final[dict[str, Any]] = {
     "additionalProperties": False,
 }
 
+#: How many colours a curator's *Ask for three…* offers, at most.
+MAT_CANDIDATES_ASKED: Final[int] = 3
+
+#: What the model is asked when a curator asks for three colours to choose from.
+#: **`MAT_PROMPT`'s guidance word for word, and only its last line changed**, so
+#: the measured accuracy of the first-preparation prompt stays the prompt's own:
+#: this one is a second prompt beside it, never a change to it. The answer is a
+#: list a person picks from, so the three are asked to differ.
+MAT_CANDIDATES_PROMPT: Final[str] = (
+    MAT_PROMPT.removesuffix("Answer with the chosen colour and a short reason.")
+    + f"Offer {MAT_CANDIDATES_ASKED} different mat colours for a person to choose between, each one you would defend, "
+    "distinct from one another, each with a short reason."
+)
+
+#: The shape asked for: three `{hex_rgb, reason}`. No LAB beside each, unlike
+#: `MAT_SCHEMA`: a candidate is a proposal a person looks at on the picture, and
+#: the colour recorded when one is picked is the hex they saw.
+MAT_CANDIDATES_SCHEMA: Final[dict[str, Any]] = {
+    "type": "object",
+    "properties": {
+        "candidates": {
+            "type": "array",
+            "minItems": MAT_CANDIDATES_ASKED,
+            "maxItems": MAT_CANDIDATES_ASKED,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "hex_rgb": {"type": "string", "description": "The mat colour as a hex triplet, e.g. '#27285b'."},
+                    "reason": {"type": "string", "description": "One sentence on why this colour suits this artwork."},
+                },
+                "required": ["hex_rgb", "reason"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["candidates"],
+    "additionalProperties": False,
+}
+
 #: **The darkest mat the product shows, by the owner's ruling of 2026-10-03.** The
 #: mat sits inside pure black, and beside it a near-black mat reads as a panel
 #: failing to show black. The owner saw it on the HDMI monitor: "it looks like a
@@ -112,8 +151,10 @@ MAT_SCHEMA: Final[dict[str, Any]] = {
 #:
 #: Enforced at the one write every mat goes through,
 #: `CatalogueService.record_mat_color`, which refuses a colour below it. Above
-#: that, each producer keeps clear of it: the model's answer is asked again, never
-#: edited; the fallback is lifted; the seed skips a 2024 colour below it. So a mat
+#: that, each producer keeps clear of it: the model's choice is asked again, never
+#: edited; a candidate offered for a person to pick is lifted to it and says so
+#: (`MatCandidate.lifted_from`), since they see it before anything is recorded;
+#: the fallback is lifted; the seed skips a 2024 colour below it. So a mat
 #: below it in the catalogue can only be a row from before the ruling, which
 #: preparation chooses again.
 MAT_LIGHTNESS_FLOOR: Final[float] = 15.0
@@ -135,18 +176,18 @@ _FALLBACK_CLUSTERS: Final[int] = 5
 #: § Output Quality states, and it is what the suite and `tools/mat_masters.py` both
 #: report against. It lives in the product rather than in either of them because two
 #: hand-typed copies of one bar drift, and an operator reading a tool's "over
-#: CORPUS_MAX_LIGHTNESS" is entitled to the number the tests actually guard.
+#: REQUIREMENT_MAX_LIGHTNESS" is entitled to the number the tests actually guard.
 #:
 #: Nothing in this module compares against it — the engine enforces the tighter
 #: ceiling below. It is exported because the requirement is the product's, not the
 #: test suite's.
-CORPUS_MAX_LIGHTNESS: Final[float] = 50.0
+REQUIREMENT_MAX_LIGHTNESS: Final[float] = 50.0
 
 #: **What the engine actually enforces: the lightest mat the corpus contains.** A
 #: mechanically derived colour is held at or under it, because darkening by
 #: `_FALLBACK_LIGHTNESS` alone does not keep one inside the corpus's region — run
 #: over the operator's masters, the derivation put a mat above the looser
-#: `CORPUS_MAX_LIGHTNESS` on 7 of the 40 works that also carry a hand-tuned colour,
+#: `REQUIREMENT_MAX_LIGHTNESS` on 7 of the 40 works that also carry a hand-tuned colour,
 #: where the human breached it on none. A near-white mat over a Mondrian is the
 #: single failure that glares on an emissive panel, and two candidate models were
 #: rejected during probing for proposing exactly that.
@@ -174,7 +215,7 @@ CORPUS_MAX_LIGHTNESS: Final[float] = 50.0
 #: are 13.3 and 15.2, and that note quoted the upper one where
 #: `tools/mat_masters.py` takes the mean the median is defined as. The tool's is the
 #: figure to quote, because it is the one a reader can reproduce.)
-_DERIVED_LIGHTNESS_CEILING: Final[float] = 45.2
+_ENFORCED_MAX_LIGHTNESS: Final[float] = 45.2
 
 #: How close two of the quantiser's colours must be, in CIEDE2000, to be counted as
 #: one colour when the largest is chosen. Ten is where that metric's own scale puts
@@ -289,6 +330,40 @@ class MatChoice:
     fallback_detail: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class MatCandidate:
+    """One colour the vision model offers a curator to pick, and why."""
+
+    hex_rgb: str
+    #: The model's own reason, as it gave it; empty when it gave none.
+    reason: str
+    #: The model's colour, when it was darker than `MAT_LIGHTNESS_FLOOR` and was
+    #: lifted to the floor to be offered; None when it is offered as the model gave it.
+    lifted_from: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MatCandidates:
+    """What asking the vision model for colours to choose from produced, and what it cost.
+
+    **Never raises for a model that failed**, as `MatEngine.choose` does not: an
+    unenforced schema answers malformed as a matter of course. With nothing to
+    offer, `candidates` is empty and `problem` says why; what the call cost is
+    carried either way, for the ledger.
+    """
+
+    candidates: tuple[MatCandidate, ...]
+    #: The model that answered, or the one asked when none answered.
+    model_id: str | None
+    #: Whether an answer came back, so the provider billed it and said what for.
+    answered: bool = False
+    cost_usd: Decimal = Decimal(0)
+    #: Calls sent that never said what they cost (`CostUnknown`), counted rather than dropped.
+    unknown_cost_calls: int = 0
+    #: Why nothing could be offered; None when `candidates` holds any.
+    problem: str | None = None
+
+
 class MatEngine:
     """Choose mat colours, preferring a vision model and always producing one."""
 
@@ -326,7 +401,12 @@ class MatEngine:
         except CostUnknown as exc:
             # Sent and never answered with a cost: the fallback's colour, and the
             # call counted as one whose cost is unknown rather than as free.
-            log.info("the mat model's call for %s ended unanswered: %s", image_path.name, exc)
+            log.info(
+                "the mat model's call for %s ended unanswered: %s",
+                image_path.name,
+                exc,
+                extra={"event": "mat.model_unanswered", "image": image_path.name},
+            )
             detail = f"the vision model's call ended unanswered: {exc}"
             return self._fallback(image_path, why=_Why.UNANSWERED, detail=detail, unknown_cost_calls=1)
         except OpenRouterError as exc:
@@ -335,7 +415,12 @@ class MatEngine:
             # reservation is too large for the credit left, which asking again
             # does not change. Both leave the work with a recorded mechanical mat
             # rather than with none.
-            log.info("the mat model could not be reached for %s: %s", image_path.name, exc)
+            log.info(
+                "the mat model could not be reached for %s: %s",
+                image_path.name,
+                exc,
+                extra={"event": "mat.model_unreachable", "image": image_path.name, "error": type(exc).__name__},
+            )
             return self._fallback(image_path, why=_Why.UNREACHABLE, detail=f"the vision model could not be reached: {exc}")
 
         choice = _read_choice(completion)
@@ -346,6 +431,71 @@ class MatEngine:
         if not below_the_floor(choice.hex_rgb):
             return choice
         return self._ask_again(self._client, image_path, attachment, dark=choice)
+
+    def offer(self, image_path: Path) -> MatCandidates:
+        """Ask the vision model for up to `MAT_CANDIDATES_ASKED` colours a curator picks from, recording nothing.
+
+        **One call, never asked again.** `choose` asks once more after an answer
+        below the floor because nobody sees its colour before it is recorded;
+        here a person sees each candidate on the picture first, so a candidate
+        below the floor is lifted to it and offered saying so (`lifted_from`),
+        and asking again would only spend twice for a list. A colour the lift or
+        the model repeats is offered once, so fewer than three can come back.
+        """
+        if self._client is None:
+            return MatCandidates(candidates=(), model_id=None, problem="no vision model is configured")
+        attachment = reading(image_path, lambda: self._encode(image_path))
+        try:
+            completion = self._client.complete(prompt=MAT_CANDIDATES_PROMPT, schema=MAT_CANDIDATES_SCHEMA, image=attachment)
+        except CostUnknown as exc:
+            log.info(
+                "the mat model's call for candidates for %s ended unanswered: %s",
+                image_path.name,
+                exc,
+                extra={"event": "mat.candidates_unanswered", "image": image_path.name},
+            )
+            return MatCandidates(
+                candidates=(),
+                model_id=self._client.model,
+                unknown_cost_calls=1,
+                problem=f"the vision model's call ended unanswered: {exc}",
+            )
+        except OpenRouterError as exc:
+            log.info(
+                "the mat model could not be reached for candidates for %s: %s",
+                image_path.name,
+                exc,
+                extra={"event": "mat.candidates_unreachable", "image": image_path.name, "error": type(exc).__name__},
+            )
+            return MatCandidates(
+                candidates=(), model_id=self._client.model, problem=f"the vision model could not be reached: {exc}"
+            )
+        candidates = _read_candidates(completion)
+        if not candidates:
+            log.info(
+                "the mat model's candidates for %s could not be used",
+                image_path.name,
+                extra={"event": "mat.candidates_unusable", "image": image_path.name},
+            )
+            return MatCandidates(
+                candidates=(),
+                model_id=completion.model_id,
+                answered=True,
+                cost_usd=completion.cost_usd,
+                problem=_unusable_detail(completion),
+            )
+        log.info(
+            "the mat model offered %d colours for %s",
+            len(candidates),
+            image_path.name,
+            extra={
+                "event": "mat.candidates_offered",
+                "image": image_path.name,
+                "offered": len(candidates),
+                "lifted": sum(candidate.lifted_from is not None for candidate in candidates),
+            },
+        )
+        return MatCandidates(candidates=candidates, model_id=completion.model_id, answered=True, cost_usd=completion.cost_usd)
 
     def _ask_again(
         self, client: OpenRouterClient, image_path: Path, attachment: ImageAttachment, *, dark: MatChoice
@@ -361,11 +511,13 @@ class MatEngine:
 
         Both calls are billed, so both are reported.
         """
+        lightness = rgb_to_lab(parse_hex(dark.hex_rgb)).l
         log.info(
             "mat for %s was answered below the floor (%s, L* %.1f); asking once more",
             image_path.name,
             dark.hex_rgb,
-            rgb_to_lab(parse_hex(dark.hex_rgb)).l,
+            lightness,
+            extra={"event": "mat.asked_again", "image": image_path.name, "hex_rgb": dark.hex_rgb, "lab_l": lightness},
         )
         first = f"its first answer, {dark.hex_rgb}, was darker than L* {MAT_LIGHTNESS_FLOOR:g}"
         try:
@@ -401,7 +553,7 @@ class MatEngine:
             # Decodes at a reduced DCT scale where the format allows, so a
             # 47-megapixel master never becomes a 47-megapixel bitmap on the way
             # to a 768-pixel thumbnail on the smallest machine in the deployment.
-            image.draft("RGB", (self._image_max_edge, self._image_max_edge))
+            draft_with_headroom(image, max_edge=self._image_max_edge)
             upright = ImageOps.exif_transpose(image) or image
             frame = upright.convert("RGB")
             frame.thumbnail((self._image_max_edge, self._image_max_edge), Image.Resampling.LANCZOS)
@@ -412,7 +564,13 @@ class MatEngine:
     def _fallback(
         self, image_path: Path, *, why: _Why, detail: str, cost_usd: Decimal = Decimal(0), unknown_cost_calls: int = 0
     ) -> MatChoice:
-        log.info("mat for %s fell back to the dominant colour: %s", image_path.name, detail)
+        log.info(
+            "mat for %s fell back to the dominant colour: %s",
+            image_path.name,
+            detail,
+            # The member's name, a word to count by; its value is the sentence the reason quotes.
+            extra={"event": "mat.fell_back", "image": image_path.name, "why": why.name.lower()},
+        )
         return replace(
             derive(image_path),
             method=MatMethod.DOMINANT_COLOR_FALLBACK,
@@ -441,11 +599,13 @@ def derive(image_path: Path, *, recording: bool = True) -> MatChoice:
         # Logged for the reason the ceiling is, below: `method` cannot say a
         # derived colour was moved, and a curator asking why a black work has
         # a mat lighter than itself has nowhere else to look.
+        derived_l = rgb_to_lab(darkened).l
         log.info(
             "mat for %s was lifted to the floor: derived L* %.1f, lifted to L* %.1f",
             image_path.name,
-            rgb_to_lab(darkened).l,
+            derived_l,
             lab.l,
+            extra={"event": "mat.lifted_to_floor", "image": image_path.name, "derived_l": derived_l, "lab_l": lab.l},
         )
     if recording and darkened != scaled:
         # **The ceiling firing is the one thing about a derived colour that is
@@ -456,11 +616,13 @@ def derive(image_path: Path, *, recording: bool = True) -> MatChoice:
         # works. Logged rather than added to `MatChoice`, because the answer is
         # still the mechanical derivation's; the ceiling is how it was computed,
         # not a third producer beside the model and the fallback.
+        derived_l = rgb_to_lab(scaled).l
         log.info(
             "mat for %s was held at the corpus ceiling: derived L* %.1f, capped to L* %.1f",
             image_path.name,
-            rgb_to_lab(scaled).l,
+            derived_l,
             lab.l,
+            extra={"event": "mat.held_at_ceiling", "image": image_path.name, "derived_l": derived_l, "lab_l": lab.l},
         )
     return MatChoice(
         hex_rgb=format_hex(held),
@@ -478,6 +640,20 @@ def derive(image_path: Path, *, recording: bool = True) -> MatChoice:
     )
 
 
+def derived_from(picture: bytes) -> str | None:
+    """`derive`'s colour for a picture in hand, as a hex: the same rule, floor and ceiling.
+
+    For a picture that belongs to no work here, so nothing is recorded and nothing
+    logged. None for bytes that are no picture. It is opened whole, so how much it may
+    open to is the caller's to have settled (`services/small_copies.py`).
+    """
+    try:
+        rgb = dominant_color(BytesIO(picture))
+    except UNREADABLE:
+        return None
+    return format_hex(_over_the_floor(_under_the_corpus_bar(scale_lightness(rgb, _FALLBACK_LIGHTNESS))))
+
+
 def _under_the_corpus_bar(rgb: tuple[int, int, int]) -> tuple[int, int, int]:
     """The same colour, no lighter than the lightest mat the corpus contains.
 
@@ -493,13 +669,14 @@ def _under_the_corpus_bar(rgb: tuple[int, int, int]) -> tuple[int, int, int]:
     the invisible-substitution failure `MatColor.method` exists to end. Whether the
     model's answers need a ceiling of their own is a separate question with separate
     evidence, and is not settled here. They do have a floor, enforced by asking
-    again rather than by editing the answer (`MatEngine._ask_again`).
+    again rather than by editing the answer (`MatEngine._ask_again`); a candidate
+    a person picks from is lifted to it instead, saying so (`MatEngine.offer`).
     """
     lab = rgb_to_lab(rgb)
-    if lab.l <= _DERIVED_LIGHTNESS_CEILING:
+    if lab.l <= _ENFORCED_MAX_LIGHTNESS:
         return rgb
-    at_ceiling = lab_to_rgb(Lab(l=_DERIVED_LIGHTNESS_CEILING, a=lab.a, b=lab.b))
-    if rgb_to_lab(at_ceiling).l <= _DERIVED_LIGHTNESS_CEILING:
+    at_ceiling = lab_to_rgb(Lab(l=_ENFORCED_MAX_LIGHTNESS, a=lab.a, b=lab.b))
+    if rgb_to_lab(at_ceiling).l <= _ENFORCED_MAX_LIGHTNESS:
         return at_ceiling
     return _fitted_to_the_gamut(lab)
 
@@ -527,10 +704,10 @@ def _fitted_to_the_gamut(lab: Lab) -> tuple[int, int, int]:
     The search always has an answer — black is displayable at every hue — so it
     terminates on a real colour rather than on a bound.
     """
-    fits, exceeds = 0.0, _DERIVED_LIGHTNESS_CEILING
+    fits, exceeds = 0.0, _ENFORCED_MAX_LIGHTNESS
     for _ in range(_GAMUT_SEARCH_STEPS):
         middle = (fits + exceeds) / 2
-        if rgb_to_lab(lab_to_rgb(Lab(l=middle, a=lab.a, b=lab.b))).l <= _DERIVED_LIGHTNESS_CEILING:
+        if rgb_to_lab(lab_to_rgb(Lab(l=middle, a=lab.a, b=lab.b))).l <= _ENFORCED_MAX_LIGHTNESS:
             fits = middle
         else:
             exceeds = middle
@@ -583,7 +760,7 @@ def _again(dark_hex: str) -> str:
     )
 
 
-def dominant_color(image_path: Path) -> tuple[int, int, int]:
+def dominant_color(image_path: Path | BytesIO) -> tuple[int, int, int]:
     """The colour that covers most of the image.
 
     Median-cut quantisation through Pillow rather than k-means through OpenCV,
@@ -604,7 +781,7 @@ def dominant_color(image_path: Path) -> tuple[int, int, int]:
     for the failure that forces it.
     """
     with Image.open(image_path) as image:
-        image.draft("RGB", (_FALLBACK_MAX_EDGE, _FALLBACK_MAX_EDGE))
+        draft_with_headroom(image, max_edge=_FALLBACK_MAX_EDGE)
         upright = ImageOps.exif_transpose(image) or image
         frame = upright.convert("RGB")
         frame.thumbnail((_FALLBACK_MAX_EDGE, _FALLBACK_MAX_EDGE), Image.Resampling.LANCZOS)
@@ -698,6 +875,44 @@ def _read_choice(completion: Completion) -> MatChoice | None:
     )
 
 
+def _read_candidates(completion: Completion) -> tuple[MatCandidate, ...]:
+    """The usable, distinct colours in a candidates answer, at most `MAT_CANDIDATES_ASKED`, in the model's order.
+
+    An entry with no readable hex is passed over rather than failing the rest,
+    since each is offered on its own. A colour below the floor is lifted to it
+    (`_over_the_floor`), and distinctness is judged after the lift, on the hex
+    that would be shown: two answers lifted to one colour are one choice.
+    """
+    try:
+        payload = json.loads(completion.content)
+    except json.JSONDecodeError:
+        return ()
+    entries = payload.get("candidates") if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        return ()
+    offered: list[MatCandidate] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            given = format_hex(parse_hex(str(entry.get("hex_rgb", ""))))
+        except ColorError:
+            continue
+        shown = format_hex(_over_the_floor(parse_hex(given)))
+        if any(candidate.hex_rgb == shown for candidate in offered):
+            continue
+        offered.append(
+            MatCandidate(
+                hex_rgb=shown,
+                reason=str(entry.get("reason") or "").strip(),
+                lifted_from=None if shown == given else given,
+            )
+        )
+        if len(offered) == MAT_CANDIDATES_ASKED:
+            break
+    return tuple(offered)
+
+
 def _unusable_detail(completion: Completion) -> str:
     """Why an answer that arrived could not be used, in terms that name the fix.
 
@@ -731,10 +946,15 @@ def _number(value: object) -> float | None:
 
 
 __all__ = [
-    "CORPUS_MAX_LIGHTNESS",
+    "MAT_CANDIDATES_ASKED",
+    "MAT_CANDIDATES_PROMPT",
+    "MAT_CANDIDATES_SCHEMA",
     "MAT_LIGHTNESS_FLOOR",
     "MAT_PROMPT",
     "MAT_SCHEMA",
+    "REQUIREMENT_MAX_LIGHTNESS",
+    "MatCandidate",
+    "MatCandidates",
     "MatChoice",
     "MatEngine",
     "below_the_floor",

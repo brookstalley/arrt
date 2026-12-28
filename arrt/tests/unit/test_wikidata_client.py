@@ -7,21 +7,32 @@ misread, and a name with a quote in it cannot end the string it is placed in.
 """
 
 import json
+import logging
 import re
 from urllib.parse import parse_qs
 
 import httpx
 import pytest
+from fakes import commons_files
 
-from arrt.library.registry import RegistryUnavailable
+from arrt.library.registry import ItemId, RegistryText, RegistryTopic, RegistryUnavailable, TopicKind
 from arrt.library.registry.identifiers import IdentifierScheme
-from arrt.library.registry.wikidata import COMMONS_API, COMMONS_TIMEOUT_SECONDS, SPARQL_ENDPOINT, WikidataRegistry
+from arrt.library.registry.wikidata import (
+    AFTER_DEATH_YEARS,
+    BEFORE_BIRTH_YEARS,
+    COMMONS_API,
+    COMMONS_TIMEOUT_SECONDS,
+    SPARQL_ENDPOINT,
+    WikidataRegistry,
+    plausible_year,
+)
 
 UA = "arrt test (+https://example.org)"
 
 
-def _registry(handler):
-    return WikidataRegistry(user_agent=UA, client=httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=False))
+def _registry(handler, filed=None, asked=None):
+    answering = commons_files(handler, filed, asked=asked)
+    return WikidataRegistry(user_agent=UA, client=httpx.Client(transport=httpx.MockTransport(answering), follow_redirects=False))
 
 
 def _results(*rows):
@@ -283,7 +294,9 @@ def test_names_are_asked_for_in_the_language_neutral_label_too():
     # Every query that reads a name, which is every one but the artist's count.
     named = [query for query in asked if "Label" in query]
     assert len(named) == len(asked) - 1
-    assert all('wikibase:language "en,mul"' in query for query in named)
+    # First in every question, whatever other languages a person's name goes on to.
+    assert all(asked_in.startswith("en,mul") for query in named for asked_in in re.findall(r'wikibase:language "([^"]+)"', query))
+    assert all("wikibase:language" in query for query in named)
     # No name is taken from a label filtered by language: that is what kept
     # `mul` names out (a description has no `mul` form, so its filter stays).
     assert not [query for query in named if re.search(r"LANG\(\?\w*Label\)", query)]
@@ -432,7 +445,73 @@ def test_a_work_search_asks_the_index_for_artworks_and_caps_its_paging():
 
     assert 'mwapi:srsearch "hunters snow haswbstatement:P31=Q3305213|' in asked[0]
     assert "wikibase:limit 50" in asked[0]
-    assert "LIMIT 5" in asked[0]
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        *("Q22669139", "Q134194", "Q99516640", "Q15711026", "Q179700", "Q18219090"),
+        *("Q28913685", "Q18573970", "Q28890616", "Q18887969", "Q18396864", "Q16905550"),
+    ],
+)
+def test_a_work_search_finds_each_kind_a_famous_work_is_only_ever_called(kind):
+    """*The Creation of Adam* is a fresco to Wikidata and nothing else, *The Great Wave* a woodblock
+    print, *The Scream* a group of paintings, *The Thinker* a group of casts."""
+    asked = []
+
+    _registry(lambda request: asked.append(_sent_query(request)) or _results()).works_matching(["adam"], prefix=False, limit=5)
+
+    assert f"|P31={kind}" in asked[0]
+
+
+def test_a_work_search_leaves_out_the_lists_wikimedia_keeps():
+    """*list of works by Michelangelo* is a group of paintings too, and better known than most paintings."""
+    asked = []
+
+    _registry(lambda request: asked.append(_sent_query(request)) or _results()).works_matching(["adam"], prefix=False, limit=5)
+
+    assert " -haswbstatement:P31=Q13406463" in asked[0]
+
+
+def _found(qid, title, links, *, maker=None, year=None):
+    row = {"item": _uri(qid), "itemLabel": {"value": title}, "links": {"value": str(links)}}
+    if maker is not None:
+        row |= {"creator": _uri("Q5"), "creatorLabel": {"value": maker}}
+    if year is not None:
+        row["year"] = {"value": str(year)}
+    return row
+
+
+def test_a_work_search_puts_the_work_the_words_name_first_and_then_the_best_known():
+    """Ranked over every hit read, and cut after: the one meant may be the twentieth the service gives."""
+    rows = [
+        _found("Q1", "Sistine Chapel of Football", 9, maker="Santiago Barbeito"),
+        _found("Q2", "The Creation of Adam (from the Sistine Chapel Ceiling)", 5),
+        _found("Q3", "Creation of Adam", 2, maker="Carlo Cornara"),
+        _found("Q500242", "The Creation of Adam", 3, maker="Michelangelo"),
+    ]
+
+    found = _registry(lambda request: _results(*rows)).works_matching(["creation", "of", "adam"], prefix=False, limit=3)
+
+    assert [work.qid for work in found] == ["Q500242", "Q3", "Q1"]
+    assert [work.named for work in found] == [True, True, False]
+
+
+def test_a_word_half_typed_names_nothing_yet():
+    """`dav` is not *Dav*: the typeahead is asked at every letter, and goes by renown until a title is whole."""
+    rows = [_found("Q1", "David", 90), _found("Q2", "Dav", 0)]
+
+    found = _registry(lambda request: _results(*rows)).works_matching(["dav"], prefix=True, limit=5)
+
+    assert [work.qid for work in found] == ["Q1", "Q2"]
+
+
+def test_a_work_found_says_when_it_was_made():
+    found = _registry(lambda request: _results(_found("Q1", "The Kiss", 60, year=1908))).works_matching(
+        ["kiss"], prefix=False, limit=5
+    )
+
+    assert found[0].year == 1908
 
 
 def test_only_the_last_word_is_a_prefix_and_only_when_asked():
@@ -676,3 +755,515 @@ def test_commons_is_given_a_short_wait_because_a_page_waits_on_it():
     _registry(handler).image_size(COMMONS_FILE)
 
     assert seen[0].extensions["timeout"]["read"] == COMMONS_TIMEOUT_SECONDS <= 5
+
+
+# -- a work's year, checked against its makers' lives --------------------------------
+
+#: The suite's pinned moment is in 2026 (`fakes.PINNED_AT`).
+THIS_YEAR = 2026
+
+
+@pytest.mark.parametrize(
+    ("year", "born", "died", "believed"),
+    [
+        (1650, 1600, 1660, True),
+        # A year off either side of a birth is a year recorded a year off.
+        (1600 - BEFORE_BIRTH_YEARS, 1600, 1660, True),
+        (1600 - BEFORE_BIRTH_YEARS - 1, 1600, 1660, False),
+        # A posthumous cast decades on still stands; a photograph's date does not.
+        (1660 + AFTER_DEATH_YEARS, 1600, 1660, True),
+        (1660 + AFTER_DEATH_YEARS + 1, 1600, 1660, False),
+        (THIS_YEAR, 1990, None, True),
+        (THIS_YEAR + 1, 1990, None, False),
+        # With no lives known, only the calendar can doubt it.
+        (900, None, None, True),
+        (THIS_YEAR + 1, None, None, False),
+    ],
+)
+def test_a_year_is_believed_only_inside_its_makers_lives_and_the_calendar(year, born, died, believed):
+    assert plausible_year(year, born=born, died=died, this_year=THIS_YEAR) == (year if believed else None)
+
+
+def test_an_unknown_year_stays_unknown():
+    assert plausible_year(None, born=1600, died=1660, this_year=THIS_YEAR) is None
+
+
+def _year_events(caplog):
+    return [record for record in caplog.records if getattr(record, "event", None) == "registry.year_implausible"]
+
+
+@pytest.mark.parametrize(
+    ("year", "born", "died"),
+    [
+        pytest.param("2031", None, None, id="after-today"),
+        pytest.param("1850", "1900", None, id="before-birth"),
+        pytest.param("1960", "1840", "1900", id="sixty-years-after-death"),
+    ],
+)
+def test_a_works_implausible_year_is_shown_as_no_year_and_logged_with_its_qid(caplog, year, born, died):
+    lives = {name: value for name, value in (("bornYear", born), ("diedYear", died)) if value is not None}
+    row = _row(workLabel="W", links="0", year=year, creator="Q7", creatorLabel="A Painter", **lives)
+
+    with caplog.at_level(logging.INFO, logger="arrt.library.registry.wikidata"):
+        work = _registry(lambda request: _results(row)).work("Q42")
+
+    assert work.year is None
+    [event] = _year_events(caplog)
+    assert (event.qid, event.year) == ("Q42", int(year))
+
+
+def test_corpus_row_46s_wrong_date_is_inside_richters_life_so_the_check_lets_it_through():
+    """*256 Farben*: Wikidata says 1979, SFMOMA 1974/1984 (`procurement-corpus.md`, row 46).
+
+    Gerhard Richter was born in 1932 and is living, so 1979 is a year he could
+    have made it in. The check catches a gross error, never a wrong year inside
+    a maker's life: that is its limit, and this row is it.
+    """
+    row = _row(workLabel="256 Farben", links="3", year="1979", creator="Q75612", creatorLabel="Gerhard Richter", bornYear="1932")
+
+    work = _registry(lambda request: _results(row)).work("Q50323239")
+
+    assert work.year == 1979
+
+
+def test_an_artists_works_with_implausible_years_are_listed_with_no_year():
+    """The most renowned and the held ones beyond them alike."""
+
+    def handler(request):
+        query = _sent_query(request)
+        if "VALUES ?work" in query:
+            return _results(
+                {"work": _uri("Q2"), "workLabel": {"value": "Held"}, "links": {"value": "1"}, "year": {"value": "2031"}}
+            )
+        if "wikibase:sitelinks" in query:
+            return _results(
+                {
+                    "work": _uri("Q1"),
+                    "workLabel": {"value": "Photographed"},
+                    "links": {"value": "40"},
+                    "year": {"value": "1999"},
+                    "bornYear": {"value": "1880"},
+                    "diedYear": {"value": "1940"},
+                },
+                {
+                    "work": _uri("Q3"),
+                    "workLabel": {"value": "Believed"},
+                    "links": {"value": "30"},
+                    "year": {"value": "1925"},
+                    "bornYear": {"value": "1880"},
+                    "diedYear": {"value": "1940"},
+                },
+            )
+        return _results()
+
+    known = _registry(handler).artist("Q160149", works=2, holdings=1, include=["Q2"])
+
+    assert [(work.title, work.year) for work in known.works] == [("Photographed", None), ("Believed", 1925), ("Held", None)]
+
+
+def _passed_over_events(caplog):
+    return [record for record in caplog.records if getattr(record, "event", None) == "registry.inception_passed_over"]
+
+
+def test_a_work_with_a_wrong_inception_beside_a_believed_one_keeps_the_believed_year(caplog):
+    """A painter born 1480; the work's inceptions are 1305, a data error, and 1505.
+
+    Each inception is checked, and the year is the earliest one believed. The
+    rejected one is logged as passed over, not as the work's year read unknown.
+    """
+    rows = [
+        _row(workLabel="W", links="0", year=year, creator="Q7", creatorLabel="A Painter", bornYear="1480", diedYear="1540")
+        for year in ("1305", "1505")
+    ]
+
+    with caplog.at_level(logging.INFO, logger="arrt.library.registry.wikidata"):
+        work = _registry(lambda request: _results(*rows)).work("Q42")
+
+    assert work.year == 1505
+    assert _year_events(caplog) == []
+    [event] = _passed_over_events(caplog)
+    assert (event.qid, event.kept, event.rejected) == ("Q42", 1505, [1305])
+
+
+def test_the_earliest_of_several_believed_inceptions_is_the_works_year():
+    rows = [_row(workLabel="W", links="0", year=year, bornYear="1480", diedYear="1540") for year in ("1530", "1305", "1505")]
+
+    assert _registry(lambda request: _results(*rows)).work("Q42").year == 1505
+
+
+def test_a_work_none_of_whose_inceptions_is_believed_is_logged_once_naming_each(caplog):
+    rows = [_row(workLabel="W", links="0", year=year, bornYear="1480", diedYear="1540") for year in ("1400", "1305")]
+
+    with caplog.at_level(logging.INFO, logger="arrt.library.registry.wikidata"):
+        work = _registry(lambda request: _results(*rows)).work("Q42")
+
+    assert work.year is None
+    [event] = _year_events(caplog)
+    assert (event.qid, event.year, event.rejected) == ("Q42", 1305, [1305, 1400])
+    assert _passed_over_events(caplog) == []
+
+
+@pytest.mark.parametrize("listed", ["renowned", "held"])
+def test_an_artists_work_with_a_wrong_inception_beside_a_believed_one_is_listed_with_the_believed_year(listed):
+    """Each list asks for every inception of a work in its one row, and the earliest believed is its year."""
+    row = {
+        "work": _uri("Q1"),
+        "workLabel": {"value": "Two inceptions"},
+        "links": {"value": "40"},
+        "year": {"value": "1305␞1505"},
+        "bornYear": {"value": "1480"},
+        "diedYear": {"value": "1540"},
+    }
+
+    def handler(request):
+        query = _sent_query(request)
+        if "VALUES ?work" in query:
+            return _results(row) if listed == "held" else _results()
+        if "wikibase:sitelinks" in query:
+            return _results(row) if listed == "renowned" else _results()
+        return _results()
+
+    known = _registry(handler).artist("Q160149", works=1, holdings=1, include=["Q1"] if listed == "held" else [])
+
+    assert [(work.title, work.year) for work in known.works] == [("Two inceptions", 1505)]
+
+
+def test_no_question_that_reads_a_works_year_reduces_its_inceptions_to_the_earliest():
+    """The earliest inception may be the wrong one, so every one is sent back to be checked."""
+    from arrt.library.registry import ItemId, RegistryText, RegistryTopic, TopicKind
+
+    asked = []
+
+    def handler(request):
+        asked.append(_sent_query(request))
+        return _results()
+
+    registry = _registry(handler)
+    registry.artist("Q160149", works=1, holdings=1, include=["Q2"])
+    period = RegistryTopic(
+        qid=ItemId("Q7017"), label=RegistryText("16th century"), kinds=(TopicKind.PERIOD,), start=1501, end=1600
+    )
+    registry.topic_works(period, limit=5)
+    registry.works_matching(["adam"], prefix=False, limit=5)
+
+    listing = [query for query in asked if "P571" in query]
+    assert len(listing) == 4, "the artist's two lists, a topic's works and a search"
+    for query in listing:
+        assert not re.search(r"MIN\(\s*YEAR\(\s*\?inception", query)
+        assert re.search(r"GROUP_CONCAT\(\s*DISTINCT\s+STR\(\s*YEAR\(\s*\?inception\s*\)\s*\)", query)
+
+
+def test_every_question_that_reads_a_works_year_asks_for_its_makers_lives_known_to_the_year():
+    """A birth known only to its century is stored as one year of it, decades from the real one."""
+    from arrt.library.registry import ItemId, RegistryText, RegistryTopic, TopicKind
+
+    asked = []
+
+    def handler(request):
+        asked.append(_sent_query(request))
+        return _results()
+
+    registry = _registry(handler)
+    registry.artist("Q160149", works=1, holdings=1, include=["Q2"])
+    registry.work("Q42")
+    period = RegistryTopic(
+        qid=ItemId("Q7017"), label=RegistryText("16th century"), kinds=(TopicKind.PERIOD,), start=1501, end=1600
+    )
+    registry.topic_works(period, limit=5)
+    registry.topics_of(["Q42"], [])
+    registry.works_matching(["adam"], prefix=False, limit=5)
+
+    reading = [query for query in asked if "P571" in query]
+    assert len(reading) == 6, "the artist's two lists, the work, a topic's works, a work's century and a search"
+    for query in reading:
+        for prop in ("P569", "P570"):
+            assert f"wdt:P170/p:{prop}/psv:{prop}" in query
+        assert query.count("Precision >= 9") == 2
+
+
+# -- pictures made to hang -----------------------------------------------------------
+
+PAINTING, SCULPTURE = "Q3305213", "Q860861"
+
+
+def _a_work(qid, *, is_a=None, pictured=True, maker=None, links="1"):
+    row = {"work": _uri(qid), "workLabel": {"value": f"Work {qid}"}, "links": {"value": links}}
+    if is_a is not None:
+        # The instance of, and what stands above it that tells: joined into one value.
+        row["said"] = {"value": f"http://www.wikidata.org/entity/{is_a} http://www.wikidata.org/entity/Q296955"}
+    if pictured:
+        row["img"] = {"value": f"http://commons.wikimedia.org/wiki/Special:FilePath/{qid}.jpg"}
+    if maker is not None:
+        row["maker"] = _uri(maker)
+    return row
+
+
+def _listing(renowned, pictures, *, asked=None):
+    """A service whose best known works are `renowned`, and whose best known pictures that can be seen are `pictures`."""
+
+    def handler(request):
+        query = _sent_query(request)
+        if asked is not None:
+            asked.append(query)
+        if "?own" in query:
+            # Each work of the list is itself said to be in the movement asked for.
+            return _results(*({"work": _uri(qid), "own": _uri("Q177725")} for qid in re.findall(r"wd:(Q\d+)", query)))
+        if "?workLabel" not in query:
+            return _results()
+        return _results(*(pictures if "wdt:P18 ?pictured" in query else renowned))
+
+    return _registry(handler)
+
+
+def test_each_listed_work_says_whether_it_was_made_to_hang():
+    from arrt.library.forms import WorkForm
+
+    renowned = [_a_work("Q1", is_a=PAINTING), _a_work("Q2", is_a=SCULPTURE), _a_work("Q3")]
+
+    known = _listing(renowned, []).artist("Q160149", works=50, holdings=1)
+
+    assert [work.form for work in known.works] == [WorkForm.PICTURE, WorkForm.OBJECT, WorkForm.UNSAID]
+
+
+def test_one_work_says_whether_it_was_made_to_hang():
+    from arrt.library.forms import WorkForm
+
+    row = {**_row(workLabel="W", links="0"), "said": {"value": f"http://www.wikidata.org/entity/{SCULPTURE}"}}
+    asked = []
+
+    work = _registry(lambda request: asked.append(_sent_query(request)) or _results(row)).work("Q42")
+
+    assert work.form is WorkForm.OBJECT
+    assert "wd:Q42 wdt:P31/wdt:P279* ?told" in asked[0]
+    assert "wd:Q42 wdt:P186 ?told" in asked[0]
+
+
+def test_an_artist_whose_best_known_works_cannot_be_seen_has_their_best_known_pictures_that_can():
+    """Rothko's fifty best known works have one image between them, and it is of a chapel."""
+    renowned = [_a_work("Q1", is_a=PAINTING, pictured=False, links="9"), _a_work("Q2", is_a=SCULPTURE, links="8")]
+    asked = []
+
+    known = _listing(renowned, [_a_work("Q2", is_a=PAINTING), _a_work("Q3", is_a=PAINTING)], asked=asked).artist(
+        "Q160149", works=2, holdings=1
+    )
+
+    # After the best known, and nothing listed twice.
+    assert [work.qid for work in known.works] == ["Q1", "Q2", "Q3"]
+    question = next(query for query in asked if "wdt:P18 ?pictured" in query)
+    assert "?work wdt:P170 wd:Q160149 ." in question
+    assert f"wd:{PAINTING}" in question
+    assert f"wd:{SCULPTURE} " not in question.split("OPTIONAL")[0]
+
+
+@pytest.mark.parametrize(
+    ("renowned", "works"),
+    [
+        pytest.param([_a_work(f"Q{number}", is_a=PAINTING) for number in range(1, 25)], 24, id="enough pictures"),
+        pytest.param([_a_work("Q1", is_a=SCULPTURE)], 50, id="everything they made is listed"),
+    ],
+)
+def test_no_more_pictures_are_asked_for_where_there_are_enough_or_no_others(renowned, works):
+    asked = []
+
+    known = _listing(renowned, [_a_work("Q99", is_a=PAINTING)], asked=asked).artist("Q160149", works=works, holdings=1)
+
+    assert len(known.works) == len(renowned)
+    assert not any("wdt:P18 ?pictured" in query for query in asked)
+
+
+def test_a_list_is_brought_up_to_twenty_four_pictures_and_no_maker_has_more_than_four_while_others_have_any():
+    from collections import Counter
+
+    from arrt.library.registry import PICTURES_WANTED, ItemId, RegistryText, RegistryTopic, TopicKind
+
+    movement = RegistryTopic(qid=ItemId("Q177725"), label=RegistryText("abstract expressionism"), kinds=(TopicKind.MOVEMENT,))
+    gorky = [_a_work(f"Q1{number:02}", is_a=PAINTING, maker="Q7") for number in range(40)]
+    others = [_a_work(f"Q2{number:02}", is_a=PAINTING, maker=f"Q8{number % 6}") for number in range(30)]
+
+    # Two, because a movement's works are read twice over (`_READ_FOR_A_MOVEMENT`): one would be all there are.
+    renowned = [_a_work("Q1", is_a=SCULPTURE), _a_work("Q3", is_a=SCULPTURE)]
+    works = _listing(renowned, [*gorky, *others]).topic_works(movement, limit=1)
+
+    chosen = [work.qid for work in works[1:]]
+    assert len(chosen) == PICTURES_WANTED
+    assert sum(qid.startswith("Q1") for qid in chosen) == 4
+    assert max(Counter(number % 6 for number in range(30) if f"Q2{number:02}" in chosen).values()) <= 4
+    # And by renown among themselves, as they came.
+    assert chosen == sorted(chosen)
+
+
+def test_one_makers_pictures_fill_the_list_where_there_is_no_other():
+    renowned = [_a_work("Q1", is_a=SCULPTURE)]
+    pictures = [_a_work(f"Q1{number:02}", is_a=PAINTING, maker="Q160149") for number in range(40)]
+
+    known = _listing(renowned, pictures).artist("Q160149", works=1, holdings=1)
+
+    assert len(known.works) == 25
+
+
+@pytest.mark.parametrize(("kind", "brought_up"), [("MOVEMENT", True), ("SUBJECT", True), ("MEDIUM", False), ("PERIOD", False)])
+def test_a_movements_and_a_subjects_lists_are_brought_up_and_no_others(kind, brought_up):
+    """A medium's works are all of its kind, and a period's scan is too slow to make twice."""
+    from arrt.library.registry import ItemId, RegistryText, RegistryTopic, TopicKind
+
+    topic = RegistryTopic(qid=ItemId("Q1"), label=RegistryText("One"), kinds=(TopicKind[kind],), start=1900, end=1999)
+    # Two, because a movement's works are read twice over: one would be all there are.
+    renowned = [{**_a_work(qid, is_a=SCULPTURE), "year": {"value": "1950"}} for qid in ("Q5", "Q6")]
+    asked = []
+
+    _listing(renowned, [], asked=asked).topic_works(topic, limit=1)
+
+    assert any("wdt:P18 ?pictured" in query for query in asked) is brought_up
+
+
+def test_a_work_with_no_english_title_is_named_wherever_it_is_listed():
+    """On its own page, in its artist's works and in a search: an item number is an address and no title."""
+    nameless = {**_a_work("Q15973382"), "workLabel": {"value": "Q15973382"}}
+    found = {"item": _uri("Q15973382"), "itemLabel": {"value": "Q15973382"}, "links": {"value": "1"}}
+
+    def handler(request):
+        query = _sent_query(request)
+        if "wdt:P1476" in query:
+            return _results({"work": _uri("Q15973382"), "label": {"value": "Baigneurs", "xml:lang": "fr"}})
+        if "?itemLabel ?links" in query:
+            return _results(found)
+        return _results(nameless) if "?workLabel" in query else _results()
+
+    registry = _registry(handler)
+
+    assert registry.work("Q15973382").title == "Baigneurs"
+    assert [work.title for work in registry.artist("Q296", works=5, holdings=1).works] == ["Baigneurs"]
+    assert [work.title for work in registry.works_matching(["baigneurs"], prefix=False, limit=5)] == ["Baigneurs"]
+
+
+def test_a_works_own_page_has_no_diagram_for_its_picture():
+    row = {
+        **_row(workLabel="Three Flags", links="0"),
+        "img": {"value": "http://commons.wikimedia.org/wiki/Special:FilePath/Three%20Flags.svg"},
+    }
+
+    assert _registry(lambda request: _results(row)).work("Q42").image is None
+
+
+STREET_COPY = "Mural_del_%22Guernica%22_de_Picasso.jpg"
+FILED = {'Mural del "Guernica" de Picasso.jpg': ["Mural Guernica, Gernika"]}
+MURAL = "http://www.wikidata.org/entity/Q219423"
+
+
+def _guernica(name, *, file=STREET_COPY, year="1937", **said):
+    return {
+        name: _uri("Q175036"),
+        "links": {"value": "79"},
+        "img": {"value": f"http://commons.wikimedia.org/wiki/Special:FilePath/{file}"},
+        "year": {"value": year},
+        "years": {"value": year},
+        f"{name}Label": {"value": "Guernica"},
+        **{key: {"value": value} for key, value in said.items()},
+    }
+
+
+def _work_row(**given):
+    """A service that knows one work, and answers nothing else it is asked."""
+    return lambda request: _results(_guernica("work", **given)) if "?workLabel ?links" in _sent_query(request) else _results()
+
+
+def _doubts(handler, **given):
+    """What each way of listing a work says of its picture."""
+    registry = _registry(handler, **given)
+    topic = RegistryTopic(qid=ItemId("Q34636"), label=RegistryText("art of Picasso"), kinds=(TopicKind.SUBJECT,))
+    return {
+        "its page": registry.work("Q175036").image_doubted,
+        "its artist's": registry.artist("Q5593", works=5, holdings=1).works[0].image_doubted,
+        "a topic's": registry.topic_works(topic, limit=5)[0].image_doubted,
+    }
+
+
+def test_a_photograph_of_a_street_copy_is_doubted_wherever_the_work_is_listed():
+    asked = []
+
+    assert _doubts(_work_row(), filed=FILED, asked=asked) == {"its page": True, "its artist's": True, "a topic's": True}
+    # The picture is still there to be looked at: a doubt is not a verdict.
+    assert _registry(_work_row(), filed=FILED).work("Q175036").image is not None
+    # Asked for as Commons titles it, once for each answer.
+    assert asked == ['File:Mural del "Guernica" de Picasso.jpg'] * 3
+
+
+def test_a_search_says_so_of_what_it_finds_and_asks_nothing_while_somebody_is_typing():
+    asked = []
+    registry = _registry(lambda request: _results(_guernica("item")), filed=FILED, asked=asked)
+
+    assert [found.image_doubted for found in registry.works_matching(["guernica"], prefix=True, limit=5)] == [False]
+    assert asked == []
+    assert [found.image_doubted for found in registry.works_matching(["guernica"], prefix=False, limit=5)] == [True]
+    assert len(asked) == 1
+
+
+def test_a_work_that_is_a_mural_is_not_doubted_for_being_photographed_on_its_wall():
+    assert set(_doubts(_work_row(said=MURAL), filed=FILED).values()) == {False}
+
+
+def test_an_older_works_picture_is_not_asked_about():
+    asked = []
+
+    assert set(_doubts(_work_row(year="1899"), filed=FILED, asked=asked).values()) == {False}
+    assert asked == []
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        pytest.param({}, [None, True], id="one to look into"),
+        pytest.param({"year": "1899"}, [False, False], id="one too old to need it"),
+        pytest.param({"file": "Guernica.svg"}, [False, False], id="one with no picture of it"),
+    ],
+)
+def test_a_topics_works_come_first_with_what_is_not_known_yet_of_their_pictures(given, said):
+    """They are sent before Commons is asked, and a page that opened on one would be left standing on it."""
+    topic = RegistryTopic(qid=ItemId("Q34636"), label=RegistryText("art of Picasso"), kinds=(TopicKind.SUBJECT,))
+
+    stages = list(_registry(_work_row(**given), filed=FILED).topic_works_in_stages(topic, limit=5))
+
+    assert [stage.complete for stage in stages] == [False, True]
+    assert [work.image_doubted for stage in stages for work in stage.works] == said
+
+
+def test_commons_not_answering_is_neither_a_doubt_nor_an_all_clear_and_loses_nothing():
+    """Said as neither, so that whoever keeps the answer knows to ask again (`services/remembered.py`)."""
+
+    def handler(request):
+        if request.url.host == "commons.wikimedia.org":
+            return httpx.Response(429)
+        return _results(_guernica("work"))
+
+    registry = WikidataRegistry(user_agent=UA, client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+    work = registry.work("Q175036")
+    assert (work.title, work.image_doubted) == ("Guernica", None)
+    assert work.image is not None
+
+
+def test_a_file_commons_says_nothing_of_was_looked_into():
+    """Asked again, it would be left out again, and the work never offered."""
+    assert set(_doubts(_work_row(), filed={}).values()) == {False}
+
+
+def test_a_long_answer_from_commons_is_read_to_its_end():
+    """Commons gives five hundred categories at a time, and says where it left off."""
+    sent = []
+
+    def handler(request):
+        if request.url.host != "commons.wikimedia.org":
+            return _results(_guernica("work"))
+        sent.append(parse_qs(request.content.decode() or request.url.query.decode()))
+        title = 'File:Mural del "Guernica" de Picasso.jpg'
+        if "clcontinue" not in sent[-1]:
+            return httpx.Response(
+                200, json={"continue": {"clcontinue": "1|M", "continue": "||"}, "query": {"pages": [{"title": title}]}}
+            )
+        filed = {"title": title, "categories": [{"title": "Category:Mural Guernica, Gernika"}]}
+        return httpx.Response(200, json={"query": {"pages": [filed]}})
+
+    registry = WikidataRegistry(user_agent=UA, client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+    assert registry.work("Q175036").image_doubted
+    assert [question.get("clcontinue") for question in sent] == [None, ["1|M"]]

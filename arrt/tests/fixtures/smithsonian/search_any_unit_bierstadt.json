@@ -1,0 +1,1899 @@
+{
+  "status": 200,
+  "responseCode": 1,
+  "response": {
+    "rows": [
+      {
+        "id": "ld1-1643398853934-1643398877176-0",
+        "title": "The Rocky Mountains, final proof",
+        "unitCode": "NMAH",
+        "type": "edanmdm",
+        "url": "edanmdm:nmah_825961",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date made",
+                "content": "1866"
+              }
+            ],
+            "name": [
+              {
+                "label": "copyright holder",
+                "content": "Bierstadt, Edward"
+              },
+              {
+                "label": "engraver",
+                "content": "Smillie, James"
+              },
+              {
+                "label": "publisher",
+                "content": "Bierstadt, Edward"
+              },
+              {
+                "label": "original artist",
+                "content": "Bierstadt, Albert"
+              },
+              {
+                "label": "originator",
+                "content": "Bierstadt, Albert"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Description",
+                "content": "Albert Bierstadt's (1830–1902) large painting, <I>The Rocky Mountains, Lander's Peak</I>, completed in 1863, presented the drama of the American West to audiences in the Eastern United States. Although it was more than a decade after the Gold Rush drew settlers to California, most people still had not seen many images of the West. Bierstadt specialized in these landscapes, and he produced impressive paintings of Yosemite and other Western scenes."
+              },
+              {
+                "label": "Description",
+                "content": "<I>The Rocky Mountains</I> was Bierstadt's first big success, and he quickly developed a marketing strategy to promote his work. He contracted with engraver James Smillie (1807–1885) to produce a large black-and-white reproductive print. Then he sent the painting on tour, to be exhibited in art galleries in several eastern cities, accompanied by a subscription book and promotional flyers describing the engraving. It was available in four versions, from a limited number of artists' proofs priced at $50 each to an unlimited edition of plain proofs at $10 each. The painting was shown in 1864 at Civil War Sanitary Commission fairs in New York, Philadelphia, and Chicago, before being sold to an English businessman. Since 1907 it has been in the collection of the Metropolitan Museum of Art."
+              },
+              {
+                "label": "Description",
+                "content": "Public exhibitions in commercial galleries, together with the growth of the print trade, expanded opportunities for people to see paintings and purchase reproductions. Throughout his career, Bierstadt issued prints after his paintings, using many different graphic processes. Publishing prints enhanced an artist's reputation and added significantly to his income, but engraving on steel was a slow and painstaking process. It took Smillie more than three years to complete his work."
+              },
+              {
+                "label": "Description",
+                "content": "In 1888 the Museum received this final state of the print directly from Bierstadt, and Smillie's son George donated an early etched proof. Both states were exhibited together to demonstrate the process of engraving."
+              },
+              {
+                "label": "Location",
+                "content": "Currently not on view"
+              }
+            ],
+            "place": [
+              {
+                "label": "Associated Place",
+                "content": "Rocky Mountains"
+              }
+            ],
+            "topic": [
+              {
+                "label": "Subject",
+                "content": "Indians"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Work and Industry: Graphic Arts"
+              },
+              {
+                "label": "See more items in",
+                "content": "Art"
+              }
+            ],
+            "publisher": [
+              {
+                "label": "Related Publication",
+                "content": "Anderson, Nancy K.; Ferber, Linda S.; Wright, Helena E.. Albert Bierstadt, Art & Enterprise"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of Albert Bierstadt"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "National Museum of American History"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "ID Number",
+                "content": "GA.00731"
+              },
+              {
+                "label": "accession number",
+                "content": "20356"
+              },
+              {
+                "label": "catalog number",
+                "content": "00731"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Object Name",
+                "content": "Print"
+              },
+              {
+                "label": "Object Name",
+                "content": "print"
+              },
+              {
+                "label": "Object Name",
+                "content": "engraving"
+              },
+              {
+                "label": "Object Type",
+                "content": "Engraving"
+              },
+              {
+                "label": "Other Terms",
+                "content": "Print; Engraving"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Physical Description",
+                "content": "paper (overall material)"
+              },
+              {
+                "label": "Physical Description",
+                "content": "ink (overall material)"
+              },
+              {
+                "label": "Measurements",
+                "content": "image: 43 cm x 70.5 cm; 16 15/16 in x 27 3/4 in"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1860s"
+            ],
+            "name": [
+              "Bierstadt, Edward",
+              "Smillie, James",
+              "Bierstadt, Albert"
+            ],
+            "place": [
+              "Rocky Mountains"
+            ],
+            "topic": [
+              "Art"
+            ],
+            "culture": [
+              "Indians of North America",
+              "Native Americans"
+            ],
+            "geoLocation": [
+              {
+                "Other": {
+                  "type": "Place",
+                  "content": "Rocky Mountains"
+                }
+              },
+              {
+                "points": {
+                  "point": {
+                    "latitude": {
+                      "type": "decimal",
+                      "content": "50"
+                    },
+                    "longitude": {
+                      "type": "decimal",
+                      "content": "-114"
+                    }
+                  }
+                }
+              }
+            ],
+            "object_type": [
+              "Engravings (prints)",
+              "Print; Engraving",
+              "Prints"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "https://n2t.net/ark:/65665/ng49ca746a6-5277-704b-e053-15f76fa0b4fa",
+            "title": {
+              "label": "Title",
+              "content": "The Rocky Mountains, final proof"
+            },
+            "record_ID": "nmah_825961",
+            "unit_code": "NMAH",
+            "title_sort": "THE ROCKY MOUNTAINS, FINAL PROOF",
+            "data_source": "National Museum of American History",
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "82b5ea1085f2f84e5c2b402987392b086d9a8741",
+        "docSignature": "ded5c47a8341595c9d5d44a68e3b19bb",
+        "timestamp": "1663782597",
+        "lastTimeUpdated": "1793266036",
+        "version": "1793264883"
+      },
+      {
+        "id": "ld1-1643398853934-1643398883678-2",
+        "title": "Snow Scene with Buffalo",
+        "unitCode": "NMAH",
+        "type": "edanmdm",
+        "url": "edanmdm:nmah_1821625",
+        "content": {
+          "freetext": {
+            "name": [
+              {
+                "label": "graphic artist",
+                "content": "Bierstadt, Edward"
+              },
+              {
+                "label": "publisher",
+                "content": "Harroun & Bierstadt"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Location",
+                "content": "Currently not on view"
+              }
+            ],
+            "topic": [
+              {
+                "label": "Subject",
+                "content": "Landscape"
+              },
+              {
+                "label": "Subject",
+                "content": "Animals"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Work and Industry: Graphic Arts"
+              },
+              {
+                "label": "See more items in",
+                "content": "Communications"
+              },
+              {
+                "label": "See more items in",
+                "content": "Art"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of John U. Perkins"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "National Museum of American History"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "ID Number",
+                "content": "GA.19853"
+              },
+              {
+                "label": "accession number",
+                "content": "176213"
+              },
+              {
+                "label": "catalog number",
+                "content": "19853"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Object Name",
+                "content": "print"
+              },
+              {
+                "label": "Object Name",
+                "content": "collotype"
+              },
+              {
+                "label": "Object Type",
+                "content": "Collotype"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Physical Description",
+                "content": "paper (overall material)"
+              },
+              {
+                "label": "Physical Description",
+                "content": "ink (overall material)"
+              },
+              {
+                "label": "Measurements",
+                "content": "sheet: 20 cm x 27 cm; 7 7/8 in x 10 5/8 in"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "name": [
+              "Bierstadt, Edward",
+              "Harroun & Bierstadt"
+            ],
+            "topic": [
+              "Art",
+              "Landscapes",
+              "Animals",
+              "Communications"
+            ],
+            "object_type": [
+              "collotype",
+              "Collotype",
+              "Prints"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "https://n2t.net/ark:/65665/ng49ca746b3-183b-704b-e053-15f76fa0b4fa",
+            "title": {
+              "label": "Title",
+              "content": "Snow Scene with Buffalo"
+            },
+            "record_ID": "nmah_1821625",
+            "unit_code": "NMAH",
+            "title_sort": "SNOW SCENE WITH BUFFALO",
+            "data_source": "National Museum of American History",
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "605ec49074cf3ed87c6c2043db8503169cb1f096",
+        "docSignature": "dea21645f24905a47bd2769464acf5bc",
+        "timestamp": "1663785905",
+        "lastTimeUpdated": "1793266036",
+        "version": "1793264883"
+      },
+      {
+        "id": "ld1-1643399756728-1643399771929-1",
+        "title": "Albert Bierstadt",
+        "unitCode": "NPG",
+        "type": "edanmdm",
+        "url": "edanmdm:npg_NPG.76.106",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "c. 1870"
+              }
+            ],
+            "name": [
+              {
+                "label": "Artist",
+                "content": "Napoleon Sarony, 9 Mar 1821 - 9 Nov 1896"
+              },
+              {
+                "label": "Sitter",
+                "content": "Albert Bierstadt, 7 Jan 1830 - 18 Feb 1902"
+              }
+            ],
+            "place": [
+              {
+                "label": "Place",
+                "content": "United States\\New York\\Kings\\New York"
+              }
+            ],
+            "topic": [
+              {
+                "label": "Topic",
+                "content": "Interior"
+              },
+              {
+                "label": "Topic",
+                "content": "Costume\\Jewelry\\Pin\\Tie pin"
+              },
+              {
+                "label": "Topic",
+                "content": "Costume\\Dress Accessory\\Neckwear\\Tie"
+              },
+              {
+                "label": "Topic",
+                "content": "Personal Attribute\\Facial Hair\\Mustache"
+              },
+              {
+                "label": "Topic",
+                "content": "Personal Attribute\\Facial Hair\\Beard"
+              },
+              {
+                "label": "Topic",
+                "content": "Photographic format\\Carte-de-visite"
+              },
+              {
+                "label": "Topic",
+                "content": "Albert Bierstadt: Male"
+              },
+              {
+                "label": "Topic",
+                "content": "Albert Bierstadt: Arts and Culture\\Visual Arts\\Artist\\Painter\\Landscape painter"
+              },
+              {
+                "label": "Topic",
+                "content": "Albert Bierstadt: Arts and Culture\\Visual Arts\\Art instructor"
+              },
+              {
+                "label": "Topic",
+                "content": "Portrait"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "National Portrait Gallery Collection"
+              },
+              {
+                "label": "Location",
+                "content": "Currently not on view"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "National Portrait Gallery, Smithsonian Institution"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "National Portrait Gallery"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Object number",
+                "content": "NPG.76.106"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "Photograph"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Albumen silver print"
+              },
+              {
+                "label": "Dimensions",
+                "content": "Image/Sheet: 9.2 × 6.1 cm (3 5/8 × 2 3/8\")"
+              },
+              {
+                "label": "Dimensions",
+                "content": "Mount: 10.6 × 6.4 cm (4 3/16 × 2 1/2\")"
+              },
+              {
+                "label": "Dimensions",
+                "content": "Mat: 45.7 × 35.6 cm (18 × 14\")"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1860s",
+              "1870s"
+            ],
+            "name": [
+              "Sarony, Napoleon",
+              "Bierstadt, Albert"
+            ],
+            "place": [
+              "New York",
+              "United States",
+              "North America",
+              "Kings"
+            ],
+            "topic": [
+              "Neckwear",
+              "Art",
+              "Arts and Culture",
+              "Painters",
+              "Interior decoration",
+              "Mustaches",
+              "Jewelry",
+              "Dress accessories",
+              "Portraits",
+              "Facial Hair",
+              "Carte-de-visite",
+              "Design",
+              "Landscape painter",
+              "Tie pin",
+              "Costume",
+              "Men",
+              "Photographic format",
+              "Artists",
+              "Art instructor",
+              "Beards"
+            ],
+            "geoLocation": [
+              {
+                "L1": {
+                  "type": "Continent",
+                  "content": "North America"
+                },
+                "L2": {
+                  "type": "Nation",
+                  "content": "United States"
+                },
+                "L3": {
+                  "type": "State",
+                  "content": "New York"
+                },
+                "L4": {
+                  "type": "County",
+                  "content": "Kings"
+                },
+                "L5": {
+                  "type": "City",
+                  "content": "New York"
+                }
+              }
+            ],
+            "object_type": [
+              "Photographs"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/sm468fd8af3-153c-4741-941c-3ffc59d4aed5",
+            "title": {
+              "label": "Title",
+              "content": "Albert Bierstadt"
+            },
+            "record_ID": "npg_NPG.76.106",
+            "unit_code": "NPG",
+            "title_sort": "ALBERT BIERSTADT",
+            "data_source": "National Portrait Gallery",
+            "record_link": "https://npg.si.edu/object/npg_NPG.76.106",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:NPG-NPG_76_106Bierdstadt",
+                  "guid": "http://n2t.net/ark:/65665/tr2daed936c-89c2-40a4-9a33-336a68c46725",
+                  "type": "Images",
+                  "idsId": "NPG-NPG_76_106Bierdstadt",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 3221,
+                  "height": 5120,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=NPG-NPG_76_106Bierdstadt",
+                  "maxsize": 4000,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=NPG-NPG_76_106Bierdstadt",
+                  "altTextAccessibility": "Artist: Napoleon Sarony, Sitter: Albert Bierstadt, Current owner: National Portrait Gallery, Smithsonian Institution",
+                  "extDescrAccessibility": "",
+                  "resources": [
+                    {
+                      "label": "High-resolution TIFF",
+                      "url": "https://ids.si.edu/ids/download?id=NPG-NPG_76_106Bierdstadt.tif",
+                      "width": 2517,
+                      "height": 4000,
+                      "dimensions": "2517x4000"
+                    },
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=NPG-NPG_76_106Bierdstadt.jpg",
+                      "width": 2517,
+                      "height": 4000,
+                      "dimensions": "2517x4000"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=NPG-NPG_76_106Bierdstadt_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=NPG-NPG_76_106Bierdstadt_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "7fa340ce60b85c180b27c24c9d920c02a178d157",
+        "docSignature": "133f0adc9c671aa678e7a21eaf57f64e",
+        "timestamp": "1663786472",
+        "lastTimeUpdated": "1792838351",
+        "version": "1792833760"
+      },
+      {
+        "id": "ld1-1643399055209-1643399092710-0",
+        "title": "Letterhead of Edward Bierstadt",
+        "unitCode": "NMAH",
+        "type": "edanmdm",
+        "url": "edanmdm:nmah_887978",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date made",
+                "content": "1896"
+              }
+            ],
+            "name": [
+              {
+                "label": "maker",
+                "content": "Bierstadt, Edward"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Location",
+                "content": "Currently not on view"
+              }
+            ],
+            "place": [
+              {
+                "label": "place made",
+                "content": "United States: New York, New York City"
+              }
+            ],
+            "topic": [
+              {
+                "label": "Subject",
+                "content": "letterhead"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Work and Industry: Graphic Arts"
+              },
+              {
+                "label": "See more items in",
+                "content": "Communications"
+              },
+              {
+                "label": "See more items in",
+                "content": "Art"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "National Museum of American History"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "ID Number",
+                "content": "1987.0420.01"
+              },
+              {
+                "label": "catalog number",
+                "content": "1987.0420.01"
+              },
+              {
+                "label": "accession number",
+                "content": "1987.0420"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Object Name",
+                "content": "Sheet Of Paper"
+              },
+              {
+                "label": "Object Name",
+                "content": "sheet, paper"
+              },
+              {
+                "label": "Object Type",
+                "content": "Letterpress"
+              },
+              {
+                "label": "Object Type",
+                "content": "Collotype"
+              },
+              {
+                "label": "Other Terms",
+                "content": "Sheet Of Paper; Letterpress; Prints"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1890s"
+            ],
+            "name": [
+              "Bierstadt, Edward"
+            ],
+            "place": [
+              "New York City",
+              "New York",
+              "United States"
+            ],
+            "topic": [
+              "letterhead",
+              "Art",
+              "Communications"
+            ],
+            "geoLocation": [
+              {
+                "Other": {
+                  "type": "Place",
+                  "content": "United States"
+                }
+              },
+              {
+                "Other": {
+                  "type": "Place",
+                  "content": "New York"
+                }
+              },
+              {
+                "Other": {
+                  "type": "Place",
+                  "content": "New York City"
+                }
+              },
+              {
+                "points": {
+                  "point": {
+                    "latitude": {
+                      "type": "decimal",
+                      "content": "40.7"
+                    },
+                    "longitude": {
+                      "type": "decimal",
+                      "content": "-74"
+                    }
+                  }
+                }
+              }
+            ],
+            "object_type": [
+              "Sheet Of Paper; Letterpress; Prints",
+              "Sheet Of Paper",
+              "sheet, paper",
+              "Collotype",
+              "Letterpress"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "https://n2t.net/ark:/65665/ng49ca746a7-1950-704b-e053-15f76fa0b4fa",
+            "title": {
+              "label": "Title",
+              "content": "Letterhead of Edward Bierstadt"
+            },
+            "record_ID": "nmah_887978",
+            "unit_code": "NMAH",
+            "title_sort": "LETTERHEAD OF EDWARD BIERSTADT",
+            "data_source": "National Museum of American History",
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "b42478cd3ffbe7da7213f6d0f7ded2b850c61508",
+        "docSignature": "9740070afd12b1bd68c507028f385169",
+        "timestamp": "1663782629",
+        "lastTimeUpdated": "1793265709",
+        "version": "1793264817"
+      },
+      {
+        "id": "ld1-1681548282240-1681548317887-1",
+        "title": "rugs",
+        "unitCode": "NMAH",
+        "type": "edanmdm",
+        "url": "edanmdm:nmah_2026382",
+        "content": {
+          "freetext": {
+            "name": [
+              {
+                "label": "maker",
+                "content": "Bierstadt, Edward"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Location",
+                "content": "Currently not on view"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "National Museum of American History"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "ID Number",
+                "content": "GA.06567"
+              },
+              {
+                "label": "accession number",
+                "content": "31090"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Object Name",
+                "content": "proofs, set of progressive"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "name": [
+              "Bierstadt, Edward"
+            ],
+            "object_type": [
+              "proofs, set of progressive"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "https://n2t.net/ark:/65665/ng45b1ddc4c-1273-4fcc-b409-3f4b74facb94",
+            "title": {
+              "label": "Title",
+              "content": "rugs"
+            },
+            "record_ID": "nmah_2026382",
+            "unit_code": "NMAH",
+            "title_sort": "RUGS",
+            "data_source": "National Museum of American History",
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "a23529b53a8e621d6d95126f623ee0133aadfbbf",
+        "docSignature": "a3b125ac6231ebff46581c43dc5ef1ba",
+        "timestamp": "1681548351",
+        "lastTimeUpdated": "1793203747",
+        "version": "1793181923"
+      },
+      {
+        "id": "ld1-1643399134763-1643399163078-0",
+        "title": "Stereoview of a Full Moon",
+        "unitCode": "NMAH",
+        "type": "edanmdm",
+        "url": "edanmdm:nmah_1183039",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date made",
+                "content": "ca 1860s"
+              }
+            ],
+            "name": [
+              {
+                "label": "maker",
+                "content": "Draper, Henry"
+              },
+              {
+                "label": "maker",
+                "content": "Bierstadt, Charles"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Description",
+                "content": "Professor Henry Draper created the \"Full Moon\" stereoview in the 1860s. Published by Charles Bierstadt, it is one in a series of cards showing the moon in its different phases. Stereoviews were a visual way to learn about the world. Draper and Bierstadt used this format to distribute some of the first photographs of the moon to scholars and interested laymen alike."
+              }
+            ],
+            "topic": [
+              {
+                "label": "Subject",
+                "content": "Science & Scientific Instruments"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Work and Industry: Photographic History"
+              },
+              {
+                "label": "See more items in",
+                "content": "Science & Mathematics"
+              },
+              {
+                "label": "See more items in",
+                "content": "Photography"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "National Museum of American History"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "ID Number",
+                "content": "1999.0025.002"
+              },
+              {
+                "label": "accession number",
+                "content": "1999.0025"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Object Name",
+                "content": "Photograph"
+              },
+              {
+                "label": "Object Name",
+                "content": "Stereoview"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Physical Description",
+                "content": "paper (overall material)"
+              },
+              {
+                "label": "Measurements",
+                "content": "overall: 8.5 cm x 17.3 cm; 3 3/8 in x 6 13/16 in"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1860s"
+            ],
+            "name": [
+              "Draper, Henry",
+              "Bierstadt, Charles"
+            ],
+            "topic": [
+              "Photography",
+              "Scientific apparatus and instruments",
+              "Science",
+              "Mathematics"
+            ],
+            "object_type": [
+              "Stereoview",
+              "Photographs"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "https://n2t.net/ark:/65665/ng49ca746aa-272b-704b-e053-15f76fa0b4fa",
+            "title": {
+              "label": "Title",
+              "content": "Stereoview of a Full Moon"
+            },
+            "record_ID": "nmah_1183039",
+            "unit_code": "NMAH",
+            "title_sort": "STEREOVIEW OF A FULL MOON",
+            "data_source": "National Museum of American History",
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "ee2a4037c8141f7ef791cad77e4e921fd34af79b",
+        "docSignature": "6075e64baa8d311d3dbf58abcc1aa6a3",
+        "timestamp": "1663782461",
+        "lastTimeUpdated": "1793265400",
+        "version": "1793264749"
+      },
+      {
+        "id": "ld1-1643408783796-1643408825025-1",
+        "title": "Cladonia cervicornis (Ach.) Flot.",
+        "unitCode": "NMNHBOTANY",
+        "type": "edanmdm",
+        "url": "edanmdm:nmnhbotany_13088560",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Collection Date",
+                "content": "15 Jul 1962"
+              }
+            ],
+            "name": [
+              {
+                "label": "Biogeographical Region",
+                "content": "73 - Northwestern U.S.A."
+              },
+              {
+                "label": "Collector",
+                "content": "Roger A. Anderson"
+              },
+              {
+                "label": "Max. Elevation",
+                "content": "2902"
+              },
+              {
+                "label": "Min. Elevation",
+                "content": "2774"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Record Last Modified",
+                "content": "6 Aug 2026"
+              },
+              {
+                "label": "Specimen Count",
+                "content": "1"
+              }
+            ],
+            "place": [
+              {
+                "label": "Place",
+                "content": "Bierstadt Moraine, from vicinity of Bierstadt Lake to Mill Creek Basin, Larimer, Colorado, United States, North America"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Botany"
+              },
+              {
+                "label": "See more items in",
+                "content": "Lichens"
+              }
+            ],
+            "publisher": [
+              {
+                "label": "Published Name",
+                "content": "Cladonia cervicornis (Ach.) Flot."
+              },
+              {
+                "label": "Published Name",
+                "content": "Cladonia verticillata Hoffm."
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "NMNH - Botany Dept."
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Barcode",
+                "content": "02485369"
+              }
+            ],
+            "taxonomicName": [
+              {
+                "label": "Taxonomy",
+                "content": "Fungi Ascomycota Lecanoromycetes Lecanorales Cladoniaceae"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1960s"
+            ],
+            "name": [
+              "Anderson, R. A."
+            ],
+            "place": [
+              "United States",
+              "Colorado",
+              "Larimer",
+              "North America"
+            ],
+            "topic": [
+              "Lecanoromycetes"
+            ],
+            "tax_class": [
+              "Lecanoromycetes"
+            ],
+            "tax_order": [
+              "Lecanorales"
+            ],
+            "tax_family": [
+              "Cladoniaceae"
+            ],
+            "tax_phylum": [
+              "Ascomycota"
+            ],
+            "geoLocation": [
+              {
+                "L1": {
+                  "type": "Continent",
+                  "content": "North America"
+                },
+                "L2": {
+                  "type": "Country",
+                  "content": "United States"
+                },
+                "L3": {
+                  "type": "State",
+                  "content": "Colorado"
+                },
+                "L4": {
+                  "type": "County",
+                  "content": "Larimer"
+                },
+                "Other": {
+                  "type": "Locality",
+                  "content": "Bierstadt Moraine, from vicinity of Bierstadt Lake to Mill Creek Basin"
+                }
+              }
+            ],
+            "tax_kingdom": [
+              "Fungi"
+            ],
+            "scientific_name": [
+              "Cladonia cervicornis (Ach.) Flot.",
+              "Cladonia verticillata Hoffm."
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/3bf4dd01e-43e7-4ab4-ab70-3b7973416f49",
+            "title": {
+              "label": "title",
+              "content": "Cladonia cervicornis (Ach.) Flot."
+            },
+            "record_ID": "nmnhbotany_13088560",
+            "unit_code": "NMNHBOTANY",
+            "title_sort": "CLADONIA CERVICORNIS ACH FLOT",
+            "data_source": "NMNH - Botany Dept.",
+            "record_link": "http://n2t.net/ark:/65665/3bf4dd01e-43e7-4ab4-ab70-3b7973416f49",
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "bbd29ee6b14e5aa5970dba5161ceee05476a8b17",
+        "docSignature": "ef5929bfdf6036bcef1be78aac272860",
+        "timestamp": "1663783194",
+        "lastTimeUpdated": "1793785254",
+        "version": "1793784656"
+      },
+      {
+        "id": "ld1-1643381040022-1643381041565-0",
+        "title": "Among the Sierra Nevada, California",
+        "unitCode": "SAAM",
+        "type": "edanmdm",
+        "url": "edanmdm:saam_1977.107.1",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "1868"
+              }
+            ],
+            "name": [
+              {
+                "label": "Artist",
+                "content": "Albert Bierstadt, born Solingen, Germany 1830-died New York City 1902"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Gallery Label",
+                "content": "Albert Bierstadt's beautifully crafted paintings played to a hot market in the 1860s for spectacular views of the nation's frontiers. Bierstadt was an immigrant and hardworking entrepreneur who had grown rich pairing his skill as a painter with a talent for self-promotion. He unveiled his canvases as theatrical events, selling tickets and planting news stories—strategies that one critic described as the \"vast machinery of advertisement and puffery.\" A Bierstadt canvas was elaborately framed, installed in a darkened room, and hidden behind luxurious drapes. At the appointed time, the work was revealed to thunderous applause."
+              },
+              {
+                "label": "Gallery Label",
+                "content": "This painting was made in London and toured through Europe to St. Petersburg, fueling Europeans' interest in emigration. Buoyed by glowing reviews, Bierstadt then offered the painting to American audiences who could take pride in an American artist's skill and in the natural splendors of their young nation."
+              },
+              {
+                "label": "Gallery Label",
+                "content": "Exhibition Label, Smithsonian American Art Museum, 2006"
+              },
+              {
+                "label": "Publication Label",
+                "content": "Albert Bierstadt's beautifully crafted paintings played to a market eager, in the 1860s, for spectacular views of the nation's frontier. Bierstadt painted Among the Sierra Nevada, California in his Rome studio. He then showed the canvas in Berlin and London before shipping it to the United States. Works such as this fueled the image of America as a promised land just when Europeans were immigrating to this country in great numbers."
+              },
+              {
+                "label": "Publication Label",
+                "content": "Smithsonian American Art Museum: Commemorative Guide. Nashville, TN: Beckon Books, 2015."
+              }
+            ],
+            "topic": [
+              {
+                "label": "Topic",
+                "content": "Landscape\\California"
+              },
+              {
+                "label": "Topic",
+                "content": "Animal\\bird\\duck"
+              },
+              {
+                "label": "Topic",
+                "content": "Landscape\\lake"
+              },
+              {
+                "label": "Topic",
+                "content": "Animal\\deer"
+              },
+              {
+                "label": "Topic",
+                "content": "Landscape\\waterfall"
+              },
+              {
+                "label": "Topic",
+                "content": "Landscape\\mountain\\Sierra Nevada Mountains"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Smithsonian American Art Museum Collection"
+              },
+              {
+                "label": "Department",
+                "content": "Painting and Sculpture"
+              },
+              {
+                "label": "On View",
+                "content": "Smithsonian American Art Museum, 2nd Floor, East Wing"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Smithsonian American Art Museum, Bequest of Helen Huntington Hull, granddaughter of William Brown Dinsmore, who acquired the painting in 1873 for \"The Locusts,\" the family estate in Dutchess County, New York"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "Smithsonian American Art Museum"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Object number",
+                "content": "1977.107.1"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "Painting"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "oil on canvas"
+              },
+              {
+                "label": "Dimensions",
+                "content": "overall: 72 x 120 1/8 in. (183 x 305 cm) frame: 96 1/4 x 144 3/8 x 7 1/4 in. (244.5 x 366.7 x 18.4 cm)"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1860s"
+            ],
+            "name": [
+              "Bierstadt, Albert"
+            ],
+            "place": [
+              "California"
+            ],
+            "topic": [
+              "Mountains",
+              "Landscapes",
+              "Animals",
+              "Waterfalls",
+              "Lakes",
+              "Birds",
+              "Sierra Nevada Mountains",
+              "Ducks"
+            ],
+            "exhibition": [
+              {
+                "building": "SAAM"
+              }
+            ],
+            "usage_flag": [
+              "permcoll"
+            ],
+            "geoLocation": [
+              {
+                "L1": {
+                  "type": "Continent",
+                  "content": "North America"
+                },
+                "L2": {
+                  "type": "Country",
+                  "content": "United States"
+                },
+                "L3": {
+                  "type": "State",
+                  "content": "California"
+                }
+              }
+            ],
+            "object_type": [
+              "Paintings"
+            ],
+            "onPhysicalExhibit": [
+              "Yes"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/vk7498df029-5f85-45cd-8d0b-e64e9067f772",
+            "title": {
+              "label": "Title",
+              "content": "Among the Sierra Nevada, California"
+            },
+            "record_ID": "saam_1977.107.1",
+            "unit_code": "SAAM",
+            "title_sort": "AMONG THE SIERRA NEVADA, CALIFORNIA",
+            "data_source": "Smithsonian American Art Museum",
+            "record_link": "https://americanart.si.edu/collections/search/artwork/?id=2059",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:SAAM-1977.107.1_2",
+                  "guid": "http://n2t.net/ark:/65665/bj9471a9484-ff9b-4514-b687-75bed7fd4995",
+                  "type": "Images",
+                  "idsId": "SAAM-1977.107.1_2",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 10240,
+                  "height": 6142,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=SAAM-1977.107.1_2",
+                  "maxsize": 3000,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=SAAM-1977.107.1_2",
+                  "altTextAccessibility": "",
+                  "extDescrAccessibility": "",
+                  "resources": [
+                    {
+                      "label": "High-resolution TIFF",
+                      "url": "https://ids.si.edu/ids/download?id=SAAM-1977.107.1_2.tif",
+                      "width": 3000,
+                      "height": 1799,
+                      "dimensions": "3000x1799"
+                    },
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=SAAM-1977.107.1_2.jpg",
+                      "width": 3000,
+                      "height": 1799,
+                      "dimensions": "3000x1799"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=SAAM-1977.107.1_2_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=SAAM-1977.107.1_2_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "e61f94699d7ed91dc3c209cad1bbf40e3361bcab",
+        "docSignature": "82d081e34b91b851cb166592540ac338",
+        "timestamp": "1663786514",
+        "lastTimeUpdated": "1794050485",
+        "version": "1794047345"
+      },
+      {
+        "id": "ld1-1643399756728-1643399759403-0",
+        "title": "Henry Draper",
+        "unitCode": "NPG",
+        "type": "edanmdm",
+        "url": "edanmdm:npg_NPG.77.165",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date",
+                "content": "c. 1880"
+              }
+            ],
+            "name": [
+              {
+                "label": "Artist",
+                "content": "Harroun & Bierstadt, active 1880s"
+              },
+              {
+                "label": "Artist",
+                "content": "Gilbert K. Harroun, ? - 1901"
+              },
+              {
+                "label": "Artist",
+                "content": "Edward Bierstadt, 1824 - c. 1907"
+              },
+              {
+                "label": "Sitter",
+                "content": "Henry Draper, 7 Mar 1837 - 20 Nov 1882"
+              }
+            ],
+            "topic": [
+              {
+                "label": "Topic",
+                "content": "Costume\\Dress Accessory\\Neckwear\\Tie"
+              },
+              {
+                "label": "Topic",
+                "content": "Personal Attribute\\Facial Hair\\Mustache"
+              },
+              {
+                "label": "Topic",
+                "content": "Personal Attribute\\Facial Hair\\Beard"
+              },
+              {
+                "label": "Topic",
+                "content": "Equipment\\Chain"
+              },
+              {
+                "label": "Topic",
+                "content": "Interior\\Studio\\Photography"
+              },
+              {
+                "label": "Topic",
+                "content": "Photographic format\\Cabinet card"
+              },
+              {
+                "label": "Topic",
+                "content": "Henry Draper: Male"
+              },
+              {
+                "label": "Topic",
+                "content": "Henry Draper: Medicine and Health\\Physician\\Surgeon"
+              },
+              {
+                "label": "Topic",
+                "content": "Henry Draper: Education and Scholarship\\Educator\\Professor\\University"
+              },
+              {
+                "label": "Topic",
+                "content": "Henry Draper: Arts and Culture\\Visual Arts\\Artist\\Photographer"
+              },
+              {
+                "label": "Topic",
+                "content": "Henry Draper: Science and Technology\\Scientist\\Astronomer"
+              },
+              {
+                "label": "Topic",
+                "content": "Henry Draper: Military and Intelligence\\Army\\Army physician\\Army surgeon"
+              },
+              {
+                "label": "Topic",
+                "content": "Portrait"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "National Portrait Gallery Collection"
+              },
+              {
+                "label": "Location",
+                "content": "Currently not on view"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "National Portrait Gallery, Smithsonian Institution"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "National Portrait Gallery"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "Object number",
+                "content": "NPG.77.165"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Type",
+                "content": "Photograph"
+              }
+            ],
+            "objectRights": [
+              {
+                "label": "Restrictions & Rights",
+                "content": "CC0"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Medium",
+                "content": "Carbon print"
+              },
+              {
+                "label": "Dimensions",
+                "content": "Image/Sheet: 15.4 × 10.3 cm (6 1/16 × 4 1/16\")"
+              },
+              {
+                "label": "Dimensions",
+                "content": "Mount: 16.6 × 10.7 cm (6 9/16 × 4 3/16\")"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1880s",
+              "1870s"
+            ],
+            "name": [
+              "Bierstadt, Edward",
+              "United States. Army",
+              "Draper, Henry",
+              "Harroun & Bierstadt",
+              "Harroun, Gilbert K."
+            ],
+            "topic": [
+              "Chain",
+              "Neckwear",
+              "Art",
+              "Arts and Culture",
+              "Army physician",
+              "Physicians",
+              "Mustaches",
+              "Dress accessories",
+              "Universities",
+              "Design",
+              "Astronomers",
+              "Military and Intelligence",
+              "Neckties",
+              "Medical personnel",
+              "Interior decoration",
+              "Portraits",
+              "Facial Hair",
+              "Army surgeon",
+              "Educators",
+              "Photography",
+              "Science and Technology",
+              "Medicine and Health",
+              "Costume",
+              "Cabinet card",
+              "Men",
+              "Photographer",
+              "Photographic format",
+              "Education and Scholarship",
+              "Scientists",
+              "Artists",
+              "Beards"
+            ],
+            "object_type": [
+              "Photographs"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "http://n2t.net/ark:/65665/sm46c87a98e-d3b1-466b-9552-2bc040c8093b",
+            "title": {
+              "label": "Title",
+              "content": "Henry Draper"
+            },
+            "record_ID": "npg_NPG.77.165",
+            "unit_code": "NPG",
+            "title_sort": "HENRY DRAPER",
+            "data_source": "National Portrait Gallery",
+            "record_link": "https://npg.si.edu/object/npg_NPG.77.165",
+            "online_media": {
+              "media": [
+                {
+                  "id": "media:NPG-NPG_77_165Draper-000001",
+                  "guid": "http://n2t.net/ark:/65665/tr2cb2a6068-7466-4567-bc5f-93b1e1852a1b",
+                  "type": "Images",
+                  "idsId": "NPG-NPG_77_165Draper-000001",
+                  "usage": {
+                    "access": "CC0"
+                  },
+                  "width": 4535,
+                  "height": 6720,
+                  "content": "https://ids.si.edu/ids/deliveryService?id=NPG-NPG_77_165Draper-000001",
+                  "maxsize": 4000,
+                  "thumbnail": "https://ids.si.edu/ids/deliveryService?id=NPG-NPG_77_165Draper-000001",
+                  "altTextAccessibility": "Artist: Edward Bierstadt, Artist: Gilbert K. Harroun, Artist: Harroun & Bierstadt, Sitter: Henry Draper, Current owner: National Portrait Gallery, Smithsonian Institution",
+                  "extDescrAccessibility": "",
+                  "resources": [
+                    {
+                      "label": "High-resolution TIFF",
+                      "url": "https://ids.si.edu/ids/download?id=NPG-NPG_77_165Draper-000001.tif",
+                      "width": 2700,
+                      "height": 4000,
+                      "dimensions": "2700x4000"
+                    },
+                    {
+                      "label": "High-resolution JPEG",
+                      "url": "https://ids.si.edu/ids/download?id=NPG-NPG_77_165Draper-000001.jpg",
+                      "width": 2700,
+                      "height": 4000,
+                      "dimensions": "2700x4000"
+                    },
+                    {
+                      "label": "Screen Image",
+                      "url": "https://ids.si.edu/ids/download?id=NPG-NPG_77_165Draper-000001_screen"
+                    },
+                    {
+                      "label": "Thumbnail Image",
+                      "url": "https://ids.si.edu/ids/download?id=NPG-NPG_77_165Draper-000001_thumb"
+                    }
+                  ]
+                }
+              ],
+              "mediaCount": 1
+            },
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "a280b7fba7bae5ce198cb916e574e39af043ea83",
+        "docSignature": "b9890bdc1a5e311a628ddab21c6fde80",
+        "timestamp": "1663786472",
+        "lastTimeUpdated": "1792838351",
+        "version": "1792833760"
+      },
+      {
+        "id": "ld1-1643398853934-1643398877175-1",
+        "title": "The Rocky Mountains, etched proof",
+        "unitCode": "NMAH",
+        "type": "edanmdm",
+        "url": "edanmdm:nmah_802103",
+        "content": {
+          "freetext": {
+            "date": [
+              {
+                "label": "Date made",
+                "content": "1865"
+              }
+            ],
+            "name": [
+              {
+                "label": "engraver",
+                "content": "Smillie, James"
+              },
+              {
+                "label": "original artist",
+                "content": "Bierstadt, Albert"
+              }
+            ],
+            "notes": [
+              {
+                "label": "Description",
+                "content": "Albert Bierstadt's (1830–1902) large painting, <I>The Rocky Mountains, Lander's Peak</I>, completed in 1863, presented the drama of the American West to audiences in the Eastern United States. <I>The Rocky Mountains</I> was Bierstadt's first big success, and he quickly developed a marketing strategy to promote his work. He contracted with engraver James Smillie (1807–1885) to produce a large black-and-white reproductive print. Then he sent the painting on tour, to be exhibited in art galleries in several eastern cities, accompanied by a subscription book and promotional flyers describing the engraving. It was available in four versions, from a limited number of artists' proofs priced at $50 each to an unlimited edition of plain proofs at $10 each."
+              },
+              {
+                "label": "Description",
+                "content": "Public exhibitions in commercial galleries, together with the growth of the print trade, expanded opportunities for people to see paintings and purchase reproductions. Publishing prints enhanced an artist's reputation and added significantly to his income, but engraving on steel was a slow and painstaking process. It took Smillie more than three years to complete his work, in part because the painting was unavailable for him to copy. First Smillie drew the details of the image with a needle on a large steel plate, measuring 43 by 70.5 centimeters. This background image was etched in acid, and the Museum's copy is an early stage proof made \"off the acid\" to check Smillie's progress with the design. Several areas of the print remain to be completed. They were finished by hand with the engraver's cutting tool called the burin."
+              },
+              {
+                "label": "Description",
+                "content": "In 1888 Smillie's son George donated this proof, which had been signed and dated by his father in 1865. Bierstadt also donated a signed impression of the final state of the print. Both states were exhibited together to demonstrate the process of engraving."
+              },
+              {
+                "label": "Location",
+                "content": "Currently not on view"
+              }
+            ],
+            "place": [
+              {
+                "label": "Associated Place",
+                "content": "Rocky Mountains"
+              }
+            ],
+            "topic": [
+              {
+                "label": "Subject",
+                "content": "Indians"
+              }
+            ],
+            "setName": [
+              {
+                "label": "See more items in",
+                "content": "Work and Industry: Graphic Arts"
+              },
+              {
+                "label": "See more items in",
+                "content": "Communications"
+              },
+              {
+                "label": "See more items in",
+                "content": "Art"
+              }
+            ],
+            "publisher": [
+              {
+                "label": "Related Publication",
+                "content": "Anderson, Nancy K.; Ferber, Linda S.; Wright, Helena E.. Albert Bierstadt, Art & Enterprise"
+              }
+            ],
+            "creditLine": [
+              {
+                "label": "Credit Line",
+                "content": "Gift of George H. Smillie"
+              }
+            ],
+            "dataSource": [
+              {
+                "label": "Data Source",
+                "content": "National Museum of American History"
+              }
+            ],
+            "identifier": [
+              {
+                "label": "ID Number",
+                "content": "GA.00730"
+              },
+              {
+                "label": "catalog number",
+                "content": "00730"
+              },
+              {
+                "label": "accession number",
+                "content": "20355"
+              }
+            ],
+            "objectType": [
+              {
+                "label": "Object Name",
+                "content": "print"
+              },
+              {
+                "label": "Object Name",
+                "content": "engraving"
+              },
+              {
+                "label": "Object Type",
+                "content": "Engraving"
+              }
+            ],
+            "physicalDescription": [
+              {
+                "label": "Physical Description",
+                "content": "paper (overall material)"
+              },
+              {
+                "label": "Physical Description",
+                "content": "ink (overall material)"
+              },
+              {
+                "label": "Measurements",
+                "content": "image: 43 cm x 70.5 cm; 16 15/16 in x 27 3/4 in"
+              }
+            ]
+          },
+          "indexedStructured": {
+            "date": [
+              "1860s"
+            ],
+            "name": [
+              "Smillie, James",
+              "Bierstadt, Albert"
+            ],
+            "place": [
+              "Rocky Mountains"
+            ],
+            "topic": [
+              "Art",
+              "Communications"
+            ],
+            "culture": [
+              "Indians of North America",
+              "Native Americans"
+            ],
+            "geoLocation": [
+              {
+                "Other": {
+                  "type": "Place",
+                  "content": "Rocky Mountains"
+                }
+              },
+              {
+                "points": {
+                  "point": {
+                    "latitude": {
+                      "type": "decimal",
+                      "content": "50"
+                    },
+                    "longitude": {
+                      "type": "decimal",
+                      "content": "-114"
+                    }
+                  }
+                }
+              }
+            ],
+            "object_type": [
+              "Engravings (prints)",
+              "Prints"
+            ],
+            "online_media_type": [
+              "Images"
+            ]
+          },
+          "descriptiveNonRepeating": {
+            "guid": "https://n2t.net/ark:/65665/ng49ca746a5-e50b-704b-e053-15f76fa0b4fa",
+            "title": {
+              "label": "Title",
+              "content": "The Rocky Mountains, etched proof"
+            },
+            "record_ID": "nmah_802103",
+            "unit_code": "NMAH",
+            "title_sort": "THE ROCKY MOUNTAINS, ETCHED PROOF",
+            "data_source": "National Museum of American History",
+            "metadata_usage": {
+              "access": "CC0"
+            }
+          }
+        },
+        "hash": "289efe24db4abf2ab40f1f677e47557673ff105b",
+        "docSignature": "e8d617bb9e8d27d0e0e1b4b550399319",
+        "timestamp": "1663782597",
+        "lastTimeUpdated": "1793266036",
+        "version": "1793264883"
+      }
+    ],
+    "facets": {},
+    "rowCount": 68,
+    "message": "content found"
+  }
+}

@@ -4,6 +4,122 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-28: the redesign stands, v0.13.0 is released, and contract 1.4.0 is tagged
+
+The builder reported where the work stood and ended with five numbered asks. The owner answered each:
+
+1. Asked whether any of the redesign's changes needed reversing (home is *Today*; the *arr sections sit behind
+   *Manage*; "your library" reads "your collection"; search results are not grouped Held and Not held; a work's page
+   does not show it matted as on a wall): "all good, these are all improvements". So departures 1, 2, 4, 5 and 6 of
+   2026-12-23, below, are the owner's rulings now and no longer wait for a veto.
+2. Asked whether the builder may prepare and release v0.13.0, with a deploy to the NAS "a separate yes": "Yes please
+   do". It is not permission to deploy.
+3. Asked whether to tag `contract-v1.4.0` with it: "yes please do".
+4. Asked whether to add Prawduct's missing session-file entry to `.gitignore`: "tes", read as yes.
+5. Asked whether to remove the leftover worktrees, five of them records of deleted folders and two old sweeps to be
+   checked for unsaved work first: "yes". The two held nothing `develop` lacks, and all seven are gone.
+
+## 2026-12-24: suites may run on cloud machines the pool rents
+
+The owner asked for `fly = true` in `.testament.toml`, so that testament may run a suite on a machine it rents at Fly or
+Azure when the queue is long, knowing that the code and test data then run on those providers' machines; and to leave
+out any suite where that is not OK, any marked exclusive, and any that needs Chrome, a Mac or host access. The message
+named no suite (it read `[suites]`), so the builder applied those tests to all six: `governance`, `curation`, `player`
+and `contract` have it; `browser` (Chrome) and `image` (the host) do not. None is left out for its data: everything they
+read is in this public repository.
+
+## 2026-12-23: the app is for people who love art; the builder may take chances
+
+Asked by the owner to think about IA and UX and answer three questions (are the goals and user needs documented well
+enough, coherent and inspiring; does the app live up to them; how to get there), with this mandate: "Do not block on me.
+Be opinionated and just run, and make this app awesome for people who love art. Discovery, collection, presentation. Take
+chances! I'll be away a bit so don't wait for my approval, just go. Use 3tears when possible, build when not. Impress
+me!"
+
+Read by the builder as permission to depart from earlier rulings on the browser's layout where they stand in the way,
+each departure recorded and open to the owner's veto (ruled on 2026-12-28, above). It is not read as permission to spend on model calls, to deploy,
+to release, or to change the Player contract. What it departs from:
+
+1. **The browser laid out like the *arr apps** (2026-09-30, "more important to be familiar than to have our own thing").
+   The machinery keeps the *arr sections and names, behind one door called *Manage*. The rest of the app is laid out for
+   someone looking at art.
+2. **No new top-level sections** (2026-10-01, ruling 9 of `ia-proposal.md`) and **home is the library** (ruling 1, where
+   the builder had recommended Now Showing). Home is *Today*, and the top level is Today, Discover, Collection and Walls.
+
+3. **Almost nothing moves** (`design-direction.md` § Motion, the builder's own norm). A room's colour, a detail opening
+   into its whole and, since 2026-12-24, a picture taking another's place each ease once; nothing else does, and none
+   of it under reduced motion.
+4. **"Collection" leaves what a person reads** (ruling 2 of 2026-11-19) and **the strings that say "your library" stay as
+   they are** (ruling 4 of 2026-11-25), both reversed for the front of the house. This is wider than layout, so it is
+   named here on its own. What the household holds is *your collection* in every sentence there, the
+   section is *Collection* and its first page *Works* (it was *Artworks*). Behind *Manage*, in the records and to an
+   agent it is still the Library; *catalogue* and *playlist* are still never said. The builder's reason: a person who
+   loves art has a collection, and the owner's own words for this work were "Discovery, collection, presentation".
+   A veto puts back *your library* and *Artworks*, in the client's strings and about ten sentences of the server's.
+5. **The work's page shows the work as a wall does, mat and bars** (ruling 7 in `ia-proposal.md`, 2026-10-07). It now
+   stands at its own shape in a room of its mat's colour, and is drawn as a wall hangs it where a wall is the subject:
+   on Walls, when choosing a wall, and in what a Keep offers.
+6. **Search results grouped *Held* and *Not held*, a mark on each** (2026-10-06, `build-plan-search-held-not-held.md`).
+   Since 2026-12-24 the results page is one wall of pictures: the work the words name first and large, then the
+   household's own, then the world's best known, each saying in words whether it is in your collection. The builder's
+   reason: somebody who half remembers a picture was shown a list to read. The dropdown under the search box keeps the
+   two groups, headed *In your collection* and *Everywhere else*. A veto puts the headings back on the page.
+
+Where it landed: `.prawduct/artifacts/experience-vision.md` and `.prawduct/artifacts/archive/build-plan-art-first.md`.
+
+## 2026-12-22: the backlog program's seven asks, "Yes to all"
+
+Asked to "address all backlog items that are worth fixing, and close the rest", the builder ended its turns with seven
+numbered asks, each with a recommendation where it had one. The owner: "Yes to all". Read as the recommendation of
+each:
+
+1. Git tidy: yes. One finished worktree and one merged local branch are removed (`prawduct-hook git-tidy`).
+2. `.gitignore` reconcile: go (`prawduct-hook update-gitignore`).
+3. Norm health sweep: go, after the backlog's first wave merges, as recommended. It reads and reports.
+4. Paid evaluation runs: the builder may spend up to about $6 of OpenRouter credit, once, on the discovery and
+   `source_found` measurement (#170, #300; bound $3.09), the mat-model measurement (#170) and the paid drift probes
+   (#150). The amount is a ceiling for these runs, not a standing allowance.
+5. #396 (edit catalogue fields in the browser) and #424 (moving media in the feed) are closed, not built.
+6. #233 (Paris Musées) is closed. This replaces "demote, don't drop" of 2026-10-07 for that source.
+7. #236 (Harvard) was put as "needs a key only you can supply", which a yes does not answer: it stays open until a
+   key exists. That reading is the builder's.
+
+## 2026-12-14: the palette facet is computed from the image, offline, first
+
+Asked what a palette is and what computes it (computed from the image, labelled by a model, or left off the rail),
+with the builder recommending computed from the image in a small fixed vocabulary, the owner: "For palette let's try
+the free offline approach first, then see how it does". Read as: a free, deterministic rule over each work's
+presentation master, no model call and no spend; how it does on the owner's catalogue is judged after it ships, and a
+model-labelled palette stays open if it does badly. The vocabulary and the rule are the builder's, recorded in
+`.prawduct/artifacts/archive/build-plan-artist-identity-and-facets.md` Chunk 03.
+
+## 2026-12-14: #252 and #165 are next, built by subagents
+
+Shown a ranked list of server-side UX work, with #252 (new artists stay unlinked until the matcher is hand-run) first
+and #165 (the Artworks rail's artist and palette facets are always empty) second, the owner: "1. Yes we have to get
+that", "2. Also important", "Let's get those two using subagents". Where it landed:
+`.prawduct/artifacts/archive/build-plan-artist-identity-and-facets.md`, whose Goals record the open questions the builder
+answered by inference. Palette's vocabulary is asked separately.
+
+## 2026-12-14: #475 is filed, and the small backlog items go in one branch
+
+1. Asked whether to file the clock-skew finding (a Pi with no clock battery sends its first heartbeat stamped with a
+   stale time) with the builder recommending the server-side fix, the owner: "yes". Filed as #475. The "yes" was to filing it as the
+   server-side item the builder recommended; how the server records receipt, and what the contract says of it, are
+   open until #475 is picked up.
+2. Shown the backlog's ready items, the owner: "yes let's get all of the small ones in one go". Read as #145, #166 and
+   #120 (effort S). #475 is left out because it needs a contract release. Where it landed:
+   `.prawduct/artifacts/archive/build-plan-small-backlog-2026-12.md`.
+
+## 2026-12-01: v0.12.2 is released
+
+1. With develop holding Heresay client 0.9.0 (#472) and the ports test's container name (#470), the owner: "please PR
+   merge and release". The builder cut it as a patch, v0.12.2, because nothing shipped changes but a dependency, and
+   released it by `release-plan-v0.12.2.md`: PR #473 merged into `main`, tag `v0.12.2`, `main` merged back into
+   `develop`.
+2. Told the release had merged and the deploy was theirs to ask for, the owner: "yes please do deploy when ready". It
+   goes by the homelab runbook once `main` is back in `develop`, with `arrt-sources` pinned to v0.12.2 (`597206d2`).
+
 ## 2026-11-30: the Art Institute's downloads are fixed first, and the NAS waits for the fix
 
 1. Shown that every full-size download from the Art Institute fails (its image host refuses PNG tiles, and dezoomify-rs
@@ -289,6 +405,8 @@ are set where; that plan's Chunks 81 and 84). As ruled:
    an agent relays to a person, says "Get".
 4. **The strings that say "your library" stay as they are.** About thirty sentences say
    "your library" or "In your library" in lower case; they are not capitalised.
+   *(Departed from on 2026-12-24, open to the owner's veto: item 4 of the 2026-12-23
+   entry. They say *your collection*.)*
 5. **The delegate-verification norm keeps "runs all five".** There are six suites; the
    sixth, `image`, runs only on a run signed with the owner's secret, which neither CI nor
    a delegate's run holds. `project-preferences.md` `## Workflow`, `Delegate verification`,
@@ -412,7 +530,8 @@ the root ownership in number 7", and a qualification on number 8. As ruled:
 1. **Theme, not playlist, wherever a person reads.** The contract's `playlist`
    field keeps its name until the contract's next breaking version.
 2. **The household's holdings are the Library; the screen is Artworks.** The other
-   names (collection, catalogue) leave what a person reads.
+   names (collection, catalogue) leave what a person reads. *(Departed from on
+   2026-12-23, open to the owner's veto: item 4 of that day's entry.)*
 3. **The MCP surface may break, once.** `work_id` becomes `artwork_id` in wall
    outputs and the acts on a wall are gathered into one tool, in one release,
    announced in the change record.

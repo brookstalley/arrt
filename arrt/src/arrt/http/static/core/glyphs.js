@@ -16,7 +16,7 @@
  * `app.js`. Where one of them is also here it means the same thing (↻ Activity
  * and fetching; ◑ Wanted and wanted), and the test holds that overlap to those. */
 export const GLYPHS = Object.freeze({
-  // Present, done, well: found, resolved, in your library, on a wall.
+  // Present, done, well: found, resolved, in your collection, on a wall.
   good: "●",
   // Looked, and there is none: a source holding nothing, not held.
   none: "○",

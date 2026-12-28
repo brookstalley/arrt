@@ -4,8 +4,8 @@ Rows, gaps and type go wrong in a few shared rules, not page by
 page: a row aligning text to its button's bottom edge, a tile's title taking a
 heading's margin inside a panel, its badge floating to the next row's picture,
 three gaps under a page's name, every quiet act gilt in dark, prose running the
-full width, numbers left-aligned. At 390 px the top bar cut its status to "● W…",
-the open drawer covered its own Menu button, Artworks put its toolbar before
+full width, numbers left-aligned. At 390 px the masthead cut its status to "● W…",
+the open drawer covered its own Menu button, Works put its toolbar before
 any picture, and Clients' tables overflowed and wrapped identifiers mid-word.
 
 Measured, not looked at: each test reads the geometry or the computed style the
@@ -38,16 +38,20 @@ PAGES = [route for route in ROUTES.values() if route.page]
 PHONE = {"width": 390, "height": 844}
 
 #: Where the first thing under the page's name starts, measured from the bottom
-#: of the name: a rule if the block draws one, else the first words, picture or
+#: of the name: a rule if the block draws one, else the first words, picture (its
+#: mat, where it stands on one, which is drawn whether or not the picture has come) or
 #: control drawn inside it. The words' top is their line box's, so a line's
 #: half-leading sits inside the gap (`HALF_LEADING`).
 GAP_UNDER_THE_NAME = """() => {
   const h1 = document.querySelector('#view h1');
-  let next = h1.nextElementSibling;
+  // A page's name may stand in a line of its own with a search or an act at its end,
+  // and the gap is then the line's.
+  const name = h1.closest('.page-head') || h1;
+  let next = name.nextElementSibling;
   // Passed over: anything not drawn, and a live region hidden to the eye (1px).
   while (next && (next.hidden || next.getBoundingClientRect().height <= 1)) next = next.nextElementSibling;
   if (!next) return null;
-  const below = h1.getBoundingClientRect().bottom;
+  const below = name.getBoundingClientRect().bottom;
   if (parseFloat(getComputedStyle(next).borderTopWidth) > 0) return Math.round(next.getBoundingClientRect().top - below);
   const tops = [];
   const walker = document.createTreeWalker(next, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
@@ -58,7 +62,7 @@ GAP_UNDER_THE_NAME = """() => {
       range.selectNodeContents(node);
       const rect = range.getClientRects()[0];
       if (rect && rect.height > 1) tops.push(rect.top);
-    } else if (node.matches('img, input, textarea, select, button, a.action, hr')) {
+    } else if (node.matches('img, .card-image, input, textarea, select, button, a.action, hr')) {
       const rect = node.getBoundingClientRect();
       if (rect.height > 1) tops.push(rect.top);
     } else if (parseFloat(getComputedStyle(node).borderTopWidth) > 0 && node.getBoundingClientRect().height > 1) {
@@ -67,6 +71,10 @@ GAP_UNDER_THE_NAME = """() => {
   }
   return tops.length ? Math.round(Math.min(...tops) - below) : null;
 }"""
+
+#: Pages whose name is for a screen reader alone, a picture standing where it would:
+#: no gap is seen under a name that is not. A page drops out of the rule only here.
+NAMED_FOR_THE_EAR = {"today"}
 
 #: A line box's half-leading above its words, at most: the gap may grow by this
 #: much from a line's own spacing without a second gap having been added.
@@ -81,7 +89,12 @@ def test_a_pages_name_has_one_gap_to_what_follows_it(ui, route):
     ui.open(f"#{route.key}")
     ui.page.wait_for_selector("#view h1")
     ui.page.wait_for_load_state("networkidle")
-    expected = ui.page.locator("#view h1").evaluate("(h1) => Math.round(parseFloat(getComputedStyle(h1).marginBottom))")
+    if route.key in NAMED_FOR_THE_EAR:
+        expect(ui.page.locator("#view h1")).to_have_class("visually-hidden")
+        return
+    expected = ui.page.locator("#view h1").evaluate(
+        "(h1) => Math.round(parseFloat(getComputedStyle(h1.closest('.page-head') || h1).marginBottom))"
+    )
     gap = ui.page.evaluate(GAP_UNDER_THE_NAME)
     assert expected <= gap <= expected + HALF_LEADING, f"{gap}px under the page's name"
 
@@ -140,28 +153,36 @@ def an_artist_with_a_work(service):
     return artist, work
 
 
-def test_a_tiles_title_has_no_heading_margin_inside_a_panel(ui, an_artist_with_a_work):
-    artist, work = an_artist_with_a_work
-    ui.open(f"#artist/{artist.id}")
-    title = ui.page.locator(f".panel li.card[data-artwork='{work.id}'] .card-title")
+def test_a_tiles_title_has_no_heading_margin_inside_a_section(ui, service, an_artist_with_a_work):
+    """On a Topic's page as a list, whose held works are tiles in a section with a heading of its own."""
+    _artist, work = an_artist_with_a_work
+    service.record_facet(artwork_id=work.id, kind="subject", value="winter", derivation="sourced", value_qid="Q1311")
+    ui.open("#topic/Q1311?as=list")
+    title = ui.page.locator(f".passage li.card[data-artwork='{work.id}'] .card-title")
     title.wait_for()
     margins = title.evaluate("(n) => { const s = getComputedStyle(n); return [s.marginTop, s.marginBottom, s.fontWeight]; }")
     assert margins == ["0px", "0px", "400"]
 
 
-def test_a_tiles_badge_sits_under_its_own_label(ui, service):
-    """A tile with an unusual value: its badge follows the label's last line, not the floor of the block."""
+def test_a_works_badge_is_on_its_own_picture(ui, service):
+    """What is unusual about a work is said on it, and not under a neighbour's caption.
+
+    Was "a tile's badge sits under its own label": a work hung in a row has no block of
+    its own to hold a badge, so the badge is on the picture it is about."""
     work = service.add_artwork(title="Crak!")
+    service.add_artwork(title="Beside it")
+    service.archive_artworks([work.id])
     ui.open("#collection")
-    card = ui.page.locator(f"li.card[data-artwork='{work.id}']")
-    card.locator(".card-footer .badge").first.wait_for()
-    gap = card.evaluate("""(card) => {
-          const lines = [...card.querySelectorAll('.card-body > :not(.card-footer)')]
-            .filter((n) => n.getBoundingClientRect().height);
-          const last = Math.max(...lines.map((n) => n.getBoundingClientRect().bottom));
-          return card.querySelector('.card-footer .badge').getBoundingClientRect().top - last;
+    hung = ui.page.locator(f".hang li[data-artwork='{work.id}']")
+    hung.locator(".badge-archived").wait_for()
+    expect(ui.page.locator(".hang .badge-archived")).to_have_count(1)
+    inside = hung.evaluate("""(li) => {
+          const picture = li.querySelector('.picture').getBoundingClientRect();
+          const badge = li.querySelector('.badge-archived').getBoundingClientRect();
+          return badge.left >= picture.left && badge.top >= picture.top
+            && badge.right <= picture.right && badge.bottom <= picture.bottom;
         }""")
-    assert 0 <= gap <= 16, f"{gap}px between the label's last line and its badge"
+    assert inside, "the badge is not on the picture it is about"
 
 
 # -- type and colour ---------------------------------------------------------------------------
@@ -274,7 +295,7 @@ def test_on_a_phone_the_whole_trouble_is_still_read_out(ui, a_health_reading, a_
 
 def test_on_a_phone_the_open_drawer_leaves_menu_to_close_it(ui):
     ui.page.set_viewport_size(PHONE)
-    ui.open("#collection")
+    ui.open("#queue")
     menu = ui.page.locator(".menu-button")
     menu.click()
     ui.page.wait_for_selector("nav.sidebar[data-open]")
@@ -290,7 +311,7 @@ def test_on_a_phone_the_open_drawer_leaves_menu_to_close_it(ui):
 
 
 def test_on_a_phone_artworks_shows_a_picture_in_the_first_screen(ui, service, services):
-    """With the toolbar and a rail of facets above the grid, as a real library has them."""
+    """With the ways of seeing them and the toolbar above, and plenty to narrow by, as a real library has."""
     theme = services.display.add_theme(name="End-to-end validation 2026-08-04")
     for number, movement in enumerate(["Cubism", "Suprematism", "Futurism", "Fauvism", "Dada", "Surrealism"] * 2):
         work = service.add_artwork(title=f"Study {number}")
@@ -298,30 +319,42 @@ def test_on_a_phone_artworks_shows_a_picture_in_the_first_screen(ui, service, se
         services.display.add_to_theme(theme_id=theme.id, artwork_id=work.id)
     ui.page.set_viewport_size(PHONE)
     ui.open("#collection")
-    ui.page.wait_for_selector(".rails .facet-option")
-    first = ui.page.locator("ul.grid li.card .card-image").first
+    ui.page.wait_for_selector(".rails .facet-option", state="attached")
+    first = ui.page.locator(".hang li .picture").first
     first.wait_for()
     expect(first).to_be_visible()
     top = first.bounding_box()["y"]  # one-shot: geometry, measured once the picture's box is drawn
     assert top < PHONE["height"] - 200, "the first picture starts below the fold"
 
 
-def test_on_a_phone_the_filter_rail_shows_that_it_scrolls(ui, service):
-    for number, movement in enumerate(["Cubism", "Suprematism", "Futurism", "Fauvism", "Dada", "Surrealism"]):
+def test_on_a_phone_narrow_is_a_sheet_whose_way_out_is_always_in_reach(ui_in_a_hand, service):
+    """Replaces "the filter rail shows that it scrolls": the rail of chips that ran off a
+    phone's edge is a sheet over the works, which scrolls down as a page does, with the
+    button that shows what was chosen held at its foot."""
+    ui = ui_in_a_hand
+    for number in range(30):
         work = service.add_artwork(title=f"Study {number}")
-        service.record_facet(artwork_id=work.id, kind="movement", value=movement, derivation="inferred")
         service.record_facet(artwork_id=work.id, kind="medium", value=f"Medium {number}", derivation="inferred")
-    ui.page.set_viewport_size(PHONE)
+        service.record_facet(artwork_id=work.id, kind="movement", value=f"Movement {number}", derivation="inferred")
     ui.open("#collection")
-    rails = ui.page.locator(".rails")
-    rails.wait_for()
-    ui.page.wait_for_selector(".rails .facet-option")
-    overflows, cue = rails.evaluate(
-        "(n) => [n.scrollWidth > n.clientWidth, getComputedStyle(n).maskImage || getComputedStyle(n).webkitMaskImage]"
-    )
-    assert overflows, "the rail fits, so this test shows nothing"
-    assert cue, "a rail cut at the edge with no sign it scrolls"
-    assert cue != "none", "a rail cut at the edge with no sign it scrolls"
+    ui.open_narrow()
+    sheet = ui.page.locator("dialog.narrow-sheet[open]")
+    expect(sheet).to_be_visible()
+    taller, wider = sheet.evaluate("(n) => [n.scrollHeight > n.clientHeight, n.scrollWidth > n.clientWidth]")
+    assert taller, "the choices fit, so this test shows nothing"
+    assert not wider, "the choices run off the side"
+
+    out = sheet.locator("button", has_text="Show 33 works")  # the thirty and the library's own three
+    for scrolled in (0, 100_000):
+        sheet.evaluate("(n, to) => { n.scrollTop = to; }", scrolled)
+        box = out.bounding_box()  # one-shot: geometry, read once the sheet is open and scrolled
+        assert box is not None
+        assert box["y"] + box["height"] <= PHONE["height"], f"the way out is off the phone, scrolled to {scrolled}"
+        assert box["height"] >= 44
+
+    out.click()
+    expect(ui.page.locator("dialog.narrow-sheet")).to_have_count(0)
+    expect(ui.page.locator("button.narrow-toggle")).to_be_focused()
 
 
 def test_on_a_phone_the_players_table_fits_and_keeps_its_names_whole(ui, services, settings):
@@ -447,14 +480,14 @@ def test_a_sub_heading_after_a_list_stands_clear_of_it(ui):
 
 
 def test_ask_offers_start_over_only_once_something_has_been_said(ui):
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#ask-words")
     expect(ui.page.locator("#view button:text-is('Start over')")).to_be_hidden()
 
 
 def test_the_sidebars_budget_line_starts_on_the_navs_glyph_line(ui):
     ui.page.set_viewport_size({"width": 1280, "height": 800})
-    ui.open("#collection")
+    ui.open("#queue")
     ui.page.wait_for_selector(".sidebar .budget p")
     lefts = ui.page.evaluate("""() => {
           const range = document.createRange();

@@ -8,6 +8,7 @@ not, and what a work looks like on the far side of an acceptance.
 
 import pytest
 
+from arrt.library.discovery.dedup import work_dedup_key
 from arrt.persistence.discovery_records import ResolutionStatus, UnresolvedReason, Verdict
 from arrt.persistence.records import ArtworkStatus, RightsStatus
 from arrt.services.errors import ServiceError
@@ -31,7 +32,47 @@ def test_a_proposal_carries_why_it_was_proposed(propose):
 
 def test_a_proposal_without_a_reason_is_refused(discovery, run):
     with pytest.raises(ServiceError, match="rationale cannot be empty"):
-        discovery.propose_work(run_id=run.id, proposed_title="Nighthawks", rationale="   ", work_dedup_key="nighthawks")
+        discovery.propose_work(run_id=run.id, proposed_title="Nighthawks", rationale="   ")
+
+
+def test_a_proposal_is_keyed_by_the_title_and_artist_it_stores(discovery, run):
+    """The key is derived inside, from what is stored, so no caller can store another.
+
+    The startup repair re-derives every row's key from its stored title and
+    artist and rewrites one that differs, so a key a caller chose would suppress
+    until the next start and then be silently replaced. A leading article and the
+    whitespace `require_text` strips are both things the derivation reads.
+    """
+    work = discovery.propose_work(
+        run_id=run.id,
+        proposed_title="  The Tree  ",
+        rationale="The intent asked for a grid painting.",
+        proposed_artist="Agnes Martin",
+    )
+
+    stored = discovery.get_candidate_work(work.id)
+    assert stored.proposed_title == "The Tree"
+    assert stored.work_dedup_key == work_dedup_key(title=stored.proposed_title, artist=stored.proposed_artist)
+
+
+def test_an_offered_work_is_keyed_by_the_title_and_artist_it_stores(discovery, run):
+    """`offer_work` derives its key as `propose_work` does, from the stored title and artist."""
+    discovery.finish_work_list(run.id)
+
+    work = discovery.offer_work(
+        run_id=run.id,
+        title="  The Tree  ",
+        artist="Agnes Martin",
+        rationale="By an artist you asked for.",
+        offered_for_artist="Agnes Martin",
+        offered_artist_matched=1,
+        offered_by="artic",
+    )
+
+    assert work is not None
+    stored = discovery.get_candidate_work(work.id)
+    assert stored.proposed_title == "The Tree"
+    assert stored.work_dedup_key == work_dedup_key(title=stored.proposed_title, artist=stored.proposed_artist)
 
 
 # -- the curator's verdicts ----------------------------------------------------
@@ -70,8 +111,8 @@ def test_an_accepted_work_carries_the_artist_that_was_proposed_for_it(discovery,
 
 def test_two_works_by_one_painter_share_one_artist_row(discovery, resolved_work, service):
     """The reason Artist is a row and not a string on the work."""
-    first = resolved_work("Nighthawks", dedup_key="nighthawks", proposed_artist="Edward Hopper")
-    second = resolved_work("Chop Suey", dedup_key="chop-suey", proposed_artist="Edward Hopper")
+    first = resolved_work("Nighthawks", proposed_artist="Edward Hopper")
+    second = resolved_work("Chop Suey", proposed_artist="Edward Hopper")
 
     one = discovery.set_verdict(first.id, Verdict.ACCEPTED).work
     two = discovery.set_verdict(second.id, Verdict.ACCEPTED).work
@@ -81,10 +122,8 @@ def test_two_works_by_one_painter_share_one_artist_row(discovery, resolved_work,
 
 def test_a_painter_named_a_second_way_still_lands_on_one_row(discovery, resolved_work, service):
     """`El Greco` and its parenthesised alias are one painter, decided in `dedup`."""
-    first = resolved_work("View of Toledo", dedup_key="toledo", proposed_artist="El Greco")
-    second = resolved_work(
-        "The Disrobing of Christ", dedup_key="disrobing", proposed_artist="El Greco (Domenikos Theotokopoulos)"
-    )
+    first = resolved_work("View of Toledo", proposed_artist="El Greco")
+    second = resolved_work("The Disrobing of Christ", proposed_artist="El Greco (Domenikos Theotokopoulos)")
 
     one = discovery.set_verdict(first.id, Verdict.ACCEPTED).work
     two = discovery.set_verdict(second.id, Verdict.ACCEPTED).work
@@ -109,8 +148,8 @@ def test_two_unattributed_works_do_not_become_one_painter(discovery, resolved_wo
     Both proposals normalise to the empty key. Treating that as an identity would
     attribute every anonymous work in the catalogue to one artist named nothing.
     """
-    first = resolved_work("Untitled", dedup_key="untitled-1")
-    second = resolved_work("Study", dedup_key="study", proposed_artist="   ")
+    first = resolved_work("Untitled")
+    second = resolved_work("Study", proposed_artist="   ")
 
     one = discovery.set_verdict(first.id, Verdict.ACCEPTED).work
     two = discovery.set_verdict(second.id, Verdict.ACCEPTED).work
@@ -127,9 +166,9 @@ def test_a_probable_duplicate_artist_is_reported_at_the_moment_it_is_minted(disc
     every rule that would merge these two also merges painters who are genuinely
     different. What must not happen is that it passes unremarked.
     """
-    first = resolved_work("The Mill", dedup_key="mill", proposed_artist="Jacob van Ruisdael")
+    first = resolved_work("The Mill", proposed_artist="Jacob van Ruisdael")
     discovery.set_verdict(first.id, Verdict.ACCEPTED)
-    second = resolved_work("Wheatfields", dedup_key="wheatfields", proposed_artist="Jacob Isaacksz van Ruisdael")
+    second = resolved_work("Wheatfields", proposed_artist="Jacob Isaacksz van Ruisdael")
 
     outcome = discovery.set_verdict(second.id, Verdict.ACCEPTED)
 
@@ -138,9 +177,9 @@ def test_a_probable_duplicate_artist_is_reported_at_the_moment_it_is_minted(disc
 
 
 def test_matching_a_held_artist_reports_no_duplicate(discovery, resolved_work):
-    first = resolved_work("Nighthawks", dedup_key="nighthawks", proposed_artist="Edward Hopper")
+    first = resolved_work("Nighthawks", proposed_artist="Edward Hopper")
     discovery.set_verdict(first.id, Verdict.ACCEPTED)
-    second = resolved_work("Chop Suey", dedup_key="chop-suey", proposed_artist="Edward Hopper")
+    second = resolved_work("Chop Suey", proposed_artist="Edward Hopper")
 
     outcome = discovery.set_verdict(second.id, Verdict.ACCEPTED)
 

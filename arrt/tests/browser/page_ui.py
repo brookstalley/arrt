@@ -13,6 +13,34 @@ import json
 from PIL import Image
 
 
+class Held:
+    """Requests kept back until they are let go, and then answered by whatever answers them otherwise, or refused.
+
+    What is asked after that is answered the same way: the client asks again for a read that got no answer.
+    """
+
+    def __init__(self):
+        self.waiting = []
+        self._then = None
+
+    def take(self, route) -> None:
+        if self._then:
+            self._then(route)
+        else:
+            self.waiting.append(route)
+
+    def _settle(self, then) -> None:
+        self._then = then
+        for route in self.waiting:
+            then(route)
+
+    def let_go(self) -> None:
+        self._settle(lambda route: route.fallback())
+
+    def refuse(self) -> None:
+        self._settle(lambda route: route.abort())
+
+
 class Ui:
     """The page under test, with the few things every test here needs.
 
@@ -41,7 +69,7 @@ class Ui:
         # The client marks <html> once it has started (`app.js`). The view is
         # served holding a "Loading the Library…" placeholder, so waiting on
         # its content returned before the script had run, and a test could act
-        # on a top bar with nothing installed behind it. Then the first paint's
+        # on a masthead with nothing installed behind it. Then the first paint's
         # content, as before: `data-started` is set before the paint begins.
         self.page.wait_for_selector("html[data-started]", state="attached")
         self.page.wait_for_selector("#view *")
@@ -82,6 +110,12 @@ class Ui:
             )
 
         self.page.route(pattern, handler)
+
+    def hold(self, pattern) -> Held:
+        """Keep back everything asked of `pattern` until the test says."""
+        held = Held()
+        self.page.route(pattern, held.take)
+        return held
 
     def serve_image(self, pattern: str, *, colour=(84, 66, 132)) -> None:
         """Answer `pattern` with a real JPEG the browser can actually decode.
@@ -150,8 +184,17 @@ class Ui:
     def requests_matching(self, needle: str) -> list[str]:
         return [url for url in self.requests if needle in url]
 
+    def open_narrow(self) -> None:
+        """Open Works' *Narrow*, for a test about what is in it: it is shut until it is asked for.
+
+        It stays open as choices are made, so a test opens it once. On a phone it is
+        a sheet over the works.
+        """
+        self.page.locator("#view button.narrow-toggle[aria-expanded='false']").click()
+        self.page.wait_for_selector("#narrow-panel", state="visible")
+
     def show_more(self, *, until: int | None = None, presses: int = 400) -> None:
-        """Press Artworks' *Show more* until `until` tiles are on screen, or until it is gone.
+        """Press Works' *Show more* until `until` works are on the page, or until it is gone.
 
         As a keyboard user reaches the end of a grid that pages as it scrolls.
         The scroll asks for pages too — pressing brings the row into view — so
@@ -162,7 +205,7 @@ class Ui:
         # browser group installed, and only a browser test reaches this line.
         from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-        tiles = self.page.locator("ul.grid > li")
+        tiles = self.page.locator("#view .collection [data-artwork]")
         for _ in range(presses):
             # A loop that polls, rather than an assertion: each read decides
             # whether to press again, and the next turn reads again.

@@ -5,7 +5,7 @@ unattended agent work (`agents-and-memory.md` ruling 5). This module is the reco
 and its rules. The scheduler that runs a Watch is `scheduler.py`, and each run is
 an ordinary discovery run, so it spends, dedups and is reviewed as an Ask is.
 
-**One policy: what a Watch finds goes to To review.** Auto-accept is not offered
+**One policy: what a Watch finds goes to New arrivals.** Auto-accept is not offered
 (the owner, 2026-11-09; `security-model.md` § The unattended trigger fired), so
 there is no field for it, and nothing here writes a verdict.
 
@@ -29,7 +29,6 @@ from enum import StrEnum
 from typing import Final
 
 from arrt import clock as ambient
-from arrt.library.services.discovery import SpendTotal
 from arrt.library.services.settings import (
     UNATTENDED_ALLOWANCE,
     UNATTENDED_CADENCE,
@@ -38,6 +37,7 @@ from arrt.library.services.settings import (
     SettingsService,
     dollars,
 )
+from arrt.library.services.spend import SpendTotal
 from arrt.library.services.unattended import Refusal, UnattendedAllowance
 from arrt.persistence.discovery import DiscoveryStore
 from arrt.persistence.discovery_records import DiscoveryRun, InitiatedBy, RunStatus, Watch
@@ -439,7 +439,7 @@ def _sentence(watch: Watch, last_status: RunStatus | None, *, in_flight: bool, o
 #: longer recorded.
 _LAST_RUN: Final[dict[RunStatus | None, str]] = {
     None: "Its last run is no longer recorded.",
-    RunStatus.COMPLETED: "Last run finished; what it found is in To review.",
+    RunStatus.COMPLETED: "Last run finished; what it found is in New arrivals.",
     RunStatus.FAILED: "Last run failed, and it will be tried again within the hour.",
     RunStatus.INTERRUPTED: "Last run was interrupted by a restart, and it will be tried again within the hour.",
     RunStatus.HALTED_BY_BUDGET: "Last run stopped at the month's budget, and it will be tried again within the hour.",

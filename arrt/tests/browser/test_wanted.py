@@ -302,7 +302,7 @@ def test_the_wanted_section_is_shown_before_its_count_arrives(ui, wanted):
         held.append(route)
 
     ui.page.route("**/api/wanted", hold)
-    ui.open("#collection")
+    ui.open("#queue")
     ui.page.wait_for_selector("nav.sidebar a.section-link")
     ui.page.wait_for_function("() => document.querySelector('nav.sidebar [data-count-slot=wanted]') !== null")
 
@@ -326,7 +326,7 @@ def test_on_wanted_its_section_is_lit_as_where_the_curator_is(ui, request, wanti
 def test_a_count_that_cannot_be_read_shows_the_section_rather_than_hiding_it(ui, wanted):
     """Hiding on a failed read would say "nothing is wanted", which the client does not know."""
     ui.page.route("**/api/wanted", lambda route: route.fulfill(status=503, body="unwell"))
-    ui.open("#collection")
+    ui.open("#queue")
     ui.page.wait_for_selector("nav.sidebar a.section-link")
 
     ui.page.wait_for_function("() => !document.querySelector(\"#sidebar li.section:has([data-count-slot='wanted'])\").hidden")

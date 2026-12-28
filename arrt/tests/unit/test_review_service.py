@@ -8,15 +8,25 @@ mode: a 900-pixel scan and a 6000-pixel one are indistinguishable in a grid and
 are not the same thing on a wall.
 """
 
+from dataclasses import replace
+from datetime import timedelta
 from io import BytesIO
+from types import SimpleNamespace
 
 import pytest
+from fakes import FakeRegistry
 from PIL import Image
+from registry_scenes import a_proposal
 
+from arrt.http.routes.shapes import candidate_card_out
+from arrt.library.registry import CommonsFile, RegistryWork
 from arrt.library.services.previews import INLINE_MAX_EDGE_PX, inline_preview
 from arrt.library.services.review import MAX_REVIEW_LIMIT
 from arrt.persistence.discovery_records import RunKind, Verdict
+from arrt.persistence.records import RecordFacts
 from arrt.services.errors import ServiceError
+
+A_LAKE = CommonsFile("https://commons.wikimedia.org/wiki/Special:FilePath/A%20Lake.jpg")
 
 
 def a_picture(width=800, height=600, *, color=(90, 70, 140), fmt="JPEG", mode="RGB") -> bytes:
@@ -334,15 +344,111 @@ def test_a_rejected_instance_stays_on_the_card_labelled(services, discovery, pro
     assert services.review.get_work(work.id).instances_surviving == 1
 
 
+class TestWhenAWaitingWorkWasMadeAndOfWhat:
+    """From what is here already, the pictured scan's own record first."""
+
+    @pytest.fixture
+    def registry(self):
+        media = ("oil paint", "canvas")
+        lake = RegistryWork(qid="Q7", title="A Lake", sitelinks=3, year=1938, media=media, image=A_LAKE)
+        return FakeRegistry(works={"Q7": lake})
+
+    @pytest.fixture
+    def moving(self):
+        return SimpleNamespace(now=1_750_000_000.0)
+
+    @pytest.fixture
+    def kept_clock(self, moving):
+        return lambda: moving.now
+
+    def test_the_scan_s_own_record_says(self, services, propose, add_image):
+        work = propose("A Lake")
+        add_image(work, confidence=0.99, facts=RecordFacts(date="c. 1938", medium="Oil on panel"))
+
+        card = services.review.get_work(work.id)
+
+        assert (card.date_created, card.medium) == ("c. 1938", "Oil on panel")
+
+    def test_then_what_the_registry_last_said_and_nothing_is_asked(self, services, discovery_store, run, add_image, registry):
+        work = a_proposal(discovery_store, run, "A Lake", "Salvador Dalí", qid="Q7", verdict=Verdict.PENDING)
+        unasked = services.review.get_work(work.id)
+        assert (unasked.date_created, unasked.medium) == (None, None)
+
+        services.registry_works.known("Q7")
+        registry.failing = True
+        # A record that says only the medium keeps its word on that.
+        add_image(work, facts=RecordFacts(medium="Oil on panel"))
+
+        card = services.review.get_work(work.id)
+        assert (card.date_created, card.medium) == ("1938", "Oil on panel")
+
+    def test_then_the_same_work_held(self, services, resolved_work):
+        dali = services.catalogue.add_artist(name="Salvador Dalí")
+        services.catalogue.add_artwork(title="A Lake", artist_id=dali.id, date_created="1934", medium="Oil on canvas")
+
+        card = services.review.get_work(resolved_work("A Lake", proposed_artist="Salvador Dalí").id)
+
+        assert (card.date_created, card.medium) == ("1934", "Oil on canvas")
+
+    def test_the_registry_s_words_are_a_label_s(self, services, discovery_store, run):
+        services.registry_works.known("Q7")
+
+        work = a_proposal(discovery_store, run, "A Lake", "Dalí", qid="Q7", verdict=Verdict.PENDING)
+
+        assert services.review.get_work(work.id).medium == "Oil paint, canvas"
+
+    def test_what_nobody_says_is_left_out(self, services, resolved_work):
+        card = services.review.get_work(resolved_work("A Lake").id)
+
+        assert (card.date_created, card.medium) == (None, None)
+
+    def test_the_picture_the_registry_names_is_there_for_a_work_with_no_scan(self, services, discovery_store, run, registry):
+        """It is what somebody pressed *Keep* on, and all there is to show of it. Nothing is asked for it."""
+        work = a_proposal(discovery_store, run, "A Lake", "Dalí", qid="Q7", verdict=Verdict.PENDING)
+        assert services.review.get_work(work.id).registry_image is None
+        services.registry_works.known("Q7")
+        registry.failing = True
+
+        card = services.review.get_work(work.id)
+
+        assert (card.shown, card.registry_image) == (None, A_LAKE)
+        assert candidate_card_out(card).registry_image == A_LAKE
+
+    @pytest.mark.parametrize("doubted", [True, None, False])
+    def test_and_whether_it_may_not_be_a_picture_of_the_work(self, services, discovery_store, run, registry, doubted):
+        """Every other page that shows it says so beside it, and says nothing where it was not looked into."""
+        work = a_proposal(discovery_store, run, "A Lake", "Dalí", qid="Q7", verdict=Verdict.PENDING)
+        registry.works["Q7"] = replace(registry.works["Q7"], image_doubted=doubted)
+        assert candidate_card_out(services.review.get_work(work.id)).registry_image_doubted is False, "no picture, no doubt"
+
+        services.registry_works.known("Q7")
+
+        assert candidate_card_out(services.review.get_work(work.id)).registry_image_doubted is doubted
+
+    def test_a_picture_nobody_could_look_into_is_on_the_card_as_long_as_any(
+        self, services, discovery_store, run, registry, moving
+    ):
+        """A page that shows the work asks again two minutes later. The card asks nobody, so it goes by the last answer."""
+        work = a_proposal(discovery_store, run, "A Lake", "Dalí", qid="Q7", verdict=Verdict.PENDING)
+        registry.works["Q7"] = replace(registry.works["Q7"], image_doubted=None)
+        services.registry_works.known("Q7")
+
+        moving.now += timedelta(days=6).total_seconds()
+
+        card = candidate_card_out(services.review.get_work(work.id))
+        assert (card.registry_image, card.registry_image_doubted) == (A_LAKE, None)
+        assert (card.date_created, card.medium) == ("1938", "Oil paint, canvas")
+
+
 def test_a_card_for_a_work_already_acquired_names_the_artwork_it_became(services, discovery, resolved_work):
     """The card, not only the lookup: a later proposal of an accepted work says
     which artwork it already is, and a fresh proposal on the same page says nothing."""
-    first = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
+    first = resolved_work("Nighthawks")
     discovery.set_verdict(first.id, Verdict.ACCEPTED)
     artwork_id = discovery.get_candidate_work(first.id).artwork_id
 
-    again = resolved_work("Nighthawks", dedup_key="hopper::nighthawks")
-    fresh = resolved_work("Automat", dedup_key="hopper::automat")
+    again = resolved_work("Nighthawks")
+    fresh = resolved_work("Automat")
 
     assert services.review.get_work(again.id).held_artwork_id == artwork_id
     assert services.review.get_work(fresh.id).held_artwork_id is None
@@ -353,7 +459,7 @@ def test_a_card_for_a_work_already_acquired_names_the_artwork_it_became(services
 
 def test_a_page_names_its_place_and_what_it_left_behind(services, run, propose, add_image):
     for index in range(5):
-        add_image(propose(f"Work {index}", dedup_key=f"w{index}"))
+        add_image(propose(f"Work {index}"))
 
     page = services.review.list_works(run.id, limit=2, offset=2)
 
@@ -363,7 +469,7 @@ def test_a_page_names_its_place_and_what_it_left_behind(services, run, propose, 
 
 def test_the_last_page_is_not_reported_as_truncated(services, run, propose, add_image):
     for index in range(3):
-        add_image(propose(f"Work {index}", dedup_key=f"w{index}"))
+        add_image(propose(f"Work {index}"))
 
     page = services.review.list_works(run.id, limit=2, offset=2)
 
@@ -388,10 +494,10 @@ def test_works_with_an_image_lead_the_page(services, run, propose, add_image, di
     # A curator can act on a resolved work and can do nothing about an
     # unresolved one but re-search it, so the judgeable ones come first. The
     # order is a total one, which is what makes a page boundary reproducible.
-    found = propose("Alpha", dedup_key="alpha")
+    found = propose("Alpha")
     add_image(found)
     discovery.record_resolution(found.id)
-    missing = propose("Beta", dedup_key="beta")
+    missing = propose("Beta")
     discovery.record_resolution(missing.id)
 
     titles = [view.work.proposed_title for view in services.review.list_works(run.id).entries]
@@ -409,10 +515,10 @@ def test_within_each_group_a_work_no_source_confirms_sorts_after_the_ones_a_sour
     unresolved work is confirmed, so an order by confirmation alone would fail it too.
     """
     for title, said in (("Alpha", False), ("Beta", None), ("Gamma", True)):
-        found = propose(title, dedup_key=title.lower(), source_confirmed=said)
+        found = propose(title, source_confirmed=said)
         add_image(found)
         discovery.record_resolution(found.id)
-    missing = propose("Aardvark", dedup_key="aardvark", source_confirmed=True)
+    missing = propose("Aardvark", source_confirmed=True)
     discovery.record_resolution(missing.id)
 
     page = services.review.list_works(run.id).entries

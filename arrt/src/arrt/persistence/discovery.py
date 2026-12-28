@@ -11,7 +11,7 @@ values, no state-machine opinion. Every rule about what a valid run or candidate
 looks like belongs to the service layer, which is the only caller.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Protocol
@@ -50,6 +50,14 @@ class DiscoveryStore(Protocol):
         promotion interrupted halfway leaves a candidate marked accepted with no
         work to show for it.
         """
+        ...
+
+    def reading(self) -> AbstractContextManager[None]:
+        """Group several reads so they answer about one instant, as the catalogue store's `reading` does."""
+        ...
+
+    def after_commit(self, callback: Callable[[], None]) -> None:
+        """Run `callback` once the writes made so far are committed, as the catalogue store's `after_commit` does."""
         ...
 
     def close(self) -> None:
@@ -100,13 +108,23 @@ class DiscoveryStore(Protocol):
         """Return a run's proposals in a stable order."""
         ...
 
+    def list_works_of_item(self, qid: str) -> Sequence[CandidateWork]:
+        """Every work, across runs, proposed as this Wikidata item, whatever became of it, in a stable order."""
+        ...
+
     def list_works_awaiting_verdict(self) -> Sequence[CandidateWork]:
         """Every work, across runs, that found an image and has no verdict yet.
 
-        The read behind *To review*: what a curator has still to judge, wherever
+        The read behind *New arrivals*: what a curator has still to judge, wherever
         it came from. A work with no image has nothing to accept, so it is not
-        waiting on a verdict in the same sense and is left out.
+        waiting on a verdict in the same sense and is left out, unless the
+        curator asked to keep it: that one was promised, so a search that could
+        not keep it (`not_kept_because`) is something they are owed word of.
         """
+        ...
+
+    def list_kept_works_pending(self) -> Sequence[CandidateWork]:
+        """Every undecided work asked to be kept that no search has settled yet, whatever its run is doing."""
         ...
 
     def list_wanted_works(self) -> Sequence[CandidateWork]:

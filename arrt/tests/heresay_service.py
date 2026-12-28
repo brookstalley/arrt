@@ -16,7 +16,7 @@ It keeps what a real one keeps that the sender's claims rest on: each reader by
 with (the same key with another body is `idempotency_key_reused`, the same
 body a replay), and every tell in the order it arrived. `failing` scripts what
 the next calls to a route meet: an answer's status and code, no answer at all,
-or a tell kept and its answer lost.
+or a tell kept and its answer lost. `retry_after` is the wait its refusals ask for.
 """
 
 import json
@@ -27,6 +27,8 @@ from typing import Any
 import httpx
 from heresay_client import HeresayClient
 
+from arrt.library.heresay.sender import CLIENT_RETRIES
+
 URL = "https://heresay.test"
 KEY = "hk_test_SEEDED-KEY-never-in-a-log-0123456789"
 ENVIRONMENT = "production"
@@ -35,12 +37,17 @@ PRODUCT = "pd_arrt"
 #: The contract minors the handshake serves, as production served them on 2026-12-01.
 SERVED_CONTRACTS = ("1.11",)
 
-#: The retryable and refusing codes the contract lists, with their status, as a problem object carries them.
+#: The retryable and refusing codes the contract lists, with their status, as a problem object carries them. Where a row
+#: says that its class is not ours to know, it is served as the harder case: refused, and not called retryable.
 PROBLEMS = {
     "store_unavailable": (503, "dependency", True),
     "rate_limited": (429, "refusal", True),
     "invalid_field": (422, "caller", False),
     "idempotency_key_reused": (409, "caller", False),
+    #: A second attempt under a key whose first is still being answered. Its class is not ours to know.
+    "idempotency_in_flight": (409, "caller", False),
+    #: The product has used what it may for now. Its class is not ours to know.
+    "budget_exhausted": (429, "refusal", False),
     "unauthenticated": (401, "refusal", False),
     "reader_not_allowed": (403, "refusal", False),
     "not_found": (404, "caller", False),
@@ -74,6 +81,10 @@ class Heresay:
     #: What the next calls to a path meet, in order: a code from `PROBLEMS`,
     #: "unreachable" (no answer), or "lost" (kept, and its answer never arrives).
     failing: dict[str, list[str]] = field(default_factory=dict)
+    #: The `Retry-After` its refusals carry, as the header is written, or None for none.
+    retry_after: str | None = None
+    #: Every wait the client made inside a call, in seconds, none of them waited out.
+    slept: list[float] = field(default_factory=list)
     #: The ids it gives start with this, so a reset store's ids differ.
     generation: str = "a"
     _keys: dict[str, tuple[str, str, dict[str, Any]]] = field(default_factory=dict)
@@ -87,14 +98,15 @@ class Heresay:
         self.generation = chr(ord(self.generation) + 1)
 
     def client(self, *, key: str = KEY, environment: str = ENVIRONMENT) -> HeresayClient:
-        async def no_wait(_: float) -> None:
-            return None
+        async def no_wait(seconds: float) -> None:
+            self.slept.append(seconds)
 
         return HeresayClient(
             URL,
             key,
             environment=environment,
             http=httpx.AsyncClient(transport=httpx.MockTransport(self.handle)),
+            retry=CLIENT_RETRIES,
             sleep=no_wait,
             jitter_draw=lambda: 0.0,
         )
@@ -134,7 +146,8 @@ class Heresay:
         }
         if path is not None:
             body["errors"] = [{"path": path, "code": code}]
-        return httpx.Response(status, json=body)
+        headers = {} if self.retry_after is None else {"retry-after": self.retry_after}
+        return httpx.Response(status, json=body, headers=headers)
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path

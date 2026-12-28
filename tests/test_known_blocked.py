@@ -10,6 +10,7 @@ the server image's test stage carries only some repository-root files, and this 
 a root governance test, which runs from a checkout, not from that image.
 """
 
+import ast
 import importlib.util
 import json
 import pathlib
@@ -26,14 +27,17 @@ spec = importlib.util.spec_from_file_location("known_blocked", SCRIPTS / "known_
 known_blocked = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(known_blocked)
 
-#: The day the first rows were written, from the owner's ruling. The real file is checked as of
-#: this day, not today: a row that has since expired is the judge's finding, not a failing test.
-#: A row written later is held to a limit counted from here, stricter than the rule and never looser.
+#: The day the first rows were written, from the owner's ruling, which the fixture rows below are checked as of.
 WRITTEN = date(2026, 11, 19)
+
+#: The day the real rows were last renewed, which is the day they are checked as of. Renewing a row means measuring
+#: the probe again and moving this date with the new expiry, so the sixty-day limit is held to the day of the
+#: measurement and a renewal cannot reach past it. The fixture rows below keep `WRITTEN`: they are not the file's.
+RENEWED = date(2026, 12, 22)
 
 
 def test_the_rows_in_the_repository_all_hold_on_the_day_they_were_written():
-    rows, problems = known_blocked.check(known_blocked.BLOCKED_FILE, WRITTEN)
+    rows, problems = known_blocked.check(known_blocked.BLOCKED_FILE, RENEWED)
 
     assert problems == []
     assert len(rows) == 4
@@ -50,11 +54,14 @@ def test_every_row_names_a_probe_that_exists_in_the_live_suite():
 
 
 def test_no_row_is_more_than_sixty_days_past_the_day_it_was_written():
-    """The plan's `[DECISION]`: an expiry no more than 60 days out, so blocked cannot become permanent."""
-    rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, WRITTEN)
+    """The plan's `[DECISION]`: an expiry no more than 60 days out, so blocked cannot become permanent.
+
+    "Written" is the day the row was last written, which a renewal moves to the day of its new measurement (`RENEWED`).
+    """
+    rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, RENEWED)
 
     assert known_blocked.MAX_DAYS == 60
-    assert all(row.expires <= WRITTEN + timedelta(days=60) for row in rows)
+    assert all(row.expires <= RENEWED + timedelta(days=60) for row in rows)
 
 
 def test_every_row_names_the_issue_where_the_museums_refusals_are_worked():
@@ -62,14 +69,14 @@ def test_every_row_names_the_issue_where_the_museums_refusals_are_worked():
 
     #150 is the OpenRouter job, whose probes skip, and a row excuses only red.
     """
-    rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, WRITTEN)
+    rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, RENEWED)
 
     assert {row.issue for row in rows} == {110}
 
 
 def test_the_rows_are_the_probes_that_ask_the_art_institutes_image_host_and_each_is_intermittent():
     """The three the 2026-11-16 run failed (run 43902569784) and the 2026-11-23 run passed, and one red on 2026-11-30."""
-    rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, WRITTEN)
+    rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, RENEWED)
 
     assert sorted(row.test.split("::")[1] for row in rows) == sorted(
         [
@@ -84,16 +91,37 @@ def test_the_rows_are_the_probes_that_ask_the_art_institutes_image_host_and_each
 
 def test_every_row_cites_the_run_its_probe_was_red_in():
     """A row written before its probe was ever red excuses the first red, which is the one the probe is for."""
-    rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, WRITTEN)
+    rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, RENEWED)
 
     assert rows
     for row in rows:
         assert re.search(r"\brun \d{8,}\b", row.reason), row.test
 
 
+#: What a probe calls to put the refusing body in its failure message, by the name each live module gives it.
+BODY_PRINTERS = {"_says", "_preview_of", "_what_the_image_host_says"}
+
+
+def test_every_row_that_says_a_refused_probe_prints_the_refusing_body_names_a_probe_that_does():
+    """The reason's own claim, held by the probe's source: the sentence outlives a probe that stops printing the body.
+
+    Re-break: take the call out of any one of the four probes and its row fails here, by name.
+    """
+    rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, RENEWED)
+
+    claiming = [row for row in rows if "prints the refusing body" in row.reason]
+    assert claiming, "no row makes the claim, so this test holds nothing"
+    for row in claiming:
+        path, function = row.test.split("::")
+        module = ast.parse((ROOT / "arrt" / path).read_text(encoding="utf-8"))
+        probe = next(node for node in ast.walk(module) if isinstance(node, ast.FunctionDef) and node.name == function)
+        called = {node.func.id for node in ast.walk(probe) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+        assert called & BODY_PRINTERS, f"{row.test} is said to print the refusing body and calls none of {sorted(BODY_PRINTERS)}"
+
+
 def test_a_reason_never_states_a_cause_the_record_does_not():
     """Where the cause is unestablished the reason says so, so a guess cannot get into the file unmarked."""
-    rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, WRITTEN)
+    rows, _ = known_blocked.check(known_blocked.BLOCKED_FILE, RENEWED)
 
     for row in rows:
         assert "not established" in row.reason or "inference" in row.reason, row.test

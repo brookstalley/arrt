@@ -13,7 +13,7 @@
  */
 
 import { api } from "./api.js";
-import { heldPicture, named, reviewMark, statePicture, topicKinds, topicName, workState } from "./registry.js";
+import { heldPicture, markInOption, named, namedOne, reviewMark, statePicture, topicKinds, topicName } from "./registry.js";
 import { el, fill } from "./render.js";
 import { go, goWithParams, openedFrom } from "./router.js";
 import { state } from "./state.js";
@@ -36,7 +36,7 @@ const SUGGESTIONS = 6;
 
 /* How many artists the dropdown offers, above the works. Few, because a name
  * typed in full matches one, and a fragment that matches many is better served
- * by Library › Artists than by a long list here. */
+ * by Collection › Artists than by a long list here. */
 const ARTISTS_SHOWN = 3;
 
 /* Wait this long after the last keystroke before asking, so typing a word asks
@@ -48,7 +48,7 @@ const PAUSE_MS = 200;
 const THEMES_SHOWN = 3;
 
 /* How many of the library's topics the dropdown offers, matched by name, and
- * how many of Wikidata's. Library › Topics lists them all. */
+ * how many of Wikidata's. Discover › Topics lists them all. */
 const TOPICS_SHOWN = 3;
 
 /* Fewer letters than this and the registry is not asked: the server's own floor,
@@ -76,7 +76,7 @@ function askAnswers() {
  * A server with no registry is said in the household's words here, whatever
  * the server's own sentence says: the setting it names is the operator's, on
  * Sources and Status, and not the dropdown's to read out. */
-const WIKIDATA_OFF = "Wikidata is not set up on this server, so only your library is searched.";
+const WIKIDATA_OFF = "Wikidata is not set up on this server, so only your collection is searched.";
 function unsaidOf(answer) {
   if (!answer) return null;
   return answer.state === "not_configured" ? WIKIDATA_OFF : answer.note || null;
@@ -86,6 +86,10 @@ function unsaidOf(answer) {
 export function fold(text) {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
+
+/* What the dropdown's two halves are called. */
+const YOURS = "In your collection";
+const ELSEWHERE = "Everywhere else";
 
 /* The dropdown under the search box: Sonarr's two groups, in Arrt's words.
  *
@@ -98,13 +102,13 @@ export function fold(text) {
  * **Enter with nothing highlighted opens the Search results page** for the
  * query (the owner, 2026-10-06). Not the first match, as Sonarr does, because an
  * artist or a movement matches many works where a series title matches one; and
- * no longer Artworks filtered to the query, as ruled on 2026-09-30, because
- * Artworks lists only what is held, so a search for a work not held found
+ * no longer Works filtered to the query, as ruled on 2026-09-30, because
+ * Works lists only what is held, so a search for a work not held found
  * nothing there and offered no way on.
  *
- * **Held, then Not held**, as the results page groups them. Held is the
+ * **What is in the collection, then everywhere else.** The first half is the
  * library's artists, works, topics and themes, and any of Wikidata's matches the
- * library holds that its own rows do not show; Not held is the rest of
+ * library holds that its own rows do not show; the second is the rest of
  * Wikidata's (ruling 2, one world). Wikidata's rows arrive after the library's,
  * which never wait for them, and the artists and works never wait for the
  * topics either, each search painting when it answers, with *Asking Wikidata…*
@@ -114,8 +118,8 @@ export function fold(text) {
  *
  * An ARIA combobox: the input keeps focus, arrow keys move
  * `aria-activedescendant` through the options, Escape closes the list. A listbox
- * cannot nest groups, so each group's name carries its half ("Held: artists",
- * "Not held: works") and the half's own heading is drawn for the eye only. */
+ * cannot nest groups, so each group's name carries its half ("In your
+ * collection: artists") and the half's own heading is drawn for the eye only. */
 function installSuggestions(field) {
   // Its own class name, so no other block on a page that happens to be called
   // `.suggestions` takes the dropdown's absolute positioning.
@@ -269,7 +273,7 @@ function installSuggestions(field) {
     const notHeldTopics = theirTopics.map(registryTopic("suggestion-registry-topic"));
     // Ask, with the words filled in and nothing started: asking for something
     // in words is a paid search, started only from its own page beside its price.
-    const ask = option("suggestion-ask", `Ask about “${query}”`, () => go("discover", null, { term: query }));
+    const ask = option("suggestion-ask", `Ask about “${query}”`, () => go("ask", null, { term: query }));
     // The dropdown's last row: every match on a page of its own, as Enter is.
     const everything = option("suggestion-all-results", `All results for “${query}”`, () => go("search", null, { ...openedFrom("search"), q: query }));
     options = [
@@ -285,15 +289,15 @@ function installSuggestions(field) {
     ];
 
     const heldGroups = [
-      ...(heldArtists.length ? [group("suggestions-held-artists", "artists", heldArtists, "Held")] : []),
-      ...(heldWorks.length ? [group("suggestions-held-works", "works", heldWorks, "Held")] : []),
-      ...(heldTopics.length ? [group("suggestions-held-topics", "topics", heldTopics, "Held")] : []),
-      ...(heldThemes.length ? [group("suggestions-held-themes", "themes", heldThemes, "Held")] : []),
+      ...(heldArtists.length ? [group("suggestions-held-artists", "artists", heldArtists, YOURS)] : []),
+      ...(heldWorks.length ? [group("suggestions-held-works", "works", heldWorks, YOURS)] : []),
+      ...(heldTopics.length ? [group("suggestions-held-topics", "topics", heldTopics, YOURS)] : []),
+      ...(heldThemes.length ? [group("suggestions-held-themes", "themes", heldThemes, YOURS)] : []),
     ];
     const notHeldGroups = [
-      ...(notHeldArtists.length ? [group("suggestions-registry-artists", "artists", notHeldArtists, "Not held")] : []),
-      ...(notHeldWorks.length ? [group("suggestions-registry-works", "works", notHeldWorks, "Not held")] : []),
-      ...(notHeldTopics.length ? [group("suggestions-registry-topics", "topics", notHeldTopics, "Not held")] : []),
+      ...(notHeldArtists.length ? [group("suggestions-registry-artists", "artists", notHeldArtists, ELSEWHERE)] : []),
+      ...(notHeldWorks.length ? [group("suggestions-registry-works", "works", notHeldWorks, ELSEWHERE)] : []),
+      ...(notHeldTopics.length ? [group("suggestions-registry-topics", "topics", notHeldTopics, ELSEWHERE)] : []),
     ];
     // A lookup that failed is not a library with no matches, and must not read as
     // one: the row below it spends money, on a work the curator may already own.
@@ -302,11 +306,11 @@ function installSuggestions(field) {
           el("li", {
             role: "presentation",
             class: "search-suggestions-note",
-            text: "Your library could not be searched just now.",
+            text: "Your collection could not be searched just now.",
           }),
         ]
       : [];
-    const nothingHeld = !failed && !heldGroups.length ? [none("Nothing you hold matches.")] : [];
+    const nothingHeld = !failed && !heldGroups.length ? [none("Nothing in your collection matches.")] : [];
     // Wikidata off or down is said, once, where its rows would be: a library
     // that matched nothing must not read as everything having been searched.
     // One note however many of Wikidata's searches could not be made: the
@@ -324,13 +328,13 @@ function installSuggestions(field) {
       : [];
     const nothingMore = wikidata && !waiting && !unsaid && !notHeldGroups.length ? [none("Wikidata has nothing more.")] : [];
     fill(list,
-      heading("Held"),
+      heading(YOURS),
       ...unsearched,
       ...heldGroups,
       ...nothingHeld,
       // Not drawn at all when Wikidata is not asked, below its three letters:
       // there is nothing it could say.
-      ...(wikidata ? [heading("Not held"), ...notHeldGroups, ...registryNote, ...asking, ...nothingMore] : []),
+      ...(wikidata ? [heading(ELSEWHERE), ...notHeldGroups, ...registryNote, ...asking, ...nothingMore] : []),
       // Named for the page the row opens, as Sonarr names its group "Add New
       // Series" for its page. Here that page is Ask (ruling 3).
       ...(canAsk ? [group("suggestions-ask", "Ask", [ask])] : []),
@@ -472,8 +476,14 @@ export function installSearch() {
     event.preventDefault();
     dismiss();
     const query = field.value.trim();
+    // Nothing to look for yet: whoever pressed it is asking for the field, and a
+    // page of results for no words would be no answer.
+    if (!query) {
+      field.focus();
+      return;
+    }
     // The results page, held and not held, returning to the page the search
-    // was made from. Artworks' filters do not follow it: that page lists only
+    // was made from. Works' filters do not follow it: that page lists only
     // what is held, and the results page has no rails to carry them.
     go("search", null, { ...openedFrom("search"), q: query });
   });
@@ -481,7 +491,7 @@ export function installSearch() {
 
 /* The way out of a search, offered where the emptiness is. Written here beside
  * the affordance it undoes rather than in the screen, so the two cannot come to
- * disagree about what clearing a search means. An act on the Artworks page it
+ * disagree about what clearing a search means. An act on the Works page it
  * sits on, as a filter's own control is, so a button. */
 export function clearSearchLink(text = "Clear the search") {
   return el("button", {
@@ -493,14 +503,14 @@ export function clearSearchLink(text = "Clear the search") {
 }
 
 /* A registry artist as a row: the name and the years that tell two apart. No
- * mark: the group it is in, Held or Not held, already says, as the library's
- * own artist rows beside it never carried one. */
+ * mark: the half it is in already says, as the library's own artist rows beside
+ * it never carried one. */
 function registryPersonRow(person) {
   const years = person.born || person.died ? ` (${person.born || "?"}–${person.died || ""})` : "";
   // Waiting for review is said, as the group cannot say it: a run proposed a
   // work of theirs and nobody has judged it.
   const waiting = !person.artist_id && person.in_review ? reviewMark(person.in_review, { inOption: true }) : null;
-  return [`${named(person.name, person.qid)}${years} — artist`, waiting];
+  return [`${namedOne(person.name, person.qid)}${years} — artist`, waiting];
 }
 
 /* A registry topic as a row: its name, its kinds, and Wikidata's description,
@@ -512,9 +522,9 @@ function registryTopicRow(topic) {
   ];
 }
 
-/* A registry work as a row: title, maker, and its state as every badge here
- * carries one, glyph and word and colour (`accessibility-spec.md`). */
+/* A registry work as a row: its picture, title and maker, and a mark only where
+ * something has happened to it that its half does not say. */
 function registryWorkRow(work) {
-  const maker = work.creator ? ` — ${named(work.creator.name, work.creator.qid)}` : "";
-  return [statePicture(work), `${named(work.title, work.qid)}${maker}`, workState(work, { opens: false, grouped: true, inOption: true, picture: false })];
+  const maker = work.creator ? ` — ${namedOne(work.creator.name, work.creator.qid)}` : "";
+  return [statePicture(work), `${named(work.title, work.qid)}${maker}`, markInOption(work)];
 }

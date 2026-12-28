@@ -22,7 +22,7 @@ from arrt.library.services.quality import QualityProfile
 from arrt.library.sources import FetchLocator, LocatorKind, SourceContext, SourceParts, yale
 from arrt.library.sources.yale import PLUGIN, ObjectRef, YaleFinder, YaleReader, claims, object_ref
 from arrt.persistence.discovery_records import UnresolvedReason
-from arrt.persistence.records import AcquisitionMethod, RightsStatus
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "yale"
 
@@ -595,3 +595,19 @@ def test_the_plugin_never_declines_and_finds_only_with_a_registry():
     assert with_registry.finder.provider == "yale"
     assert with_registry.reader is not None
     assert PLUGIN.claims is claims
+
+
+# -- what the record says of the work --------------------------------------------------------
+
+
+def test_the_image_carries_what_its_manifest_says_of_the_work():
+    (image,) = find(NIGHT_CAFE_PAGE)
+
+    assert image.facts == RecordFacts(
+        date="1888",
+        medium="Oil on canvas",
+        dimensions="28 1/2 × 36 1/4 in. (72.4 × 92.1 cm)",
+        nationality="Dutch",
+        born=1853,
+        died=1890,
+    )

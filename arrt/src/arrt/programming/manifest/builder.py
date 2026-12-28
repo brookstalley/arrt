@@ -121,6 +121,10 @@ class ManifestBuild:
     #: The slot length the schedule gives each work.
     rotation_interval_seconds: int
     shuffle: bool
+    #: Whether somebody has put the theme in an order, which a wall that plays
+    #: shuffled does not follow. Said by a surface, and never acted on here:
+    #: whether a wall shuffles is the wall's own setting.
+    arranged: bool = False
 
     @property
     def considered(self) -> int:

@@ -33,6 +33,7 @@ import httpx
 import pytest
 
 from arrt.library.acquisition.dezoomify import JPEG_TILES_NAME, TileOutcome, tile_fetch
+from arrt.library.discovery.images import ImageSearchFailure
 from arrt.library.sources import jpeg_tiles
 from arrt.library.sources.artic import ArticReader
 
@@ -66,6 +67,19 @@ def _fetch(tmp_path, name="work.jpg", url=INFO_JSON, user_agent=USER_AGENT, **kw
         timeout_seconds=180,
         **kwargs,
     )
+
+
+def _what_the_image_host_says() -> str:
+    """The Art Institute's `info.json` for the probe's work, asked plainly: its status, content type and the start of its body.
+
+    The reader reports a refusal by its status alone, which does not say whether the host refused this network outright or
+    challenged the caller; the body does.
+    """
+    header = {"AIC-User-Agent": USER_AGENT}
+    record = httpx.get(ARTIC_OBJECT, headers=header, timeout=20.0).json()
+    service = f"{record['config']['iiif_url'].rstrip('/')}/{record['data']['image_id']}"
+    asked = httpx.get(f"{service}/info.json", headers=header, timeout=20.0)
+    return f"{service}/info.json answers HTTP {asked.status_code} ({asked.headers.get('content-type')}): {asked.text[:600]!r}"
 
 
 def _cached_tiles(tmp_path):
@@ -135,7 +149,10 @@ def test_the_binary_asks_for_jpeg_when_it_is_handed_the_document_arrt_writes(tmp
 def test_the_art_institutes_tiles_are_fetched_as_jpeg_through_its_reader(tmp_path):
     # The product's whole path to a museum that refuses the PNG it lists: its
     # reader's answer, handed to the wrapper, ending in an image of every tile.
-    locator = ArticReader(user_agent=USER_AGENT).read(ARTIC_OBJECT)
+    try:
+        locator = ArticReader(user_agent=USER_AGENT).read(ARTIC_OBJECT)
+    except ImageSearchFailure as failure:
+        pytest.fail(f"{failure}. Asked again, {_what_the_image_host_says()}")
     result = _fetch(
         tmp_path,
         url=locator.url,

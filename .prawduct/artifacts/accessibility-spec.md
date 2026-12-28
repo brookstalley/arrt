@@ -67,16 +67,17 @@ decision to record rather than something to sync the prose to.
 
    **Status:** in-transition. The panel conforms as built. No caption surface
    exists yet, and the norm binds the Player chunk that builds one. **Tracking
-   ref:** #217 (caption mode for a wall with no panel, filed 2026-10-05), under
+   ref:** brookstalley/arrt-player#55 (caption mode for a wall with no panel; filed here as #217 on 2026-10-05
+   and moved to the Player's repository on 2026-12-22, because the caption is the Player's to draw), under
    `re-architecture.md` § Player outputs (wave 6+). Since 2026-10-02 an HDMI wall
    shows no label at all, which conforms but brings the caption surface nearer. **Retroactivity:**
    none needed: the only built surface already conforms.
 
    **Stopgap:** recorded 2026-11-18, expires 2027-01-17. `[DECISION: the transition
-   stands still while #217 waits on design, and no caption surface is built in the
+   stands still while caption mode (then #217, now brookstalley/arrt-player#55) waits on design, and no caption surface is built in the
    meantime | the norm's why, a reader at standing distance, is not at risk while
    no surface but the conforming panel exists; the risk is a caption built without
-   the floor, and this bound brings #217 back before anyone is likely to build one |
+   the floor, and this bound brings caption mode back before anyone is likely to build one |
    the owner ruled on 2026-11-18 (owner-rulings.md); user can veto/override]`
 2. **WCAG 2.1 AA on the curation browser, and colour is never the sole carrier of
    state.** Ratified; the decision it implements is
@@ -726,7 +727,12 @@ tier against a 1382 px measure: `O'KEEFFE, Georgia` 1290 and `KANDINSKY, Vasily`
 1323 hold one line; `WRIGHT, Frank Lloyd` 1422 and `KATSUSHIKA, Hokusai` 1531 take
 the break. Every biography line fits at the floor with room to spare —
 `Japanese, 1760–1849` 993, `American, 1887–1986` 1015 — with one exception, which
-is the next entry.
+is the next entry. The corpus's real worst cases, `wright-panels` (the longest
+title the wall's catalogue sends, and its longest stored dimensions, two lines, as
+they are sent) and `multi-line` (a line break
+inside a field), are not among the records any figure in this section was taken
+against (`player-contract.md` § The manifest's label); taking them is Arrt
+Player's, on the panel's machine.
 
 **Measure at the wall, not at a workstation.** The numbers in the paragraphs above
 this amendment were taken through Pango on a development Mac, and the wall
@@ -969,17 +975,16 @@ drop it. **The paragraph this replaced reasoned to the same conclusion by
 arithmetic against a 131 px figure**, and is not kept, because the measurement it
 was standing in for now exists.
 
-**The field exists and nothing writes to it yet, which is stated here rather than
-discovered later.** 13B-3 added `commentary` to the work, carried it through the
-manifest and made the panel read it — but works enter this catalogue only by
-seeding and, later, by acquisition, and neither has a commentary to supply: the
-2024 index carries the holding institution's `description`, which is paragraphs
-long and is emphatically not this. So every work on the wall today has a null
-commentary and the line simply does not appear. A writer for it belongs to the
-curation surface, which has no plan yet; building one here would have been a
-requirement nobody stated. **What the field buys before it has a writer** is that
-the panel's last-and-first-dropped candidate exists for 13B-4 to model against,
-rather than being added after the fill rule was tuned without it.
+**The curator writes it, on the Work page.** 13B-3 added `commentary` to the
+work, carried it through the manifest and made the panel read it; works enter this
+catalogue only by seeding and by acquisition, and neither has a commentary to
+supply (the 2024 index carries the holding institution's `description`, which is
+paragraphs long and is emphatically not this). Its writer is the Work page's
+*Edit…*: one labelled field, *Commentary*, with a help line saying it is one
+sentence read from across the room and the line a small label leaves off first,
+and a count of its characters against the server's cap of 280, which says in
+words, not only in colour, when the text is too long to save. A work with none
+carries a null commentary and the line does not appear.
 
 ### The four provisional numbers, and what became of them
 
@@ -1069,7 +1074,7 @@ display without a panel must not read as a broken one.
 > **Landed (wave 4g, 2026-10-10).** The television's geometry left the catalogue:
 > the `tv_display` rendition is gone, the server reads no `TV_PANEL_*`, and each
 > Player composes its own mat. **Still open:** a caption in the mat, which the
-> mat's sizing has to serve, is #217 (Player work, wave 6+).
+> mat's sizing has to serve, is brookstalley/arrt-player#55 (Player work, wave 6+).
 
 ### The panel has no brightness control, and that is why the rest of this matters
 
@@ -1121,9 +1126,11 @@ caught or would catch:
 
 > **Consequence, from `design-direction.md` § Direction:** a new colour token is
 > not "added" until this test covers it, and it must land inside the asserted scan
-> scope. The revised palettes are the live example — they exist only in
-> `prototypes/curation-ia-prototype.html`, which the test does not read, so every
-> revised colour is currently **hand-checked and ungoverned**.
+> scope. The revised palettes were the first case: while they lived only in
+> `prototypes/curation-ia-prototype.html`, which the test does not read, every
+> revised colour was hand-checked and ungoverned. They landed in `app.css` on
+> 2026-08-12, and the test has read them since (`design-direction.md` § Direction,
+> Retroactivity).
 
 ### Colour is never the sole carrier of state
 
@@ -1164,32 +1171,38 @@ convenient".
 - **A navigation lands at the top of the screen it opens, with focus on the
   view and the page not scrolled by the focus** (`preventScroll`). **Back returns
   to where the page it went back to was scrolled, with focus on the link that was
-  followed** — card 20 of Artworks, not the top of the grid. A screen's own *← …*
+  followed** — card 20 of Works, not the top of the grid. The link is where in the
+  window it was, and is kept there while what is over it is still arriving, which
+  stops at the first thing a person does; the focus is never taken from somebody who
+  has moved it since the page began to be drawn *(2026-12-24)*. A screen's own *← …*
   link is Back when the entry behind is the screen it names. Pinned by
-  `arrt/tests/browser/test_navigation.py` (`core/router.js`, `rememberPlace`).
+  `arrt/tests/browser/test_navigation.py` and `test_going_back.py`
+  (`core/returning.js`).
   **The view draws no focus ring of its own** *(2026-11-08)*: it is where the
   keyboard starts, not a control, and its ring boxed the whole page whenever a
   browser counted the script's focus as visible (Safari on an iPad did). The
   control the next Tab reaches draws its ring as every control does. Pinned by
   the same file (`app.css`, `#view:focus`).
 - **Every page has its own title and its own `h1`.** `document.title` is the
-  page's name and the product's ("Artworks - Arrt"), and a detail page's is the
+  page's name and the product's ("Works - Arrt"), and a detail page's is the
   thing it shows ("Nighthawks - Arrt"); the screen's heading is the document's
-  only `h1`, and the product name in the top bar is not a heading. Section
+  only `h1`, and the product name in the masthead is not a heading. Section
   headings sit one rank under it. Pinned per route, from the route table, by
   the same file.
 - **Navigation is a link and an act is a button** (`information-architecture.md`
   § Direction), so a screen reader announces "link" for what moves the reader
   and "button" for what does something.
 - **A change of state on the screen already showing keeps the keyboard where it
-  was.** A facet or a theme in Artworks' rail repaints the rail; the control
+  was.** A facet or a theme in Works' rail repaints the rail; the control
   carries `data-focus-key` and the router focuses its successor in the new
   paint, rather than the view's top (`core/router.js`, `focusKey`). *(2026-10-07,
   #280.)*
-- **A card is one Tab stop to its work.** On Overview the title is the link and
-  the picture, which opens the same page, is out of the Tab order and hidden
-  from assistive technology; on Posters the picture is the tile's only way in
-  and keeps its stop. **A card's picture draws its focus ring inside itself**,
+- **A picture is one Tab stop to its work, whatever way of seeing it is hung in**
+  *(2026-12-24)*. Hung, True scale, By year and By colour make the picture and its
+  caption one link; List's is the title. On a card (an artist's poster, a topic's list,
+  an Ask reply's) the title is the link and the picture, which opens the same page, is
+  out of the Tab order and hidden from assistive technology. **A card's picture draws
+  its focus ring inside itself**,
   because the card clips anything drawn outside it: a ring in `--focus` with a
   band of the card's ground within it, painted above the picture. *(2026-10-07,
   #280.)*
@@ -1203,14 +1216,19 @@ convenient".
   *(2026-10-07, #280.)*
 - **Checkboxes are 18 px and placeholders use the muted text token**, not the
   browser's 13 px box and 3.7:1 grey. *(2026-10-07, #280.)*
-- **The sidebar is a `nav` landmark labelled "Sections"**, and exactly one of its
-  links carries `aria-current="page"`: the page's own link, never its section's
-  as well. Below 40rem it is a drawer behind a menu button with
+- **Exactly one link on a listed page carries `aria-current="page"`**: the page's own,
+  never its section's as well. At the front the place above it carries
+  `aria-current="true"`, the current one of a set and not the page; a work, which is
+  on no line, has its place marked so and no link claims to be it. Pinned by
+  `arrt/tests/browser/test_the_masthead.py`.
+- **Behind *Manage* the sidebar is a `nav` landmark labelled "Sections".** Below 40rem
+  it is a drawer behind a menu button with
   `aria-expanded`. Opening the drawer moves focus into it, Escape closes it, and
   focus returns to the button.
 - **The System badge is a number, so the System link's name carries the words**:
   *"System: 2 problems"*, or *"System: all well"* when there is no badge. The
-  top-bar indicator keeps its visible word beside it (glyph + word + colour).
+  masthead's indicator keeps its visible word beside it (glyph + word + colour), and
+  at the front of the house shows nothing at all while all is well.
 - `:focus-visible` draws a 2px outline at 2px offset (the view excepted, above), in a `--focus` token whose
   contrast against the surfaces it appears on is one of the pairs the token test
   computes. Focus visibility is therefore not a matter of care.
@@ -1242,7 +1260,7 @@ rewritten with content it already holds.** The review view repaints its re-searc
 offer only when a work's *membership* of the waiting set moved, not merely when a
 verdict changed, because rewriting a live region re-announces it — a curator
 working by screen reader would otherwise hear the whole offer read out again for a
-verdict that did not concern it. The top bar's status indicator, read again on every
+verdict that did not concern it. The masthead's status indicator, read again on every
 navigation, is written only when its state or words change (`core/status.js`;
 2026-10-07, #280), where it had re-announced "Well" on every page.
 
@@ -1318,6 +1336,10 @@ when it is wrong:
   than a coincidence of it, and a link in a consequence or a relaid-out button row
   would break the coincidence silently. Same disposition `MEASURE_EM` carries
   above.
+- **The sheet of walls (`core/wallsheet.js`) starts on the first wall instead**
+  *(second walk, 2026-12-24)*. It asks nothing: hanging is what it was opened for,
+  one press puts back what was there, and Escape leaves. A key still held from the
+  press that opened it hangs nothing, and the ring round the wall is drawn whole.
 - **Focus restoration on close is inherited and unasserted.** The browser returns
   focus to whatever held it before `showModal()`, and the dialog is removed in the
   `close` handler — after that restoration, which is the ordering that makes it
@@ -1352,10 +1374,10 @@ descriptions of it.
 | Requirement | Why it is not automatic |
 |---|---|
 | Every new live region announces without moving focus, and is not rewritten unchanged | The client has exactly one `role="status"` region today and no `aria-live` anywhere. The IA adds at least three |
-| Contact-sheet metadata is available on **focus**, not only on hover | The IA's default density above a few hundred works puts metadata on hover. Hover-only metadata does not exist for a keyboard. *(2026-11-19: Posters now print each tile's title and artist beneath it, so no metadata is hover-only there, or on a phone, which has no hover; the requirement stays for any metadata that is revealed.)* |
+| Contact-sheet metadata is available on **focus**, not only on hover | The IA's default density above a few hundred works puts metadata on hover. Hover-only metadata does not exist for a keyboard. *(2026-12-24: none of the five ways of seeing Works, Hung, True scale, By year, By colour and List, puts anything on hover: each prints title and artist, under the picture or in the row. The requirement stays for any metadata that is revealed.)* |
 | A zero-count facet option is **disabled and still perceivable**, with its count in the accessible name | Disabled controls are skipped by the tab sequence, so a count that lives only in adjacent text is a count a screen-reader user never hears. The IA's rule is disabled-not-hidden precisely so the vocabulary does not appear to shrink |
 | The masthead compresses without overflowing, and no element loses its word | Five non-wrapping tabs already overflow a 375px viewport, and the prototype reproduced the same failure at tablet width the moment the status label grew |
-| Skeletons occupy the final geometry | A grid that reflows as images arrive is a vestibular and cognitive cost as well as an aesthetic one, and the built client has already shipped that bug |
+| What stands in while a page waits occupies the final geometry | A grid that reflows as images arrive is a vestibular and cognitive cost as well as an aesthetic one, and the built client has already shipped that bug |
 | Every screen and consequential state is addressable | Back and escape are then the browser's, natively, rather than reimplemented — which is the accessible behaviour by default |
 
 ### Touch targets
@@ -1376,10 +1398,10 @@ small window on a desktop still has a mouse, so viewport width is the wrong sign
 ### Reduced motion
 
 **Practised.** `@media (prefers-reduced-motion: reduce)` sets every transition and
-animation to none. It covers the skeleton pulse, which is the product's only
-ambient animation — there is deliberately almost no motion here: opacity on
-hover-revealed metadata, width on a progress bar, and nothing else. No screen
-transitions and no entrance animation on a grid of paintings.
+animation to none. There is deliberately almost no motion here, and nothing moves
+by itself while a page waits: what may move is listed in `design-direction.md`
+§ Motion & Transitions. No screen transitions and no entrance animation on a wall
+of paintings.
 
 ### Two platform conventions are deliberately refused
 

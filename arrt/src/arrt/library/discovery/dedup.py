@@ -21,7 +21,11 @@ what they recovered:
 - *An alternate or translated title in parentheses.* `Coquelicots` appeared as
   `(Poppies)`, `(Poppy Field)` and `(The Poppies)` across four runs.
 - *A parenthesised alias on the artist.* `El Greco (Domenikos Theotokopoulos)`
-  and `El Greco` are one painter.
+  and `El Greco` are one painter. An attribution qualifier in that place is not
+  an alias: `John Constable (after)` is a copy, and keys apart from him.
+- *Honours at the ends of an artist's name*, seen in holders' records rather
+  than in proposals: Tate's `Gillian Ayres CBE RA`, NGA's `Sir Muirhead Bone`.
+  An honour cannot make two people one, so it leaves the key.
 
 **A rule for bilingual `Original / English` compounds was written and then
 removed**, and the reason is the discipline this module exists to hold. That form
@@ -196,8 +200,119 @@ _TRAILING_CLAUSE = re.compile(r",?\s*(?:from the series|also known as)\s.*$", re
 _TRAILING_WORD_PAREN = re.compile(r"\s*\(\s*[^()0-9]*\s*\)\s*$")
 
 #: Any trailing parenthetical, used only on the artist half, where a parenthesis
-#: is an alias rather than a way of telling two works apart.
-_TRAILING_PAREN = re.compile(r"\s*\([^()]*\)\s*$")
+#: is an alias rather than a way of telling two works apart, unless it is an
+#: attribution qualifier (below).
+_TRAILING_PAREN = re.compile(r"\s*\(([^()]*)\)\s*$")
+
+#: What a holder writes to say a work is not certainly the named artist's own:
+#: a copy, a follower's, the workshop's. A closed list, because each entry
+#: refuses images: Art UK writes "John Constable (after)", Yale "copy after:",
+#: Getty "and workshop", the Rijksmuseum "attributed to".
+ATTRIBUTION_QUALIFIERS: tuple[str, ...] = (
+    "copy after",
+    "after",
+    "attributed to",
+    "circle of",
+    "follower of",
+    "school of",
+    "studio of",
+    "workshop of",
+    "style of",
+    "manner of",
+    "and workshop",
+)
+
+#: A parenthesis's words beginning with a qualifier, as whole words and in any
+#: case. "(after Rubens)" counts as well as "(after)": what follows the qualifier
+#: names whom the work is after, and taking the parenthesis for an alias would
+#: still key the copy as the master's.
+_QUALIFIER = re.compile(
+    r"^\s*(?:" + "|".join(r"\s+".join(map(re.escape, phrase.split())) for phrase in ATTRIBUTION_QUALIFIERS) + r")\b",
+    re.IGNORECASE,
+)
+
+#: Honours a holder writes before a name, matched as written. Lord is not one:
+#: for some it is the name they are known by ("Lord Leighton"), and taken off
+#: it would leave one token to identify him.
+_LEADING_HONOURS = frozenset({"Sir", "Dame"})
+
+#: The fewest tokens a name keeps once its honours are taken. One would be a
+#: lone surname, too little to key a person by.
+_FEWEST_NAME_TOKENS = 2
+
+#: Letters a holder writes after a British name: the orders, the royal
+#: academies and societies, the orders of the empire and the Victorian order.
+#: Matched in capitals only, so a surname such as "Om" or "Ra" is never taken
+#: for one. Closed, because each entry is a token the key throws away.
+_POST_NOMINALS = frozenset(
+    {"OM", "CH", "RA", "PRA", "ARA", "RSA", "PRSA", "RWS", "RE", "RBA", "ROI"}
+    | {"CBE", "OBE", "MBE", "KBE", "DBE", "GBE", "KCVO", "CVO", "LVO"}
+)
+
+#: What a holder writes between a print's maker and the artist whose design it
+#: copies: "Robert Havell after John James Audubon".
+_AFTER = re.compile(r"\s+after\s+", re.IGNORECASE)
+
+#: What a holder writes between the makers it credits.
+_MAKER_SEPARATOR = re.compile(r"\s*(?:[,;&]|\band\b)\s*")
+
+#: What a part of a holder's credit can be that is not a person's name, matched
+#: against the whole part, in any case: an attribution qualifier, a generation
+#: ("Hans Holbein, The Younger" names which Holbein) or a dynasty's numeral.
+#: Each makes the credit read whole, because the name beside it, taken alone,
+#: could be another member of the family. A name with its generation inside it
+#: ("Jan Brueghel the Elder") is a part of its own and is still a maker.
+NOT_A_PERSON: tuple[str, ...] = (
+    *ATTRIBUTION_QUALIFIERS,
+    "elder",
+    "younger",
+    "the elder",
+    "the younger",
+    "le jeune",
+    "l'ancien",
+    "il giovane",
+    "il vecchio",
+    "der ältere",
+    "der jüngere",
+    "d. ä.",
+    "d. j.",
+    "de oude",
+    "de jonge",
+    # Spanish's article is not one of `_ARTICLES`, so that "El Greco" stays a name.
+    "el viejo",
+    "el mozo",
+    "jr",
+    "jr.",
+    "junior",
+    "sr",
+    "sr.",
+    "senior",
+    "i",
+    "ii",
+    "iii",
+    "iv",
+    "v",
+    "vi",
+    "vii",
+    "viii",
+    "ix",
+    "x",
+)
+
+#: Articles that begin a part made of one more word, which is how a generation
+#: is written in the languages above ("Le Jeune", "de Oude"): that part is not a
+#: maker either. "Le Corbusier" takes this form too and is read whole with it, so
+#: compared whole, as a credit was before it was split.
+_ARTICLES = frozenset({"the", "le", "la", "l", "il", "der", "de"})
+
+#: Words that make a part a firm's name rather than a person's ("Tiffany
+#: Studios", "Gorham Manufacturing Company"), or say the holder knows no name
+#: ("Unknown Artist"), so the name beside it may not be the maker's.
+_NOT_A_NAME_WORDS = frozenset(
+    {"company", "co", "corporation", "corp", "inc", "ltd", "limited", "llc"}
+    | {"studio", "studios", "workshop", "workshops", "atelier", "manufactory", "manufacturing", "factory", "foundry"}
+    | {"unknown", "anonymous"}
+)
 
 #: Titles naming no work in particular. These are the one place dropping a
 #: parenthetical is dangerous rather than helpful: `Untitled (Composition
@@ -371,7 +486,7 @@ def artist_key(artist: str) -> str:
     "unattributed" rather than as a name that failed to match — the two lead to
     opposite decisions when judging whether a found work is the right one.
     """
-    return _normalise(_artist_alias(clean_name(artist)))
+    return _normalise(_without_honours(_artist_alias(clean_name(artist)) or ""))
 
 
 def artist_prefix(artist: str) -> str | None:
@@ -383,6 +498,82 @@ def artist_prefix(artist: str) -> str | None:
     """
     key = artist_key(artist)
     return f"{key}{_SEPARATOR}" if key else None
+
+
+def credited_makers(credit: str) -> tuple[str, ...]:
+    """The artist keys of the makers a holder's credit names, when it names more than one person; else none.
+
+    NGA writes a print as "Robert Havell after John James Audubon" and a joint
+    work as "Willem de Passe and Magdalena de Passe" or "Pierre Bonnard, Ambroise
+    Vollard (publisher)". Each names the maker inside a longer string, which keys
+    as nobody. This reads the makers out for the name comparison only: the stored
+    key is the whole credit's, as `artist_key` gives it.
+
+    **Read so that a copy is never taken for its master.** For "X after Y" only
+    X is a maker: Y is whose design X copied, and accepting Y is the copy an
+    attribution qualifier is kept in the key to refuse. Then the rest is split at
+    "and", "&", commas and semicolons, and a part carrying a parenthesis (a role:
+    publisher, printer) is dropped.
+
+    **A credit whose parts are not each a person's name is read whole, which
+    yields no makers**, so it is compared whole, as the stored key is: a credit
+    carrying an attribution qualifier anywhere ("Workshop of X and Y", "Jane Doe,
+    John Roe (attributed to)"), and one with a part that cannot be a name on its
+    own (`_names_a_person`). Those are the shapes a split would misread: "Holbein,
+    Hans" and "Bernd and Hilla Becher" are one person's name, "Hans Holbein, The
+    Younger" and "Hans Holbein, Active 1515-1543" name which Holbein, "Ambroise
+    Vollard, publisher" a role and "Louis Comfort Tiffany, Tiffany Studios" a firm.
+    Taken alone, the name beside such a part could be another person's.
+    """
+    cleaned = clean_name(credit)
+    if _carries_a_qualifier(cleaned):
+        return ()
+    cut = _AFTER.split(cleaned, maxsplit=1)
+    parts = [part.strip() for part in _MAKER_SEPARATOR.split(cut[0]) if part.strip()]
+    if len(cut) == 1 and len(parts) <= 1:
+        # One name, with nothing after it: the credit is the name, and the whole key compares it.
+        return ()
+    makers = [part for part in parts if "(" not in part]
+    keys = tuple(artist_key(maker) for maker in makers)
+    if not keys or not all(_names_a_person(maker, key) for key, maker in zip(keys, makers, strict=True)):
+        return ()
+    return keys
+
+
+def _names_a_person(part: str, key: str) -> bool:
+    """Whether one part of a split credit, keyed as `key`, can be a person's name on its own.
+
+    Two tokens at least, beginning with a capital, no digit (a date or a span
+    says which person, as a generation does), not a phrase of `NOT_A_PERSON`,
+    not an article and one word, and no word of a firm's name or of no one's.
+    """
+    tokens = key.split()
+    if len(tokens) < _FEWEST_NAME_TOKENS or not part[0].isupper() or any(char.isdigit() for char in part):
+        return False
+    if key in _NOT_A_PERSON_KEYS or (tokens[0] in _ARTICLES and len(tokens[1:]) == 1):
+        return False
+    return _NOT_A_NAME_WORDS.isdisjoint(tokens)
+
+
+def same_tokens_reordered(first: str, second: str) -> bool:
+    """Whether two artist keys hold the same tokens, in another order.
+
+    The Art Institute files a Japanese name family-name-first ("Funasaka
+    Yoshisuke") where a model writes it given-name-first, and a holder's comma
+    form ("Holbein, Hans") keys as a bare reversal once punctuation is dropped.
+    For the phase-2 comparison only, below an exact match: two painters can be
+    token-anagrams of each other, so the stored key stays ordered.
+    """
+    return bool(first) and first != second and sorted(first.split()) == sorted(second.split())
+
+
+def _carries_a_qualifier(credit: str) -> bool:
+    """Whether an attribution qualifier begins the credit, any part of it, or any parenthesis in it."""
+    pieces = [*_MAKER_SEPARATOR.split(credit), *re.findall(r"\(([^()]*)\)", credit)]
+    if any(_QUALIFIER.match(piece) for piece in pieces):
+        return True
+    words = f" {_normalise(credit)} "
+    return any(f" {phrase} " in words for phrase in ATTRIBUTION_QUALIFIERS if " " in phrase)
 
 
 def work_dedup_key(*, title: str, artist: str | None = None) -> str:
@@ -397,6 +588,15 @@ def work_dedup_key(*, title: str, artist: str | None = None) -> str:
     Composed from the two halves above rather than deriving its own, so a caller
     comparing halves and a caller comparing keys can never come to disagree about
     what makes two works the same one.
+
+    **The phase-2 comparison is deliberately looser than this key.** It also
+    accepts the artist's name with its tokens in another order
+    (`same_tokens_reordered`) and the artist as one of the makers a holder's
+    credit names (`credited_makers`), neither of which this key does. A match
+    there is one image offered to a curator, below an exact match, and can be
+    turned down. This key is what suppression reads, and a key that took "Wang
+    Li" for "Li Wang" would let a rejection of one painter silently withhold the
+    other's work, which nobody would ever see.
     """
     return f"{(artist_key(artist) if artist is not None else '') or _NO_ARTIST}{_SEPARATOR}{title_key(title)}"
 
@@ -438,13 +638,50 @@ def _artist_alias(artist: str | None) -> str | None:
     """The artist without a parenthesised alias after the name.
 
     `El Greco (Domenikos Theotokopoulos)` and `El Greco` are one painter. Nothing
-    else is removed: a name is short enough that every token in it is doing work,
-    and dropping any of them is how two painters become one.
+    else is removed here, and only honours below: a name is short enough that
+    every token in it is doing work, and dropping any of them is how two painters
+    become one.
+
+    **An attribution qualifier is not an alias, and stays.** `John Constable
+    (after)` is a copy, and keyed as `john constable` it would be taken for his
+    work at phase 2 and a rejection of it would suppress his painting. Kept, it
+    keys apart and the record is refused against the artist, as a holder's
+    prefix form ("attributed to X") already is. Refusing an image is the
+    direction a curator can undo; a merge is not.
     """
     if artist is None:
         return None
-    stripped = _TRAILING_PAREN.sub("", artist).strip()
+    alias = _TRAILING_PAREN.search(artist)
+    if alias is None or _QUALIFIER.match(alias.group(1)):
+        return artist
+    stripped = artist[: alias.start()].strip()
     return stripped or artist
+
+
+def _without_honours(artist: str) -> str:
+    """The artist without the honours a holder writes at either end of the name.
+
+    Tate writes "Gillian Ayres CBE RA" and "Sir Christopher Le Brun PRA", and NGA
+    "Sir Muirhead Bone". An honour cannot make two people one, so it leaves the
+    key, and the name check compares the names themselves.
+
+    **Taken only where it cannot be part of a name.** A leading `Sir` or `Dame`,
+    and the closed list of post-nominal letters at the end, in capitals, with or
+    without commas between them. Never from the middle of a name, never in
+    lower case, and not from a name written all in capitals, where letters after
+    a name and a surname look alike. If fewer than two tokens would be left,
+    nothing is taken: a lone surname is too little to key a person by.
+    """
+    tokens = artist.split()
+    start = 1 if tokens and tokens[0] in _LEADING_HONOURS else 0
+    end = len(tokens)
+    if any(char.islower() for token in tokens[start:] for char in token):
+        while end > start and tokens[end - 1].rstrip(",") in _POST_NOMINALS:
+            end -= 1
+    kept = tokens[start:end]
+    if len(kept) == len(tokens) or len(kept) < _FEWEST_NAME_TOKENS:
+        return artist
+    return " ".join(kept).rstrip(",")
 
 
 def _normalise(value: str | None) -> str:
@@ -458,3 +695,7 @@ def _normalise(value: str | None) -> str:
     decomposed = unicodedata.normalize("NFKD", value)
     stripped = "".join(char for char in decomposed if not unicodedata.combining(char))
     return _WHITESPACE.sub(" ", _NOISE.sub(" ", stripped)).strip().casefold()
+
+
+#: `NOT_A_PERSON` as `credited_makers` compares a part's key with it.
+_NOT_A_PERSON_KEYS = frozenset(_normalise(phrase) for phrase in NOT_A_PERSON)

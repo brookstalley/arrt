@@ -60,6 +60,7 @@ OWNER: dict[str, str] = {
     "renditions": LIBRARY,
     "mat_colors": LIBRARY,
     "acquisition_queue": LIBRARY,
+    "fact_lookups": LIBRARY,
     "history_events": LIBRARY,
     # Library: discovery
     "discovery_runs": LIBRARY,
@@ -79,6 +80,7 @@ OWNER: dict[str, str] = {
     "themes": PROGRAMMING,
     "theme_memberships": PROGRAMMING,
     "theme_assignments": PROGRAMMING,
+    "asked_works": PROGRAMMING,
     "default_theme_offers": PROGRAMMING,
     "clients": PROGRAMMING,
     "displays": PROGRAMMING,

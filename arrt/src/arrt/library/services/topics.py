@@ -17,9 +17,15 @@ answer is kept; which of its works the library holds in circulation is
 read from the catalogue on every call, so a work accepted a minute ago is
 marked *Held* without forgetting the topic.
 
+**Its works are pictures first, and each once**: made to hang before made to stand
+(`library/forms.py`), renown deciding within each, and one entry for a work the
+registry has several items for (`library/repeats.py`). The rule is laid over the
+kept answer, never kept in it. A medium's works stand as renown has them, since
+they are all of the kind somebody asked for.
+
 **The library's half asks no registry at all.** `index` and `page` read the
 facet rows the topic sweep (`topic_sweep.py`) writes, so Library › Topics and a
-Topic page's *In your library* draw at once, whatever Wikidata is doing; the
+Topic page's *In your collection* draw at once, whatever Wikidata is doing; the
 registry sections are asked for separately, as the Artist page's are.
 """
 
@@ -29,6 +35,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final
 
+from arrt.library.forms import WorkForm, made_to_hang_first, standing
 from arrt.library.registry import (
     Registry,
     RegistrySimilar,
@@ -37,15 +44,17 @@ from arrt.library.registry import (
     RegistryUnavailable,
     TopicKind,
 )
+from arrt.library.repeats import one_entry_each
 from arrt.library.services.artists import REGISTRY_KEPT_FOR, WantedItems, artist_ids_by_qid
-from arrt.library.services.remembered import REMEMBERED, checked_qid
+from arrt.library.services.remembered import REMEMBERED, asked_again_in, checked_qid
 from arrt.persistence.catalogue import CatalogueStore, TopicTally
 from arrt.persistence.kept import JsonCodec, Kept, KeptAnswers
 from arrt.persistence.records import ArtworkStatus, VocabularyKind
 
 log = logging.getLogger(__name__)
 
-#: How many of a topic's works the page lists: the most renowned.
+#: How many of a topic's most renowned works the page lists. The registry adds
+#: pictures to a list that has few (`registry.PICTURES_WANTED`).
 WORKS_SHOWN: Final[int] = 50
 
 #: How many of its artists it lists, as *Similar artists* does.
@@ -178,7 +187,7 @@ class TopicWork:
 
 @dataclass(frozen=True, slots=True)
 class TopicWorksView:
-    """*Representative works*: the most renowned first, or why there are none."""
+    """*Representative works*: pictures made to hang and then the rest, the most renowned first, or why there are none."""
 
     state: TopicState
     note: str | None = None
@@ -283,14 +292,15 @@ class TopicService:
         self._topics: Kept[str, RegistryTopic] = kept.namespace(
             "registry.topic", codec=JsonCodec(RegistryTopic), max_age=REGISTRY_KEPT_FOR, size=REMEMBERED
         )
+        # Each named for the rule its answers follow: one kept under an earlier
+        # rule's name is never read as this one's, and is thrown away when it ages out.
         self._works: Kept[str, tuple[RegistryTopicWork, ...]] = kept.namespace(
-            "registry.topic_works",
+            "registry.topic_works.looked_into",
             codec=JsonCodec(tuple[RegistryTopicWork, ...]),
             max_age=REGISTRY_KEPT_FOR,
             size=REMEMBERED,
+            sooner=asked_again_in,
         )
-        # Named for the ranking: an answer kept under an earlier rule's name is
-        # never read as this one's, and is thrown away when it ages out.
         self._named: Kept[str, tuple[RegistryTopic, ...]] = kept.namespace(
             "registry.topics_named",
             codec=JsonCodec(tuple[RegistryTopic, ...]),
@@ -373,7 +383,7 @@ class TopicService:
         return TopicView(state=TopicState.KNOWN, known=known)
 
     def works(self, qid: str) -> TopicWorksView:
-        """The topic's most renowned works of visual art, each with what marks it: held, wanted, its image."""
+        """The topic's works of visual art, pictures first and by renown, each with what marks it: held, wanted, its image."""
         stages = self.works_in_stages(qid)
         last = next(stages)
         for view in stages:
@@ -403,22 +413,34 @@ class TopicService:
                 return
             listed = self._works.get(qid)
             if listed is not None:
-                yield self._works_view(listed, complete=True)
+                yield self._works_view(listed, known.kind, complete=True)
                 return
             # Asked outside the memory's lock, as the Artist page's half is:
             # another page must not wait on this one's query.
-            for stage in registry.topic_works_in_stages(known, limit=WORKS_SHOWN):
-                if stage.complete:
-                    self._works.put(qid, stage.works)
-                yield self._works_view(stage.works, complete=stage.complete)
+            try:
+                for stage in registry.topic_works_in_stages(known, limit=WORKS_SHOWN):
+                    if stage.complete:
+                        self._works.put(qid, stage.works)
+                    yield self._works_view(stage.works, known.kind, complete=stage.complete)
+            except RegistryUnavailable as exc:
+                last = self._works.last(qid)
+                if last is None:
+                    raise
+                log.warning(
+                    "Wikidata could not be asked again; its last answer stands: %s",
+                    exc,
+                    extra={"event": "registry.last_answer"},
+                )
+                yield self._works_view(last, known.kind, complete=True)
         except RegistryUnavailable as exc:
             log.warning("Could not ask Wikidata for the works of topic %s: %s", qid, exc)
             yield TopicWorksView(state=TopicState.UNAVAILABLE, note=UNAVAILABLE_NOTE)
 
-    def _works_view(self, listed: Sequence[RegistryTopicWork], *, complete: bool) -> TopicWorksView:
+    def _works_view(self, ranked: Sequence[RegistryTopicWork], kind: TopicKind, *, complete: bool) -> TopicWorksView:
         # "Held" means in circulation, as on the Artist page, so an archived
         # work is not marked.
         holdings = self._store.circulating_ids_by_qid()
+        listed = _once_each(ranked if kind is TopicKind.MEDIUM else made_to_hang_first(ranked), held=holdings)
         wanted = self._wanted.wanted_qids()
         ours = artist_ids_by_qid(self._store)
         makers = {creator.qid for work in listed for creator in work.creators}
@@ -441,7 +463,9 @@ class TopicService:
         (a week) and a fresh one is skipped without a question, so a topic costs
         at most three queries a week: its item, its ranked works and their
         makers. The 21 offered topics are at most 63 a week, about nine a day,
-        and a topic a curator opened in the meantime is already fresh.
+        and a topic a curator opened in the meantime is already fresh. One whose
+        pictures Commons would not say anything of (`remembered.asked_again_in`) is asked
+        for again at the next pass.
         """
         if self._registry is None:
             return TopicWarming()
@@ -456,7 +480,8 @@ class TopicService:
                 if known is None:
                     known = self._known(offer.qid, registry)
                 if known is not None:
-                    self._works.put(offer.qid, tuple(registry.topic_works(known, limit=WORKS_SHOWN)))
+                    works = tuple(registry.topic_works(known, limit=WORKS_SHOWN))
+                    self._works.put(offer.qid, works)
             except RegistryUnavailable as exc:
                 return TopicWarming(warmed=warmed, fresh=fresh, stopped=True, reason=str(exc))
             warmed += 1
@@ -490,7 +515,7 @@ class TopicService:
         """Topics the registry finds for a typed name: periods, movements, media, and subjects something depicts.
 
         Kept for a week by what was typed, ignoring case, as the registry's own
-        search is: the top bar asks this beside that search on every word, and
+        search is: the masthead asks this beside that search on every word, and
         Wikidata has refused a run of questions before (`wikidata-findings.md`).
         """
         wanted = text.strip()
@@ -519,6 +544,21 @@ class TopicService:
             # who mistyped will try again with the right one.
             self._topics.put(qid, known)
         return known
+
+
+def _once_each(works: Sequence[RegistryTopicWork], *, held: Mapping[str, Sequence[str]]) -> list[RegistryTopicWork]:
+    """One entry for each work: the one the library holds, else one with a picture to show, else the best known."""
+
+    def worse(work: RegistryTopicWork) -> tuple[bool, bool, int]:
+        return work.qid not in held, work.image is None, standing(work.form, WorkForm.PICTURE)
+
+    entries = one_entry_each(
+        works,
+        title=lambda work: work.title,
+        maker=lambda work: work.creators[0].name if work.creators else None,
+        image=lambda work: work.image,
+    )
+    return [min(entry, key=worse) for entry in entries]
 
 
 def _marked(work: RegistryTopicWork, held: Sequence[str], *, wanted: bool) -> TopicWork:

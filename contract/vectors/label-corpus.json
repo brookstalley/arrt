@@ -1,5 +1,17 @@
 {
-  "_about": "Label text the server produces for real works, chosen for the ways they break a label engine: a long family name set first, a name whose family part is last, a culture with no name parts, a nationality that is a place, a nearly empty record. Each record is a major 2 label block (manifest.v2 $defs/label) with its null keys left out, keyed by the name a renderer's preview tool selects it by. What is verbatim is the artist, the name split and the nationality: the server's suite holds those to the tables it seeds from, so a renderer measured against these records is measured against what the wall carries. Every renderer's suite holds its own copy of these records to this file. The other fields are the shapes an engine has to survive, not the catalogue's values.",
+  "_about": "Label text the server produces for real works, chosen for the ways they break a label engine: a long family name set first, a name whose family part is last, a culture with no name parts, a nationality that is a place, a nearly empty record (an untitled work by nobody named, whose title is the one its source gave it: the server sends no empty title), the longest title the wall's catalogue holds, with its longest stored dimensions as the server sends them, and a line break inside a field. Each record is a major 2 label block (manifest.v2 $defs/label) with its null keys left out, keyed by the name a renderer's preview tool selects it by. What is verbatim: in every record, the artist, the name split and the nationality, which the server's suite holds to the tables it seeds from; and in each record `_verbatim` names, every field but those it excepts, which the server's suite holds to the label it sends for the work it seeds from the named row of the 2024 index (all.json, the row's url). `wright-panels` is the Wright row whole: its dimensions are only the first of the row's two stored lines, in the deployment's default units. `multi-line` is the O'Keeffe Sky above Clouds IV row with a curator's commentary that is not the catalogue's: no label field of any catalogue row carries a line break once its dimensions are set, so the break is in the field a curator writes. The other fields are the shapes an engine has to survive, not the catalogue's values. Every renderer's suite holds its own copy of these records to this file.",
+  "_verbatim": {
+    "wright-panels": {
+      "row": "https://www.artic.edu/artworks/105203/triptych-window-from-the-coonley-playhouse-riverside-illinois",
+      "except": []
+    },
+    "multi-line": {
+      "row": "https://www.artic.edu/artworks/100858/sky-above-clouds-iv",
+      "except": [
+        "commentary"
+      ]
+    }
+  },
   "records": {
     "hokusai": {
       "title": "Under the Well of the Great Wave off Kanagawa",
@@ -55,6 +67,7 @@
       "dimensions": "224.2 × 109.2 cm"
     },
     "anonymous": {
+      "title": "Untitled",
       "medium": "Albumen print",
       "date_created": "c. 1870"
     },
@@ -67,6 +80,29 @@
       "title": "Water Jar",
       "artist_nationality": "Japanese",
       "medium": "Stoneware"
+    },
+    "wright-panels": {
+      "title": "Triptych Window from the Coonley Playhouse, Riverside, Illinois",
+      "artist": "Frank Lloyd Wright",
+      "artist_family_name": "Wright",
+      "artist_given_name": "Frank Lloyd",
+      "artist_nationality": "American",
+      "artist_dates": "1867–1959",
+      "date_created": "1912 (removed 1967)",
+      "medium": "Clear and colored leaded glass in oak frames",
+      "dimensions": "Center panel: 35 × 43 in"
+    },
+    "multi-line": {
+      "title": "Sky above Clouds IV",
+      "artist": "Georgia O'Keeffe",
+      "artist_family_name": "O'Keeffe",
+      "artist_given_name": "Georgia",
+      "artist_nationality": "American",
+      "artist_dates": "1887–1986",
+      "date_created": "1965",
+      "medium": "Oil on canvas",
+      "dimensions": "96 × 288 in",
+      "commentary": "Painted the year she turned seventy-eight, from what she saw through aeroplane windows.\nThe largest canvas she ever made."
     }
   }
 }

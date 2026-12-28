@@ -25,6 +25,7 @@ from arrt.persistence.records import (
     Artist,
     Artwork,
     ArtworkStatus,
+    AskedWork,
     FetchStatus,
     MatColor,
     MatMethod,
@@ -78,6 +79,12 @@ _EXPECTED_SCHEMA = {
         "commentary",
         "wikidata_qid",
         "wikidata_qid_set_by",
+        "note",
+        "note_updated_at",
+        # Whose words the description is; all three null, or none.
+        "description_source",
+        "description_url",
+        "description_licence",
     },
     # Widened 2026-07-31 with the per-theme rotation settings. This was the first
     # change to a table files already on disk carried, so it is also what the
@@ -90,7 +97,7 @@ _EXPECTED_SCHEMA = {
     # `is_hidden`, which marks a selection hung on a wall rather than a theme.
     # `rotation_interval_seconds` and `shuffle` went to `walls` on 2026-10-13
     # (`migrations.carry_rotation_to_walls`): a theme has an order and no pace.
-    "themes": {"id", "name", "description", "created_at", "is_default", "is_hidden"},
+    "themes": {"id", "name", "description", "created_at", "is_default", "is_hidden", "cover_work_id"},
     # Which works the default theme has been offered, so each is offered once.
     "default_theme_offers": {"artwork_id", "offered_at"},
     # The works kept off every wall, and the history of every act: both new
@@ -115,6 +122,9 @@ _EXPECTED_SCHEMA = {
         "shuffle",
         "min_aspect_ratio",
         "max_aspect_ratio",
+        # The wall's dark hours, widened onto an older file as NULL (2026-12-22).
+        "dark_from",
+        "dark_until",
     },
     # An installed Player: a name and the verifier of its one token, nothing
     # about the device.
@@ -125,6 +135,7 @@ _EXPECTED_SCHEMA = {
     # A surface that captions a wall, on the client that holds it.
     "label_outputs": {"id", "client_id", "output", "wall_id"},
     "theme_assignments": {"wall_id", "theme_id", "assigned_at"},
+    "asked_works": {"wall_id", "work_id"},
     "sources": {
         "id",
         "artwork_id",
@@ -187,6 +198,14 @@ _EXPECTED_SCHEMA = {
     # `CREATE TABLE IF NOT EXISTS` and the legacy-file test below holds it to that.
     # Widened with what the last failed fetch said, its plugin, the item a work
     # was settled under and when it last failed.
+    "fact_lookups": {
+        "subject_id",
+        "looked_at",
+        "wikidata_qid",
+        "sources",
+        "had",
+        "from_item",
+    },
     "acquisition_queue": {
         "artwork_id",
         "failures",
@@ -197,6 +216,9 @@ _EXPECTED_SCHEMA = {
         "plugin",
         "settled_qid",
         "failed_at",
+        # Nullable, widened onto an older file at open; a release from before
+        # it neither reads nor clears it (`data-model.md` § AcquisitionQueue).
+        "failure_kind",
     },
     # The tables below were in the file before they were listed here; the check
     # is exact, not a subset. Each is an addition an
@@ -559,6 +581,22 @@ def test_a_walls_rotation_survives_a_reopen(tmp_path, interval, shuffle):
         assert (again.rotation_interval_seconds, again.shuffle) == (interval, shuffle)
     finally:
         reopened.close()
+
+
+def test_the_work_last_asked_for_is_one_a_wall_and_survives_a_reopen(tmp_path):
+    path = tmp_path / "catalogue.sqlite"
+    store = SqliteCatalogue(open_catalogue(path))
+    for wall, work in (("hall", "first"), ("study", "its own"), ("hall", "second")):
+        store.set_asked_work(AskedWork(wall, work))
+    store.close()
+
+    store = SqliteCatalogue(open_catalogue(path))
+    assert store.get_asked_work("hall") == AskedWork("hall", "second")
+    store.remove_asked_work("hall")
+    store.remove_asked_work("hall")
+    assert store.get_asked_work("hall") is None
+    assert store.get_asked_work("study") == AskedWork("study", "its own")
+    store.close()
 
 
 def test_a_second_theme_on_a_wall_is_a_row_that_cannot_be_inserted(tmp_path):

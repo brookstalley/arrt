@@ -1,8 +1,8 @@
 """The persistence contract over Programming's tables.
 
-Themes, what each holds, walls, what hangs on each, the
-clients that show walls, their displays and label outputs, the works kept
-off every wall, what each wall has shown, and scenes.
+Themes, what each holds, walls, what hangs on each, the work last asked
+for by name on each, the clients that show walls, their displays and label
+outputs, the works kept off every wall, what each wall has shown, and scenes.
 Programming reaches its storage only through this protocol and never through
 `persistence.catalogue.CatalogueStore`, which is the Library's. Today one SQLite
 file serves both and one object implements both protocols. The split is
@@ -21,6 +21,7 @@ from datetime import datetime
 from typing import Protocol
 
 from arrt.persistence.records import (
+    AskedWork,
     Client,
     Display,
     LabelOutput,
@@ -32,6 +33,7 @@ from arrt.persistence.records import (
     ThemeAssignment,
     ThemeMembership,
     Wall,
+    WallHangings,
     WorkExclusion,
 )
 
@@ -107,6 +109,10 @@ class ProgrammingStore(Protocol):
         """Return a theme's entries in curated order, unordered entries last."""
         ...
 
+    def is_arranged(self, theme_id: str) -> bool:
+        """Whether the theme's order is one somebody gave it: its works do not stand in the order they joined."""
+        ...
+
     # -- the default theme ----------------------------------------------------
 
     def get_default_theme(self) -> Theme | None:
@@ -155,6 +161,18 @@ class ProgrammingStore(Protocol):
 
     def last_shown_by_work(self) -> Mapping[str, datetime]:
         """Each work any wall has shown, walls since removed included, with the latest report naming it."""
+        ...
+
+    def last_shown_before(self, moment: datetime) -> Mapping[str, datetime]:
+        """`last_shown_by_work` as it stood at `moment`: a work shown only since is absent, and one up then was last seen then."""
+        ...
+
+    def hangings_of(self, work_id: str) -> Sequence[WallHangings]:
+        """What each wall has shown of this work, the wall that showed it most often first, walls since removed included."""
+        ...
+
+    def first_showing_at(self) -> datetime | None:
+        """When the first showing on record began, on any wall; None while no wall has reported one."""
         ...
 
     def add_wall(self, wall: Wall) -> None:
@@ -281,6 +299,20 @@ class ProgrammingStore(Protocol):
 
         Walls with nothing hanging have no row and do not appear.
         """
+        ...
+
+    # -- the work last asked for by name on a wall ----------------------------
+
+    def get_asked_work(self, wall_id: str) -> AskedWork | None:
+        """The work last asked for by name on this wall, or None."""
+        ...
+
+    def set_asked_work(self, asked: AskedWork) -> None:
+        """Record it, replacing the one the wall had."""
+        ...
+
+    def remove_asked_work(self, wall_id: str) -> None:
+        """Forget it. Forgetting one that is not there is not an error."""
         ...
 
     # -- works kept off every wall --------------------------------------------

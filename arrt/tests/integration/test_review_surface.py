@@ -222,7 +222,7 @@ async def test_each_row_points_at_its_own_picture_and_not_another_works(server_u
     for title, (width, height) in shapes.items():
         kept = services.pictures.put("artic", f"https://museum.example/{title}", a_decodable_jpeg(width, height))
         relative = services.pictures.relative(kept)
-        work = propose(title, run_id=run.id, dedup_key=title)
+        work = propose(title, run_id=run.id)
         add_image(work, preview_path=relative, estimated_width=4000, estimated_height=3000)
 
     result = await call(server_url, "art_review", action="list_works", run_id=run.id)
@@ -316,7 +316,7 @@ def a_run_of(services, propose, add_image, settings):
         run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
         seed = services.pictures.relative(services.pictures.put("artic", "https://museum.example/seed", a_decodable_jpeg()))
         for index in range(count):
-            work = propose(f"Work {index:02d}", run_id=run.id, dedup_key=f"seed-{index}")
+            work = propose(f"Work {index:02d}", run_id=run.id)
             add_image(work, preview_path=seed, estimated_width=4000, estimated_height=3000)
         return run
 
@@ -346,9 +346,9 @@ async def test_an_unresolved_work_reaches_a_curator_with_which_kind_of_nothing_i
     picture without opening each in turn.
     """
     run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
-    missing = propose("A Work Nobody Holds", run_id=run.id, dedup_key="missing")
+    missing = propose("A Work Nobody Holds", run_id=run.id)
     services.discovery.record_resolution(missing.id)
-    tiny = propose("A Work Held Too Small", run_id=run.id, dedup_key="tiny")
+    tiny = propose("A Work Held Too Small", run_id=run.id)
     add_image(tiny, estimated_width=600, estimated_height=450)
     services.discovery.record_resolution(tiny.id)
 
@@ -361,7 +361,7 @@ async def test_an_unresolved_work_reaches_a_curator_with_which_kind_of_nothing_i
 async def test_a_resolved_work_reaches_a_curator_with_no_reason_attached(server_url, services, propose, add_image):
     """The other side, without which the assertion above passes on a constant."""
     run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
-    found = propose("A Work Held At Size", run_id=run.id, dedup_key="held")
+    found = propose("A Work Held At Size", run_id=run.id)
     add_image(found, estimated_width=6949, estimated_height=8400)
     services.discovery.record_resolution(found.id)
 
@@ -419,7 +419,7 @@ async def test_a_truncated_page_says_so_and_names_a_remedy_that_exists(server_ur
     """
     run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
     for index in range(4):
-        add_image(propose(f"Work {index}", run_id=run.id, dedup_key=f"page-{index}"))
+        add_image(propose(f"Work {index}", run_id=run.id))
 
     payload = payload_of(await call(server_url, "art_review", action="list_works", run_id=run.id, limit=2))
 
@@ -460,7 +460,7 @@ async def test_a_result_with_no_pictures_at_all_says_so_rather_than_going_quiet(
     """
     run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
     for index in range(2):
-        add_image(propose(f"Work {index}", run_id=run.id, dedup_key=f"bare-{index}"), preview_path=None)
+        add_image(propose(f"Work {index}", run_id=run.id), preview_path=None)
 
     result = await call(server_url, "art_review", action="list_works", run_id=run.id)
     payload = payload_of(result)
@@ -482,7 +482,7 @@ async def test_the_alternates_arrive_in_full_each_with_its_own_picture(server_ur
     narrow shape being applied to both.
     """
     run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
-    work = propose("A work with alternates", run_id=run.id, dedup_key="alts")
+    work = propose("A work with alternates", run_id=run.id)
     # Distinct aspect ratios, so each block identifies its own row. Identical
     # previews would let a binding emit the blocks in a different order than the
     # rows and still satisfy `image_block_index == [0, 1, 2]` — which is the exact
@@ -549,7 +549,7 @@ async def test_a_card_with_more_scans_than_it_can_carry_says_what_it_dropped(
     asserting the omitted scans rank lowest would be wrong here.
     """
     run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
-    work = propose("A much re-searched work", run_id=run.id, dedup_key="many")
+    work = propose("A much re-searched work", run_id=run.id)
     for index in range(MAX_INSTANCES_LISTED + 4):
         add_image(
             work,
@@ -616,7 +616,7 @@ async def test_a_cardful_of_rejections_never_crowds_out_a_scan_still_on_offer(
     confidence by every scan they already refused.
     """
     run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
-    work = propose("A much re-searched work", run_id=run.id, dedup_key="rejected-lead")
+    work = propose("A much re-searched work", run_id=run.id)
     rejected = [
         add_image(
             work,
@@ -683,7 +683,7 @@ async def test_a_card_that_cannot_hold_every_choosable_scan_says_so_instead(
     the reassuring one.
     """
     run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
-    work = propose("A work with many good scans", run_id=run.id, dedup_key="many-good")
+    work = propose("A work with many good scans", run_id=run.id)
     for index in range(MAX_INSTANCES_LISTED + 3):
         add_image(
             work,
@@ -740,7 +740,7 @@ async def test_a_short_card_of_only_refused_scans_still_says_nothing_is_choosabl
     spent.
     """
     run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
-    work = propose("A work with three refused scans", run_id=run.id, dedup_key="three-refused")
+    work = propose("A work with three refused scans", run_id=run.id)
     for index in range(3):
         image = add_image(
             work,
@@ -776,7 +776,7 @@ async def test_the_nothing_choosable_notice_agrees_over_a_single_turned_down_sca
     turning that one down is a single click.
     """
     run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
-    work = propose("A work with one refused scan", run_id=run.id, dedup_key="one-refused")
+    work = propose("A work with one refused scan", run_id=run.id)
     only = add_image(
         work,
         url="https://museum.example/the-only-one",
@@ -806,7 +806,7 @@ async def test_the_truncation_notice_agrees_over_a_single_surviving_scan(server_
     and what remains is the single one they have not decided about.
     """
     run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
-    work = propose("A work down to its last scan", run_id=run.id, dedup_key="one-survivor")
+    work = propose("A work down to its last scan", run_id=run.id)
     for index in range(MAX_INSTANCES_LISTED):
         refused = add_image(
             work,
@@ -845,7 +845,7 @@ async def test_a_work_whose_every_scan_was_turned_down_is_not_reassured_about_it
     completeness.
     """
     run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
-    work = propose("A work nothing survived for", run_id=run.id, dedup_key="all-refused")
+    work = propose("A work nothing survived for", run_id=run.id)
     for index in range(MAX_INSTANCES_LISTED + 2):
         image = add_image(
             work,
@@ -896,7 +896,7 @@ async def test_a_work_no_image_was_ever_found_for_says_what_to_do_about_it(serve
     with no comment would read as a surface that failed to load something.
     """
     run = services.discovery.start_discovery_run(intent_text="Everything", initiated_by="mcp_client")
-    work = propose("A work with no scans", run_id=run.id, dedup_key="none")
+    work = propose("A work with no scans", run_id=run.id)
 
     result = await call(server_url, "art_review", action="list_images", work_id=work.id)
     payload = payload_of(result)

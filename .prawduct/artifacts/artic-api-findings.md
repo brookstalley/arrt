@@ -214,6 +214,38 @@ when either refusal began.
 job's, all twelve of the dezoomify job's) and each in an AWS-named one was answered (two
 of the museum job's). That the host refuses Azure's addresses is an inference.
 
+**Measured again 2026-12-22**, by hand from another network (not a CI runner): the
+fourteen probes of `tests/live/test_artic_shapes_are_still_real.py` passed, and the
+Art Institute's tile probe in `tests/live/test_dezoomify_contract_still_holds.py`
+passed, so the refusal is still particular to the runner and its cause is still not
+established. The four `.github/known-blocked.json` rows that excuse these probes are
+renewed from that measurement, to 2027-02-20; renewing a row means measuring again and
+moving its date with it. Each of the four probes now prints the host's status, content
+type and the start of its body when it is refused, so the next red from a runner says
+which refusal it was: the allowlist's words, or Cloudflare's challenge page.
+
+## The preview URL answers in place
+
+**Measured 2026-12-22**, one request: a `GET` of
+`https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/full/843,/0/default.jpg`
+(the shape the finder records as `preview_url`, for an image id in the recorded
+fixtures), sent by the plugin's own client with the header it sends
+(`AIC-User-Agent`, beside httpx's own `User-Agent`), redirects not followed.
+
+| Answer | |
+|---|---|
+| status | 200, no `Location` |
+| `content-type` | `image/jpeg` |
+
+It agrees with the 2026-08-02 row above (`full/843,` answered 200 directly), and
+it is why the plugin's preview is read with no redirect followed, as every other
+built-in's is (`source-plugins.md` § Versioning and errors, 1.9): only the other
+sizes redirect, and the finder never asks for one. Were the service to start
+redirecting this size, the preview would be the `None` of one more preview that
+did not arrive, logged as `phase_two.preview_failed` with the 3xx as its
+`status`, and the fix would be the URL the finder builds, not a redirect
+followed.
+
 ## The object endpoint, which the fetch path depends on entirely
 
 **Measured 2026-08-04.** Everything above concerns `/artworks/search`. Acquisition
@@ -324,11 +356,11 @@ does not bound it.
 > bounded at 180 seconds *per address* against this client's deliberate 5. The
 > client that got hardened is the one that was already the least exposed.
 >
-> Left as it is on purpose rather than half-fixed: issue #47 is scoped to cover
-> both clients and sits at `stage: design`, because the open question is which
-> layer owns address-family policy rather than which constant to change. Tuning
-> one client's timeouts while the other stays 36x worse per attempt would make the
-> hazard look addressed.
+> *Since then:* every httpx client in the server bounds its connect phase apart
+> from its read (5 to 10 seconds; `openrouter.py` since #128), so the quoted
+> 180 seconds per address no longer holds. No client races or pins an address
+> family, and #47, which asked which layer should own that policy, was closed on
+> 2026-12-22 without one: the remaining cost is the network's to remove.
 
 **What it does not do, and why.** Forcing IPv4, or resolving and racing
 addresses here, would put a network-family policy into a museum client — a new
@@ -336,8 +368,9 @@ configuration surface invented in the middle of a build rather than a requiremen
 anyone stated, and one that would break an IPv6-only deployment. The residual
 exposure is recorded instead: on a partial-IPv6 network a discovery run is slow
 rather than wrong, its per-work progress is visible in the log, and the run's own
-status long-poll keeps a client from hanging on it. **Backlog issue #47** carries
-the fix.
+status long-poll keeps a client from hanging on it. No item carries a further
+fix (#47 was closed on 2026-12-22): a host on a network whose IPv6 routes and does
+not reach is fixed at the network.
 
 This is also why the live suite is deselected by default: it is free, but it is at
 the mercy of whatever the local network is doing.
@@ -430,6 +463,38 @@ Antonio Martorell      1 work  held, 0 of them Painting/Print/Drawing  (Graphic 
 applied to the same response that found the work — no per-result round trip, the
 same property the per-work search has.
 
+## A record no named person made
+
+**The museum records one two ways, measured 2026-12-23** (six requests by hand:
+three searches, one agent, two counts; live check 9/9).
+
+- **A culture it keeps as an agent is the record's maker.** Artwork 9090, *Jar in
+  the Form of a Phallus*, answers `artist_title: "Moche"` and `artist_display:
+  "Moche\nNorth coast, Peru"`, and agent 30183 is `agent_type_title: "Culture"`.
+  So the client reports `artist` "Moche" and no culture, and the catalogue's own
+  "Moche" matches it as any name does.
+- **A record naming no maker has `artist_title` null and prints a place or a
+  people where the maker goes**: "Japan" (artwork 111380), "India\nNagapattinam,
+  Tamil Nadu", "Central Ethiopia\nEastern and Southern Africa", "China". 12,135
+  public-domain records are of this kind. The first line is the attribution and
+  the lines after it are where within it. The search's `fields` and a browse's
+  `_source.includes` both ask for `artist_display`, and with no `artist_title` the
+  client reports the first line as the image's `culture` (source interface 1.10),
+  never as its `artist`.
+
+Phase 2 reads `artist` as a name, and scores an asked artist `CONFIDENT` when it
+is keyed equal to what the record puts in the maker's place, less a trailing
+"culture" on either side: "Moche culture" asked of the record naming "Moche" as
+its maker, or "Japan" asked of the makerless record that prints "Japan". A record
+that names a person reports no culture, whatever `artist_display` says.
+
+The unit tests read the two recorded hits
+(`arrt/tests/fixtures/artic/culture_as_maker_moche_9090.json`,
+`arrt/tests/fixtures/artic/makerless_japan_111380.json`), and
+`arrt/tests/live/test_artic_shapes_are_still_real.py` holds both shapes against
+the live API when run by hand. An earlier reading of this section took the Moche
+record for the second kind without asking the museum; the live check refused it.
+
 ## What this hands off
 
 | To | What |
@@ -440,6 +505,7 @@ same property the per-work search has.
 | Museum query | The title alone is sent; the artist would compete with it for the ten result places, and is applied by the comparison instead |
 | Phase-2 engine | One search request per work returns dimensions, rights and preview URL together |
 | `CandidateImage` | `estimated_width`/`estimated_height` from `thumbnail.width`/`height`; `rights_status` from `is_public_domain`; `acquisition_method = dezoomify`; `provider = artic` |
-| Preview caching | `{iiif_url}/{image_id}/full/843,/0/default.jpg`, one GET, no size negotiation |
+| Phase-2 engine | A makerless record's attribution from the first line of `artist_display`, as `FoundImage.culture`, never `artist`; a culture kept as an agent arrives as `artist` |
+| Preview caching | `{iiif_url}/{image_id}/full/843,/0/default.jpg`, one GET, no size negotiation, no redirect followed |
 | Acquisition | Full resolution requires walking an 843-pixel region grid; the advertised `maxArea` is not honoured |
 | Client conventions | Send `AIC-User-Agent`; read the IIIF base from `config.iiif_url`; no rate-limit headers exist to read |

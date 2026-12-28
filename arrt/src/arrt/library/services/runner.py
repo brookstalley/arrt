@@ -1,25 +1,23 @@
 """Running a discovery run, end to end: starting it, gating it, driving both
 phases, supplementing what they could not confirm, pricing it, and reporting it.
 
-`DiscoveryService` owns the *records* — the two state machines, the verdicts, the
-spend rows — and is deliberately synchronous and free of any notion of a process.
-This is the concern above it: the thing that decides a run should begin, hands
-phase 1 to an engine, orchestrates phase 2 over `PhaseTwoEngine`, asks a wired
-collection for grounded alternatives when the identity gate refuses, writes what
-came back, and answers "where is it now". The split is the same one the catalogue
-and discovery services already draw. A record layer that also knew about worker
-threads and long-polls would be untestable without both.
+`DiscoveryService` owns the *records* — the two state machines, the verdicts —
+and `SpendService` the spend rows; both are deliberately synchronous and free of
+any notion of a process. This is the concern above them: the thing that decides
+a run should begin, hands phase 1 to an engine, orchestrates phase 2 over
+`PhaseTwoEngine`, decides when a wired collection is asked for grounded
+alternatives once the identity gate has refused, prices the run, and answers
+"where is it now". A record layer that also knew about worker threads and
+long-polls would be untestable without both.
 
-**This module is doing more than one thing, and that is recorded rather than
-denied.** Phase 2's provider work sits behind its own collaborator; the
-collection supplement's policy — which artists to ask about, how far to spread
-the answers, what bounds them, how a decline is handled — does not, so it shares
-a class with the worker threads, the wake protocol, pricing and view assembly.
-The seam is meant to widen when a facet compiled by a model arrives, and it
-would widen here. Extracting the supplement into a collaborator
-of its own, taking `(discovery, collection, bound)` and exposing `offer(...)`,
-is tracked rather than done in passing, because it moves code no chunk in flight
-is changing and deserves its own review.
+**Each phase's policy sits behind a collaborator, and this holds the timing.**
+Phase 2's provider work is `PhaseTwoEngine`'s; how a run is supplemented (which
+artists are asked about, how far the answers spread, what bounds them, how a
+decline is handled) is `CollectionSupplement`'s (`library/discovery/supplement.py`).
+This class keeps the worker threads, the wake protocol, the estimates and their tiers,
+pricing and view assembly, and the three guards around the supplement: it runs
+after phase 2, only on a discovery run with a collection wired and a bound above
+zero, and a collection that cannot be browsed costs the run nothing but a log line.
 
 **Discovery must not block.** `start` returns a run handle and the work happens
 behind it, because a call that ran for the length of a discovery run would be
@@ -38,22 +36,16 @@ that the figure a curator authorised is one the run cannot freely exceed.
 import logging
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
 from time import monotonic
-from typing import Final
+from typing import Final, Protocol
 
 from arrt.counting import agree, counted, noun
 from arrt.library.acquisition.urls import UrlRefused, check_fetchable
-from arrt.library.discovery.browse import (
-    OFFERED_CONFIDENCE,
-    BrowseQuery,
-    CollectionBrowse,
-    CollectionBrowseFailure,
-    OfferedGroup,
-)
+from arrt.library.discovery.browse import CollectionBrowse, CollectionBrowseFailure
 from arrt.library.discovery.dedup import work_dedup_key
 from arrt.library.discovery.engine import (
     REJECTED_TOLD,
@@ -61,25 +53,29 @@ from arrt.library.discovery.engine import (
     DiscoveryEngine,
     EngineFailure,
     EngineSpend,
+    GalleryTarget,
     RejectedWork,
     WorkList,
     WorkListRequest,
 )
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
-from arrt.library.discovery.phase_two import JudgedImage, PhaseTwoEngine
+from arrt.library.discovery.phase_two import FoundTooSmall, JudgedImage, PhaseTwoEngine
 from arrt.library.discovery.pool import NoSourceCanAnswer, SourcesNotAsked
+from arrt.library.discovery.supplement import CollectionSupplement
 from arrt.library.discovery_settings import DiscoverySettings
 from arrt.library.registry import ItemId
 
 #: Re-exported from `arrt.library.discovery_settings`, where they are declared: importing them from here gives the same object.
 __all__ = ["DiscoverySettings"]
-from arrt.library.services.discovery import ChosenWork, DiscoveryService, SpendTotal
+from arrt.library.services.discovery import ChosenWork, DiscoveryService, SearchedAgain
 from arrt.library.services.previews import PreviewCache
-from arrt.library.services.sightings import SightingService
+from arrt.library.services.sightings import SightingService, page_host
+from arrt.library.services.spend import SpendService, SpendTotal
 from arrt.library.services.spending import CostTier, cost_tier
+from arrt.library.services.witness import PictureWitness
 from arrt.library.sources.loading import one_pass
 from arrt.library.sources.names import museum_name
-from arrt.logs import run_context
+from arrt.logs import run_context, scrub
 from arrt.persistence.discovery_records import (
     CandidateWork,
     DiscoveryRun,
@@ -87,8 +83,10 @@ from arrt.persistence.discovery_records import (
     ResolutionStatus,
     RunKind,
     RunStatus,
+    UnresolvedReason,
     WorkProvenance,
 )
+from arrt.persistence.records import RecordFacts
 from arrt.services.errors import ServiceError
 
 log = logging.getLogger(__name__)
@@ -173,6 +171,17 @@ class WorkOutcome(StrEnum):
     UNRESOLVED = "unresolved"
     UNREACHABLE = "unreachable"
     VERDICT_STOOD = "verdict_stood"
+
+
+@dataclass(frozen=True, slots=True)
+class _Seen:
+    """One judged instance, with what was made of its picture."""
+
+    entry: JudgedImage
+    #: Where its preview is kept, or None where there is none.
+    kept_at: str | None
+    #: As `CandidateImage.shows_picture`.
+    shows: bool | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -347,56 +356,6 @@ def _searchable(run: DiscoveryRun, works: Sequence[CandidateWork]) -> int:
     return sum(1 for work in works if work.provenance is WorkProvenance.PROPOSED)
 
 
-def _round_robin(groups: Sequence[OfferedGroup]) -> Iterator[tuple[FoundImage, OfferedGroup]]:
-    """Every offered work, one artist at a time round the facets, never twice.
-
-    **The spread is the point, not the order within a facet.** One real run's
-    four artists held 51, 12, 5 and 1 offerable works; taking them in any
-    collection-given order would fill the whole allowance with the first artist
-    and turn a supplement for the intent into a supplement for Ellsworth Kelly.
-    Taking one each per pass means a bound of twelve reaches all four.
-
-    Deduplicated by URL because facets overlap: a run naming both "Rembrandt" and
-    "Rembrandt van Rijn" gets two buckets over largely the same works, and the
-    same painting offered twice is two cards for one thing.
-
-    Yields everything rather than stopping at a bound: the caller declines works
-    for reasons only it knows — below the quality minimum, already in the run, suppressed —
-    so a generator that counted its own yields would count the wrong thing.
-    """
-    queues = [list(group.works) for group in groups]
-    seen: set[str] = set()
-    while any(queues):
-        for queue, group in zip(queues, groups, strict=True):
-            while queue:
-                found = queue.pop(0)
-                if found.url in seen:
-                    continue
-                seen.add(found.url)
-                yield found, group
-                break
-
-
-#: Why an offered work is on the card. One sentence, true of the single work it
-#: sits on, and deliberately carrying no number.
-#:
-#: **The facet and its match count are stored as fields now, not written into
-#: here.** They describe the *query*, not this work, and the surface says them
-#: once where that query's works are — `product-brief.md`'s offered-works bullet,
-#: as amended. Composing them per work is what produced the defect:
-#: a 19-work run printed the same thirty-word sentence twelve times, and because
-#: the sentence was built before the per-run bound was applied, it advertised a
-#: holdings total that no view on the page could reconcile with the cards shown.
-#:
-#: **It also stopped denying what the page shows.** The old wording called the
-#: facet "an artist this run named but could not confirm a work for" — true only
-#: under a reading of *confirm* meaning "resolved to a work the collection
-#: holds", while the same page carried that artist's named works badged `not
-#: held`. What the run failed to do was find an *image*; it named the works. The
-#: surface says that now, in those terms, once.
-OFFER_RATIONALE = "Offered by the collection, not proposed by the model."
-
-
 def image_query(title: str, artist: str | None, qid: str | None, *, pages: tuple[str, ...] = ()) -> ImageQuery:
     """The question phase 2 asks the image sources about one work.
 
@@ -406,6 +365,30 @@ def image_query(title: str, artist: str | None, qid: str | None, *, pages: tuple
     has none of.
     """
     return ImageQuery(title=title, artist=artist, qid=None if qid is None else ItemId(qid), pages=pages)
+
+
+#: How many of a gallery's listed works one run proposes for one artist at it,
+#: taken in the page's own order. A gallery page can list a career, and a run
+#: that asked about one artist should not become that artist's catalogue.
+LISTED_WORKS_PER_GALLERY: Final[int] = 24
+
+#: How many artists at galleries one run has listed. Each is a request to a
+#: gallery's own site, which the run's search allowance does not count, so the
+#: number of them is bounded here instead.
+GALLERIES_PER_RUN: Final[int] = 3
+
+
+class ListWorks(Protocol):
+    """Asks the plugin that claims a page what it lists there for an artist (`SourceRoster.list_works`)."""
+
+    def __call__(self, page: str, artist: str, *, at_most: int) -> tuple[FoundImage, ...] | None:
+        """At most `at_most` works, or `None` when no plugin here can be asked; raises `ImageSearchFailure`."""
+
+
+def _listed_rationale(page: str, artist: str) -> str:
+    """Why a listed work is on the review grid: where it was listed, and for whom."""
+    host = (page_host(page) or page).removeprefix("www.")
+    return f"Listed on {host}'s page for {artist}, which the search cited and whose excerpt named no works."
 
 
 #: The name every thread carrying a run's work is started under, so something
@@ -443,6 +426,7 @@ class DiscoveryRunner:
     def __init__(
         self,
         discovery: DiscoveryService,
+        spend: SpendService,
         engine: DiscoveryEngine,
         settings: DiscoverySettings,
         *,
@@ -453,8 +437,20 @@ class DiscoveryRunner:
         spawn: Callable[[Callable[[], None]], None] = _daemon_thread,
         check_page: Callable[[str], str] = check_fetchable,
         taste: Callable[[], str] = lambda: "",
+        list_works: ListWorks | None = None,
+        witness: PictureWitness | None = None,
     ) -> None:
         self._discovery = discovery
+        #: Says whether a scan shows the picture a work's page showed. Optional:
+        #: without it no scan is compared, and a work asked to be kept waits.
+        self._witness = witness
+        #: How an artist at a gallery phase 1 named is listed (`ListWorks`).
+        #: Optional: without it a run proposes only the works phase 1 named,
+        #: as before galleries.
+        self._list_works = list_works
+        #: The ledger every paid call of a run is written to, and what a run's
+        #: cost, its searches and a month's spend are read from.
+        self._spend = spend
         #: The household's taste as phase 1 is told it (`TasteService.brief`),
         #: read at each run's start. Empty by default: a runner built without it
         #: asks exactly what it asked before taste reached phase 1.
@@ -474,8 +470,12 @@ class DiscoveryRunner:
         #: own — unlike the phase-2 pair above — because a deployment can sensibly
         #: resolve images without offering adjacent works, while the reverse is
         #: incoherent: there is nothing to supplement until the gate has refused
-        #: something. A run with no collection simply offers nothing.
-        self._collection = collection
+        #: something. A run with no collection simply offers nothing. How a run is
+        #: supplemented is the collaborator's; when, and what a failure costs, is
+        #: this runner's (`_supplement`).
+        self._offers = (
+            None if collection is None else CollectionSupplement(discovery, collection, bound=settings.offered_works_per_run)
+        )
         #: Phase 2, and the picture store its previews are kept in. Optional together: a
         #: deployment without an image provider runs phase 1 and stops, which is
         #: a coherent configuration and the one every phase-1 test uses. What is
@@ -578,7 +578,7 @@ class DiscoveryRunner:
                     "spend answers about one Get or about one month, not both. Pass run_id on its own for a "
                     "Get's cost, or year and month on their own for a month's."
                 )
-            cost = self._discovery.run_cost(run_id)
+            cost = self._spend.run_cost(run_id)
             return SpendReport(
                 scope="run",
                 cost_usd=cost.total,
@@ -588,12 +588,12 @@ class DiscoveryRunner:
             )
         if (year is None) != (month is None):
             raise ServiceError("A month needs both year and month, or neither — omitting both reports the current month.")
-        now = self._discovery.now()
+        now = self._spend.now()
         # The **UTC** month, matching the boundary the provider's own credit
         # limit resets on. A report on the operator's local month would disagree
         # with the only figure that can actually stop spending.
         year, month = (year, month) if year is not None and month is not None else (now.year, now.month)
-        spent = self._discovery.month_spend(year=year, month=month)
+        spent = self._spend.month_spend(year=year, month=month)
         return SpendReport(
             scope="month",
             cost_usd=spent.cost_usd,
@@ -730,7 +730,13 @@ class DiscoveryRunner:
         """Stop a run from wherever it is. Money already spent stays recorded."""
         return self._transition(self._discovery.cancel_run, run_id, event="run.cancelled")
 
-    def resolve_images(self, *, candidate_work_ids: Sequence[str], initiated_by: InitiatedBy) -> DiscoveryRun:
+    def resolve_images(
+        self,
+        *,
+        candidate_work_ids: Sequence[str],
+        initiated_by: InitiatedBy,
+        why: SearchedAgain = SearchedAgain.ASKED_FOR,
+    ) -> DiscoveryRun:
         """Look again for images of works whose instances the curator turned down.
 
         Returns a handle at once and re-searches behind it, exactly as `start`
@@ -744,6 +750,9 @@ class DiscoveryRunner:
         the run's work list is real and was worth producing whatever happens
         next; a re-search has nothing else in it, so the same tolerance would
         mint a row that nothing will ever pick up and report it as under way.
+
+        `why` says whether a person asks or the server does by itself, for a work
+        somebody asked to keep: it does so a few times and no more.
         """
         images = self._images
         if images is None:
@@ -756,6 +765,7 @@ class DiscoveryRunner:
             initiated_by=initiated_by,
             price=self._settings.phase2_estimate_usd,
         )
+        self._discovery.keep_searched_again(candidate_work_ids, why=why)
         # Registered before the work is handed off, so a `status` arriving in
         # the gap between the handle being returned and the worker starting
         # still sees a run in flight and holds for it.
@@ -776,19 +786,44 @@ class DiscoveryRunner:
         self._spawn(lambda: self._resolve_run(run.id))
         return run
 
+    def compare_waiting(self, candidate_work_id: str) -> None:
+        """Compare the scans of a work already found with the picture its page shows, where no search has yet.
+
+        For a work waiting from before scans were compared, when its curator presses
+        *keep* on it: from the previews already kept, so it asks Commons for one small
+        picture and no museum for anything.
+        """
+        witness = self._witness
+        uncompared = [
+            image
+            for image in self._discovery.list_candidate_images(candidate_work_id)
+            if image.shows_picture is None and image.rejected_at is None
+        ]
+        if witness is None or not uncompared:
+            return
+        pressed = witness.of(self._discovery.get_candidate_work(candidate_work_id).wikidata_qid, to_judge=True)
+        for image in uncompared:
+            shows = witness.compare(pressed, scan=image.url, stored=image.preview_path).shows
+            if shows is not None:
+                self._discovery.record_comparison(image.id, shows_picture=shows)
+
     def get(
         self,
         *,
         works: Sequence[ChosenWork],
         initiated_by: InitiatedBy,
         destination_theme_id: str | None = None,
+        keep: bool = False,
     ) -> DiscoveryRun:
         """Begin a Get over works the curator chose, and return its handle at once.
 
         Refused with no image source, for `resolve_images`' reason: a Get has
         nothing in it but phase 2, so a run nothing would pick up would be
-        reported as under way. `destination_theme_id` is recorded on the run as
+        reported as under way. `destination_theme_id` and `keep` are recorded as
         `DiscoveryService.start_get_run` says.
+
+        Asked for as part of a larger act, it is looked for once that act is
+        written, and never where the act is undone.
         """
         images = self._images
         if images is None:
@@ -796,7 +831,14 @@ class DiscoveryRunner:
                 "This deployment has no image source configured, so a Get has nothing to ask. "
                 "Nothing was started and nothing was spent."
             )
-        run = self._discovery.start_get_run(works=works, initiated_by=initiated_by, destination_theme_id=destination_theme_id)
+        run = self._discovery.start_get_run(
+            works=works, initiated_by=initiated_by, destination_theme_id=destination_theme_id, keep=keep
+        )
+        self._discovery.once_written(lambda: self._take_up(run, keep=keep))
+        return run
+
+    def _take_up(self, run: DiscoveryRun, *, keep: bool) -> None:
+        """Start looking for the works of a Get that is on record."""
         with self._changed:
             self._in_flight.add(run.id)
         self._bump()
@@ -808,10 +850,34 @@ class DiscoveryRunner:
                     "initiated_by": str(run.initiated_by),
                     "works_chosen": len(self._discovery.list_candidate_works(run.id)),
                     "destination_theme_id": run.destination_theme_id,
+                    "keep": keep,
                 },
             )
         self._spawn(lambda: self._resolve_run(run.id))
-        return run
+
+    def resume_kept(self) -> Sequence[DiscoveryRun]:
+        """Search for the works asked to be kept whose search ended without an answer. Run once, as the server starts.
+
+        A re-search per Get, so each keeps its place in that Get's history and
+        its works go where that Get said. Free, as every phase 2 is. After
+        `DiscoveryService.reconcile`, which is what ends the searches a dead
+        process left. With no image source there is nothing to ask, and the works
+        wait for a start that has one, promised nothing until then.
+        """
+        if self._images is None:
+            self._discovery.promise_no_search()
+            return ()
+        self._discovery.promise_those_left_alone()
+        owed = self._discovery.kept_works_at_start()
+        return [self.search_again(run_id, work_ids, why=SearchedAgain.AT_START) for run_id, work_ids in owed.items()]
+
+    def search_again(self, run_id: str, candidate_work_ids: Sequence[str], *, why: SearchedAgain) -> DiscoveryRun:
+        """Search with nobody asking for kept works of the Get `run_id`, in the name of whoever pressed Keep."""
+        return self.resolve_images(
+            candidate_work_ids=candidate_work_ids,
+            initiated_by=self._discovery.get_run(run_id).initiated_by,
+            why=why,
+        )
 
     # -- phase 1 --------------------------------------------------------------
 
@@ -896,7 +962,7 @@ class DiscoveryRunner:
             )
             return
         try:
-            proposed, suppressed, duplicates = self._propose(run_id, produced)
+            proposed, suppressed, duplicates, listed = self._propose(run_id, produced)
             estimate = self._settings.phase2_estimate_usd(proposed)
             self._discovery.finish_work_list(
                 run_id,
@@ -915,6 +981,7 @@ class DiscoveryRunner:
                 "works_proposed": proposed,
                 "works_suppressed": suppressed,
                 "works_duplicate": duplicates,
+                "works_listed": listed,
                 "searches_used": produced.searches_used,
                 "search_allowance": allowance,
                 "estimated_cost_usd": str(estimate),
@@ -953,8 +1020,8 @@ class DiscoveryRunner:
             run_id, self._discovery.fail_run, "run.failed", f"Phase 1 produced a work list that could not be recorded: {exc}"
         )
 
-    def _propose(self, run_id: str, produced: WorkList) -> tuple[int, int, int]:
-        """Record each work once, skipping what the curator already turned down.
+    def _propose(self, run_id: str, produced: WorkList) -> tuple[int, int, int, int]:
+        """Record each work once, skipping what the curator already turned down; then the galleries' listed works.
 
         Two kinds of skip, counted separately because they mean different things.
         A *suppressed* work is one a curator rejected in an earlier run, and
@@ -966,35 +1033,141 @@ class DiscoveryRunner:
         Both are logged rather than silently dropped: a run that proposed twelve
         works from an engine that named twenty is a run whose count needs an
         explanation.
+
+        **A listed work goes through the same two skips**, after every work the
+        engine named, so a work both named and listed is proposed once, as the
+        engine named it. The last count is how many listed works were proposed,
+        which the first count includes.
         """
-        proposed = 0
-        suppressed = 0
-        duplicates = 0
+        counts = Counter[str]()
         seen: set[str] = set()
         for work in produced.works:
-            key = work_dedup_key(title=work.title, artist=work.artist)
-            if key in seen:
-                duplicates += 1
-                log.info("skipping a work the engine named twice", extra={"event": "work.duplicate", "work_title": work.title})
-                continue
-            seen.add(key)
-            if self._discovery.is_work_suppressed(key):
-                suppressed += 1
+            self._propose_one(
+                run_id,
+                title=work.title,
+                artist=work.artist,
+                rationale=work.rationale,
+                source_confirmed=work.source_confirmed,
+                seen=seen,
+                counts=counts,
+            )
+        before = counts["proposed"]
+        for page, artist, found in self._listed(produced):
+            self._propose_one(
+                run_id,
+                title=found.title.strip(),
+                artist=(found.artist or "").strip() or None,
+                rationale=_listed_rationale(page, (found.artist or "").strip() or artist),
+                # The holder's own page lists it, by the holder's own title: the
+                # one confirmation that is not the model's word.
+                source_confirmed=True,
+                seen=seen,
+                counts=counts,
+            )
+        return counts["proposed"], counts["suppressed"], counts["duplicate"], counts["proposed"] - before
+
+    def _propose_one(
+        self,
+        run_id: str,
+        *,
+        title: str,
+        artist: str | None,
+        rationale: str,
+        source_confirmed: bool | None,
+        seen: set[str],
+        counts: Counter[str],
+    ) -> None:
+        key = work_dedup_key(title=title, artist=artist)
+        if key in seen:
+            counts["duplicate"] += 1
+            log.info("skipping a work this run already proposed", extra={"event": "work.duplicate", "work_title": title})
+            return
+        seen.add(key)
+        if self._discovery.is_work_suppressed(key):
+            counts["suppressed"] += 1
+            log.info(
+                "skipping a work the curator has already rejected",
+                extra={"event": "work.suppressed", "work_title": title},
+            )
+            return
+        self._discovery.propose_work(
+            run_id=run_id,
+            proposed_title=title,
+            rationale=rationale,
+            proposed_artist=artist,
+            source_confirmed=source_confirmed,
+        )
+        counts["proposed"] += 1
+
+    def _listed(self, produced: WorkList) -> Iterator[tuple[str, str, FoundImage]]:
+        """Each work a gallery lists for an artist phase 1 named at it, with the page and the artist it was listed for.
+
+        **Only a page the search cited is asked about.** `page_url` is the
+        model's word for which citation it meant, and an address the model wrote
+        is not one the search read (`WorkList.citations`), so any other is
+        dropped by name. A cited page still passes the fetch policy before a
+        plugin is handed it, as every page a finder is given does. At most
+        `GALLERIES_PER_RUN` artists are listed and `LISTED_WORKS_PER_GALLERY` of
+        each one's works taken. A gallery that could not be asked costs the run
+        that gallery's works and nothing else.
+        """
+        if self._list_works is None or not produced.galleries:
+            return
+        cited = set(produced.citations)
+        targets = [target for target in produced.galleries if self._cited(target, cited)]
+        for skipped in targets[GALLERIES_PER_RUN:]:
+            log.info(
+                "not listing an artist at a gallery: the run has listed as many as it may",
+                extra={"event": "discovery.gallery_over_bound", "page_url": scrub(skipped.page_url), "bound": GALLERIES_PER_RUN},
+            )
+        for target in targets[:GALLERIES_PER_RUN]:
+            try:
+                page = self._check_page(target.page_url)
+            except UrlRefused as exc:
                 log.info(
-                    "skipping a work the curator has already rejected",
-                    extra={"event": "work.suppressed", "work_title": work.title},
+                    "not listing a cited gallery page: %s",
+                    exc,
+                    extra={"event": "discovery.gallery_refused", "page_url": scrub(target.page_url)},
                 )
                 continue
-            self._discovery.propose_work(
-                run_id=run_id,
-                proposed_title=work.title,
-                rationale=work.rationale,
-                work_dedup_key=key,
-                proposed_artist=work.artist,
-                source_confirmed=work.source_confirmed,
+            try:
+                listed = self._list_works(page, target.artist, at_most=LISTED_WORKS_PER_GALLERY + 1)
+            except ImageSearchFailure as exc:
+                log.warning(
+                    "could not list the works on a cited gallery page; the run keeps the rest: %s",
+                    exc,
+                    extra={"event": "discovery.gallery_unreachable", "page_url": scrub(page)},
+                )
+                continue
+            if listed is None:
+                log.info(
+                    "no source plugin here lists the works on a cited gallery page",
+                    extra={"event": "discovery.gallery_unlisted", "page_url": scrub(page)},
+                )
+                continue
+            log.info(
+                "listed a gallery's works for an artist phase 1 named at it",
+                extra={
+                    "event": "discovery.gallery_listed",
+                    "page_url": scrub(page),
+                    "works_listed": min(len(listed), LISTED_WORKS_PER_GALLERY),
+                    "more_listed": len(listed) > LISTED_WORKS_PER_GALLERY,
+                },
             )
-            proposed += 1
-        return proposed, suppressed, duplicates
+            for found in listed[:LISTED_WORKS_PER_GALLERY]:
+                if found.title.strip():
+                    yield page, target.artist, found
+
+    @staticmethod
+    def _cited(target: GalleryTarget, cited: set[str]) -> bool:
+        if target.page_url in cited:
+            return True
+        log.warning(
+            "dropping an artist at a gallery whose page %s is not one the search cited",
+            scrub(target.page_url),
+            extra={"event": "discovery.gallery_not_cited", "page_url": scrub(target.page_url)},
+        )
+        return False
 
     # -- phase 2 --------------------------------------------------------------
 
@@ -1116,24 +1289,18 @@ class DiscoveryRunner:
         self._close_phase_two(run_id, tally=tally, works=len(works), unasked=unasked, museum=images.museum)
 
     def _supplement(self, run_id: str, previews: PreviewCache) -> None:
-        """Offer works the collection holds by the artists this run could not confirm.
+        """Offer works the collection holds by the artists this run could not confirm (`CollectionSupplement`).
 
-        **After the gate, never instead of it.** Every proposed work has already
-        been searched and judged by the time this runs, so nothing here can become
-        the route by which a named work gets its image — the browse is not told
-        which work failed and has nothing to attach an image to.
-
-        **The facets are the artists of the works that came back unresolved**, not
-        every artist the run named. A work that resolved needs no supplement, and
-        offering more of its artist would pad a successful run rather than answer
-        a failed one.
+        **After the gate, never instead of it.** Called once phase 2 has searched
+        and judged every proposed work, so nothing the supplement offers can
+        become the route by which a named work gets its image.
 
         Failure is swallowed to a log on purpose. A supplement is an extra, and a
         collection that could not be browsed must not take down a run that
         resolved works perfectly well — the opposite of phase 2, where being
         unable to reach the provider is the whole answer for that work.
         """
-        if self._collection is None or self._settings.offered_works_per_run <= 0:
+        if self._offers is None or self._settings.offered_works_per_run <= 0:
             # Said out loud, because silence here is indistinguishable from the two
             # outcomes that mean something entirely different: a collection that held
             # nothing, and one whose every candidate was declined. All three read as
@@ -1143,7 +1310,7 @@ class DiscoveryRunner:
                 "the offered-works supplement is off for this run; nothing will be offered",
                 extra={
                     "event": "browse.supplement_off",
-                    "reason": "no_collection" if self._collection is None else "offered_works_per_run_zero",
+                    "reason": "no_collection" if self._offers is None else "offered_works_per_run_zero",
                 },
             )
             return
@@ -1157,113 +1324,13 @@ class DiscoveryRunner:
             # refusal and the curator would be told the Get broke.
             return
         try:
-            self._offer_from_collection(run_id, previews)
+            self._offers.offer(run_id, previews)
         except CollectionBrowseFailure as exc:
             log.warning(
                 "could not browse the collection for adjacent works; the run keeps what it resolved: %s",
                 exc,
                 extra={"event": "browse.unreachable"},
             )
-
-    def _offer_from_collection(self, run_id: str, previews: PreviewCache) -> None:
-        """Browse for each unconfirmed artist, then record an even spread of what came back."""
-        assert self._collection is not None  # noqa: S101 -- guarded by the caller, narrowing for the reader
-        bound = self._settings.offered_works_per_run
-        artists = self._artists_needing_a_supplement(run_id)
-        if not artists:
-            return
-        groups = self._collection.browse([BrowseQuery(artist=artist) for artist in artists], per_query=bound)
-        offered = 0
-        for found, group in _round_robin(groups):
-            if offered >= bound:
-                break
-            if self._offer_one(run_id, found, group, previews):
-                offered += 1
-        log.info(
-            "offered works the collection holds for artists this run could not confirm",
-            extra={
-                "event": "browse.offered",
-                "artists_asked": len(artists),
-                "works_offered": offered,
-                "collection_holds": sum(group.matched for group in groups),
-            },
-        )
-
-    def _artists_needing_a_supplement(self, run_id: str) -> Sequence[str]:
-        """Each distinct artist whose work this run failed to confirm, once.
-
-        Distinct because two unresolved works by one artist are one question to
-        the collection, and asking twice would spend a facet of the bound on a
-        duplicate. Ordered by first appearance rather than sorted, so the spread
-        below is stable and a run's offer does not reshuffle for a reason nobody
-        can see.
-        """
-        seen: dict[str, None] = {}
-        for work in self._discovery.list_candidate_works(run_id):
-            if work.resolution_status is ResolutionStatus.UNRESOLVED and work.proposed_artist:
-                seen.setdefault(work.proposed_artist, None)
-        return tuple(seen)
-
-    def _offer_one(self, run_id: str, found: FoundImage, group: OfferedGroup, previews: PreviewCache) -> bool:
-        """Record one offered work and the instance that is it. `False` if it was declined."""
-        if not self._discovery.meets_quality_minimum(width=found.estimated_width, height=found.estimated_height):
-            # Journalled like the other two declines, and for a stronger reason
-            # than symmetry: this is the systemic one. A single wrong minimum
-            # makes every browse result fall below it, and the
-            # supplement then offers nothing for ever while reporting only
-            # `works_offered: 0` — a silence indistinguishable from a collection
-            # that holds nothing.
-            log.info(
-                "not offering a work below the quality minimum",
-                extra={
-                    "event": "browse.below_floor",
-                    "work_title": found.title,
-                    "artist": group.query.artist,
-                    "estimated_width": found.estimated_width,
-                    "estimated_height": found.estimated_height,
-                },
-            )
-            return False
-        work = self._discovery.offer_work(
-            run_id=run_id,
-            title=found.title,
-            artist=found.artist,
-            rationale=OFFER_RATIONALE,
-            work_dedup_key=work_dedup_key(title=found.title, artist=found.artist),
-            # The run's spelling of the artist, not the collection's: it is what
-            # the curator asked about and what groups the offer on the review
-            # surface. The work carries the collection's own attribution
-            # separately, verbatim, which `product-brief.md` requires.
-            offered_for_artist=group.query.artist,
-            offered_artist_matched=group.matched,
-            offered_by=found.provider,
-        )
-        if work is None:
-            return False
-        self._discovery.record_image(
-            candidate_work_id=work.id,
-            url=found.url,
-            provider=found.provider,
-            source_class=found.source_class,
-            acquisition_method=found.acquisition_method,
-            # The collection identified this image as this work: the record and
-            # the picture are one row in its own catalogue. That is not the
-            # textual title/artist comparison phase 2 makes against a work someone
-            # else named, so it is not scored as one — there is no near-match
-            # question to answer when the answer is the question.
-            confidence=OFFERED_CONFIDENCE,
-            preview_url=found.preview_url,
-            preview_path=previews.store(found.provider, found.url, found.preview_url) if found.preview_url else None,
-            estimated_width=found.estimated_width,
-            estimated_height=found.estimated_height,
-            rights_status=found.rights_status,
-            selection_rationale="The collection's own record for this work.",
-        )
-        # Derived, not asserted: the same call phase 2 closes a work with, so an
-        # offered work's status comes from the rows it holds rather than from
-        # this path's confidence that it wrote one.
-        self._discovery.record_resolution(work.id)
-        return True
 
     def _fetchable_citations(self, run_id: str) -> tuple[str, ...]:
         """The pages a run's search read that may reach a finder, in the search's order.
@@ -1350,18 +1417,51 @@ class DiscoveryRunner:
                     "work_title": work.proposed_title,
                 },
             )
-            return WorkOutcome.UNREACHABLE
+            return self._kept_waiting(work, exc, previews)
         if self._sightings is not None:
             # Recorded from an attempt that answered, whatever it found. Phase 2
             # raises for one that could not be asked, and that attempt's pages go
             # with it; a later search of the work records them.
             self._sightings.record(work.wikidata_qid, resolution.pages, work_title=work.proposed_title)
-        for entry in resolution.instances:
-            self._record_instance(work, entry, previews)
-        # The refusals travel on because they cannot be recovered from the store:
-        # a result the search discarded never became a row, so which gate turned
-        # it away is knowable only here, at the attempt that made the judgement.
-        outcome = self._discovery.record_resolution(work.id, refusals=resolution.refusals)
+        return self._settle_work(work, self._compared(work, resolution.instances, previews), refusals=resolution.refusals)
+
+    def _kept_waiting(self, work: CandidateWork, failure: ImageSearchFailure, previews: PreviewCache) -> WorkOutcome:
+        """What is recorded and told of a work some source could not be asked about, where somebody asked to keep it.
+
+        **Where the others hold a copy of the picture that is only too small, that settles
+        it**: the person is shown that copy and may take it, and a work waiting with a scan
+        to judge is theirs, so nothing searches for it again by itself. Of any other small
+        scan nothing is recorded, nor of a work nobody asked to keep: its next search finds
+        them again.
+        """
+        # Read again: a Keep pressed while this search ran is on the row and not on `work`.
+        if isinstance(failure, FoundTooSmall) and self._discovery.get_candidate_work(work.id).keep:
+            seen = self._compared(work, failure.instances, previews)
+            if any(
+                self._discovery.shows_what_was_pressed(work, url=one.entry.found.url, shows_picture=one.shows) for one in seen
+            ):
+                return self._settle_work(work, seen)
+        self._discovery.keep_not_asked(
+            work.id,
+            sources=failure.sources if isinstance(failure, SourcesNotAsked) else (),
+            retry_after=failure.retry_after,
+        )
+        return WorkOutcome.UNREACHABLE
+
+    def _settle_work(
+        self, work: CandidateWork, seen: Iterable[_Seen], *, refusals: frozenset[UnresolvedReason] = frozenset()
+    ) -> WorkOutcome:
+        """Record the scans found of a work and what they settle, in one act.
+
+        Every picture has been fetched and compared by now, so nothing here waits for a museum.
+
+        The refusals travel on because they cannot be recovered from the store:
+        a result the search discarded never became a row, so which gate turned
+        it away is knowable only at the attempt that made the judgement.
+        """
+        with self._discovery.one_act():
+            self._record(work, seen)
+            outcome = self._discovery.record_resolution(work.id, refusals=refusals)
         if not outcome.applied:
             log.info(
                 "a resolution finished against a work the curator had already decided; reporting, not applying",
@@ -1370,30 +1470,48 @@ class DiscoveryRunner:
             return WorkOutcome.VERDICT_STOOD
         return WorkOutcome.RESOLVED if outcome.resolution_status is ResolutionStatus.RESOLVED else WorkOutcome.UNRESOLVED
 
-    def _record_instance(self, work: CandidateWork, entry: JudgedImage, previews: PreviewCache) -> None:
-        """Write down one judged instance, keeping its picture on the way in.
+    def _compared(self, work: CandidateWork, entries: Sequence[JudgedImage], previews: PreviewCache) -> list[_Seen]:
+        """Every instance judged to be this work, its picture kept and compared with the one the work's page showed.
 
         The picture store answers from what it keeps, fetching the preview only
         on a miss, before the row is written, so the path is recorded
         with it rather than by a second update — a row written first and patched
         after is a row that is briefly wrong, and on a crash permanently so.
         """
-        found = entry.found
-        self._discovery.record_image(
-            candidate_work_id=work.id,
-            url=found.url,
-            provider=found.provider,
-            source_class=found.source_class,
-            acquisition_method=found.acquisition_method,
-            confidence=entry.confidence,
-            preview_url=found.preview_url,
-            preview_path=previews.store(found.provider, found.url, found.preview_url) if found.preview_url else None,
-            estimated_width=found.estimated_width,
-            estimated_height=found.estimated_height,
-            rights_status=found.rights_status,
-            quality_score=entry.quality_score,
-            selection_rationale=entry.rationale,
-        )
+        pressed = self._witness.of(work.wikidata_qid, to_judge=True) if self._witness is not None and entries else None
+        seen = []
+        for entry in entries:
+            found = entry.found
+            kept_at = previews.store(found.provider, found.url, found.preview_url) if found.preview_url else None
+            shows = None
+            if self._witness is not None and pressed is not None:
+                shows = self._witness.compare(pressed, scan=found.url, stored=kept_at).shows
+            seen.append(_Seen(entry, kept_at=kept_at, shows=shows))
+        return seen
+
+    def _record(self, work: CandidateWork, seen: Iterable[_Seen]) -> None:
+        """Write down each instance as it was judged and compared."""
+        for one in seen:
+            found = one.entry.found
+            self._discovery.record_image(
+                candidate_work_id=work.id,
+                url=found.url,
+                provider=found.provider,
+                source_class=found.source_class,
+                acquisition_method=found.acquisition_method,
+                confidence=one.entry.confidence,
+                preview_url=found.preview_url,
+                preview_path=one.kept_at,
+                shows_picture=one.shows,
+                estimated_width=found.estimated_width,
+                estimated_height=found.estimated_height,
+                rights_status=found.rights_status,
+                quality_score=one.entry.quality_score,
+                selection_rationale=one.entry.rationale,
+                # A finder that gave none was still asked, which is what an empty
+                # record says and a missing one does not (`CandidateImage.facts`).
+                facts=found.facts if found.facts is not None else RecordFacts(),
+            )
 
     def _close_phase_two(
         self,
@@ -1431,7 +1549,7 @@ class DiscoveryRunner:
             )
             return
         try:
-            self._discovery.complete_run(run_id, actual_cost_usd=self._discovery.run_cost(run_id).direct)
+            self._discovery.complete_run(run_id, actual_cost_usd=self._spend.run_cost(run_id).direct)
         except ServiceError as exc:
             log.info("could not complete the run; it had already ended: %s", exc, extra={"event": "run.already_ended"})
             return
@@ -1458,7 +1576,7 @@ class DiscoveryRunner:
         return RunView(
             run=results.run,
             works=results.works,
-            searches_used=self._discovery.searches_in_run(run_id),
+            searches_used=self._spend.searches_in_run(run_id),
             search_allowance=self._allowance_for(results.run, _searchable(results.run, results.works)),
             image_resolution_available=self._images is not None,
         )
@@ -1489,7 +1607,7 @@ class DiscoveryRunner:
         month by exactly what the failures cost.
         """
         for entry in spend:
-            self._discovery.record_spend(
+            self._spend.record_spend(
                 category=entry.category,
                 cost_usd=entry.cost_usd,
                 discovery_run_id=run_id,
@@ -1519,7 +1637,7 @@ class DiscoveryRunner:
         """
         reason = reason.strip() or _NO_REASON
         try:
-            ending(run_id, reason=reason, actual_cost_usd=self._discovery.run_cost(run_id).direct)
+            ending(run_id, reason=reason, actual_cost_usd=self._spend.run_cost(run_id).direct)
         except ServiceError as exc:
             log.info("could not end the run; it had already ended: %s", exc, extra={"event": "run.already_ended"})
             return

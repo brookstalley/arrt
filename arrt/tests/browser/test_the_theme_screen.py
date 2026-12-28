@@ -1,26 +1,18 @@
-"""The four acts that are a theme's own, in a real browser against a real server.
+"""A theme is a show: its acts, in a real browser against a real server.
 
-A theme's name, the order its works reach the wall in, where it hangs, and
-whether it exists — none of it expressible as JSON, so neither Python suite runs
-a line of it. Works are added from Artworks and taken out here, on a selection
-(ruling 9 of 2026-10-27; until then each row had its own *Remove* and the page
-an *Add a work* picker). Since that ruling the page opens with its name, its
-facts and a toolbar: *Hang…* (a dialog of walls), *Edit…* (name, description,
-default, delete) and *Add works*; the order is a drag handle per row, which the
-keyboard moves too; and every changed assertion below says so.
-
-**Two of these are debts this screen once carried.** Its
-membership control read "Remove", which promises a *work* is gone when it is
-still catalogued and in every other theme; and its hang button changed a room
-with no question asked, while flow 6 makes activation the one act that gets one.
-Both are asserted here, because both were invisible to every suite that existed.
+`#theme/<id>` opens as the way in to an exhibition does, and offers three acts on it,
+*Walk through*, *Hang on…* and *Arrange*, with the rarer ones behind *⋯* (make it the
+default, take it down, delete it). *Arrange* (`?arrange=…`) is where it is made: the
+order, by keyboard, by buttons, by number and by dragging; what is in it; its cover; its
+title and its words, written in place. How it looks and how it is walked through is
+`test_the_theme_page_shows_its_art.py`.
 
 **The reorder tests are a pair and neither is redundant.** One drives the real
 server and proves the new order survives a reload; the other hands the client an
 answer no catalogue would produce and proves the table shows *that*. A screen
-that repainted optimistically, or that threw the answer away and read the order
-back, passes the first and fails the second — and the first alone is what "the
-reorder works" usually means.
+that repainted optimistically and never looked at the answer, or that threw it away and
+read the order back, passes the first and fails the second — and the first alone is what
+"the reorder works" usually means.
 """
 
 import re
@@ -37,6 +29,23 @@ pytest.importorskip(
 
 from payloads import a_catalogue_work, a_theme_detail
 from playwright.sync_api import expect
+from theme_page import (
+    box,
+    choose_act,
+    confirm,
+    done,
+    expect_count,
+    expect_shown,
+    expect_table,
+    hang_control,
+    more_acts,
+    open_arrange,
+    open_show,
+    open_walls,
+    remove,
+    said,
+    write,
+)
 
 #: Titles chosen so curated order and alphabetical order agree at the start —
 #: which is what lets a moved row be told from an unmoved one by reading.
@@ -53,133 +62,25 @@ def winter(services, service):
     return theme
 
 
-def _expect_titles(ui, titles):
-    """The member table's Title column reads `titles`, in the order it is painted."""
-    expect(ui.page.locator("tbody tr td[data-label='Title']")).to_have_text(list(titles), use_inner_text=True)
-
-
-def _painted(ui):
-    """Wait until the member table has arrived, which the first paint does not carry."""
-    ui.page.wait_for_selector("tbody tr")
-
-
-def _index_painted(ui):
-    """Wait until the index's cards have arrived."""
-    ui.page.wait_for_selector("li.theme-card")
-
-
-def _first_row_becomes(ui, title):
-    """A wait that is false before the act and true only after it.
-
-    The member table exists throughout a reorder, so waiting on the table, on a
-    heading or on the panel waits for nothing and the assertions beneath read the
-    order that was already there — which passes for exactly as long as the write
-    happens to win a race nothing is holding open.
-    """
-    ui.page.wait_for_function(
-        "(title) => { const cell = document.querySelector(\"tbody tr td[data-label='Title']\");"
-        " return cell && cell.textContent === title; }",
-        arg=title,
-    )
-
-
-def _row_becomes(ui, index, title):
-    """`_first_row_becomes` for a move that leaves the first row where it was."""
-    ui.page.wait_for_function(
-        "([index, title]) => { const cells = document.querySelectorAll(\"tbody tr td[data-label='Title']\");"
-        " return cells[index] && cells[index].textContent === title; }",
-        arg=[index, title],
-    )
-
-
-def _press(ui, title, key):
-    """Press a key on a work's drag handle, as a curator moving it by keyboard does."""
-    ui.page.locator(f"button.drag-handle[aria-label='Move {title}']").press(key)
-
-
-def _expect_count(ui, words):
-    """The member count, the first of the page's facts, says `words` and the facts run on after it or end."""
-    expect(ui.page.locator("#view .theme-facts")).to_have_text(re.compile(rf"^{re.escape(words)}(?: · |$)"), use_inner_text=True)
-
-
-def _tick(ui, title):
-    """A work's tick, shown while *Select* is on, by its accessible name."""
-    return ui.page.locator(f"tbody input.select-box[aria-label='Select {title}']")
-
-
-def _remove(ui, *titles):
-    """Select these works and remove them from the theme, from the toolbar."""
-    toggle = ui.page.locator("button.select-toggle")
-    expect(toggle).to_have_text(re.compile(r"^(?:Select|Stop selecting)$"), use_inner_text=True)
-    if toggle.inner_text() == "Select":  # one-shot: whether Select is already on, read once the toggle has said one or the other
-        ui.page.click("button.select-toggle")
-    for title in titles:
-        _tick(ui, title).check()
-    ui.page.click("button.selection-remove")
-
-
-def _edit(ui):
-    """Open the theme's *Edit…* and return the dialog."""
-    ui.page.locator("#view .page-toolbar button", has_text="Edit…").click()
-    dialog = ui.page.locator("dialog.panel-dialog[open]")
-    dialog.wait_for()
-    return dialog
-
-
-def _rename(ui, name):
-    dialog = _edit(ui)
-    dialog.get_by_label("Name", exact=True).fill(name)
-    save = dialog.get_by_role("button", name="Save", exact=False)
-    save.click()
-    return save
-
-
-def _delete(ui):
-    """*Edit…*, then *Delete…*: the question opens with the dialog closed."""
-    _edit(ui).get_by_role("button", name="Delete", exact=False).click()
-
-
-def _hang(ui, *ticked):
-    """Open *Hang…*, tick exactly these walls, and press *Hang*."""
-    ui.page.locator("#view .page-toolbar button", has_text="Hang…").click()
-    dialog = ui.page.locator("dialog.panel-dialog[open]")
-    dialog.wait_for()
-    expect(dialog.locator("input[type='checkbox']").first).to_be_attached()
-    for box in dialog.locator("input[type='checkbox']").all():
-        label = f"label[for='{box.get_attribute('id')}']"  # one-shot: the box's id, to find the label that names its wall
-        name = dialog.locator(label).inner_text()  # one-shot: the wall this box is for, which decides whether it is ticked
-        box.set_checked(name in ticked)
-    dialog.get_by_role("button", name="Hang", exact=True).click()
-
-
-def _labels(ui, selector):
-    """Every accessible name matching the selector, which Playwright has no one call for."""
-    return sorted(ui.page.locator(selector).evaluate_all("els => els.map((el) => el.getAttribute('aria-label'))"))
-
-
-def _confirm(ui, label):
-    ui.page.wait_for_selector("dialog.confirm[open]")
-    ui.page.click(f"dialog.confirm .confirm-actions button:has-text('{label}')")
-
-
 class TestReordering:
     def test_a_move_takes_effect_and_survives_a_reload(self, ui, winter):
         """The order is the theme's, so it has to be the catalogue's and not the page's.
 
         The reload is the half that matters: a table that reordered itself and
-        told nobody looks identical until the curator comes back to it.
+        told nobody looks identical until the curator comes back to it. The show is
+        read too, since its order is what a wall takes.
         """
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
-        _expect_titles(ui, list(POLLOCKS))
+        open_arrange(ui, winter.id)
+        expect_table(ui, POLLOCKS)
 
-        _press(ui, "Autumn Rhythm", "ArrowDown")
-        _first_row_becomes(ui, "Blue Poles")
-        _expect_titles(ui, ["Blue Poles", "Autumn Rhythm", "Convergence"])
+        box(ui, "Autumn Rhythm").press("Shift+ArrowRight")
+        expect(said(ui)).to_have_text("Autumn Rhythm, now second of three.", use_inner_text=True)
+        expect_table(ui, ["Blue Poles", "Autumn Rhythm", "Convergence"])
 
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
-        _expect_titles(ui, ["Blue Poles", "Autumn Rhythm", "Convergence"])
+        open_arrange(ui, winter.id)
+        expect_table(ui, ["Blue Poles", "Autumn Rhythm", "Convergence"])
+        open_show(ui, winter.id)
+        expect_shown(ui, ["Blue Poles", "Autumn Rhythm", "Convergence"])
 
     def test_a_work_added_through_artworks_can_then_be_moved(self, ui, winter, service):
         """The whole round trip through the doors a curator actually uses.
@@ -191,82 +92,125 @@ class TestReordering:
         and the list the service renumbered were different lists, and a move
         against a theme built this way either did nothing or sent the work the
         wrong way. Adding first is what makes this test able to see that. The add
-        is the route Artworks' *Add to theme…* sends (`POST .../works/bulk`),
-        since ruling 9 of 2026-10-27 took the picker off this page.
+        is the route Works' *Add to theme…* sends
+        (`POST .../works/bulk`).
         """
         number_1 = service.add_artwork(title="Number 1")
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_arrange(ui, winter.id)
+        expect_table(ui, POLLOCKS)
         ui.page.evaluate(
             "([theme, work]) => fetch(`/api/themes/${theme}/works/bulk`, {method: 'POST',"
             " headers: {'Content-Type': 'application/json'}, body: JSON.stringify({artwork_ids: [work]})})",
             [winter.id, number_1.id],
         )
-        ui.open(f"#theme/{winter.id}")
-        ui.page.wait_for_function("() => document.querySelectorAll('tbody tr').length === 4")
-        _expect_titles(ui, [*POLLOCKS, "Number 1"])
+        open_arrange(ui, winter.id)
+        expect_table(ui, [*POLLOCKS, "Number 1"])
 
-        # Waiting on a row that is *not* already what it will become — the first
-        # row never changes here, so waiting on it would wait for nothing and the
-        # assertion below would read the order that was already on screen.
-        _press(ui, "Number 1", "ArrowUp")
-        _row_becomes(ui, 2, "Number 1")
-        _expect_titles(ui, ["Autumn Rhythm", "Blue Poles", "Number 1", "Convergence"])
+        box(ui, "Number 1").press("Shift+ArrowLeft")
+        expect(said(ui)).to_have_text("Number 1, now third of four.", use_inner_text=True)
+        expect_table(ui, ["Autumn Rhythm", "Blue Poles", "Number 1", "Convergence"])
 
         # And back down, which is the direction that had never worked.
-        _press(ui, "Number 1", "End")
-        _row_becomes(ui, 2, "Convergence")
-        _expect_titles(ui, ["Autumn Rhythm", "Blue Poles", "Convergence", "Number 1"])
+        box(ui, "Number 1").press("Shift+End")
+        expect(said(ui)).to_have_text("Number 1, now fourth of four.", use_inner_text=True)
+        expect_table(ui, ["Autumn Rhythm", "Blue Poles", "Convergence", "Number 1"])
 
     def test_the_table_is_painted_from_the_answer_and_not_from_the_move_it_sent(self, ui, winter):
         """`POST .../position` answers with the resulting order precisely so this is possible.
 
-        The stub answers with a list no catalogue on this server holds, so three
-        different implementations are told apart in one assertion: a client that
-        swapped the rows itself would show the three Pollocks reordered, one that
-        threw the answer away and read the order back would show them unmoved,
-        and only one that repaints from the response shows what is below.
+        A move shows at once and settles into what the server says it came to. The stub
+        answers with a list no catalogue on this server holds, so three different
+        implementations are told apart in one assertion: a client that kept the rows as it
+        had moved them would show the three Pollocks reordered, one that threw the answer
+        away and read the order back would show them unmoved, and only one that repaints
+        from the response shows what is below.
 
         Which is not a quibble about round trips. The service clamps and
         renumbers a position, so where a work actually lands is its answer to
         give — a screen that predicts it is right until the day it is not, and
         wrong silently.
         """
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_arrange(ui, winter.id)
+        expect_table(ui, POLLOCKS)
 
         ui.serve(
             "**/api/themes/*/works/*/position",
             a_theme_detail([a_catalogue_work(artwork_id="only-1", title="Only what the answer said")]),
         )
-        _press(ui, "Autumn Rhythm", "ArrowDown")
-        _first_row_becomes(ui, "Only what the answer said")
+        box(ui, "Autumn Rhythm").press("Shift+ArrowRight")
 
-        _expect_titles(ui, ["Only what the answer said"])
+        expect_table(ui, ["Only what the answer said"])
 
     def test_the_ends_of_the_order_offer_no_move_that_would_do_nothing(self, ui, winter):
-        """A move to where a work already is sends nothing.
+        """A move to where a work already is sends nothing, by the keys or by the buttons."""
+        open_arrange(ui, winter.id)
+        expect_table(ui, POLLOCKS)
 
-        *(Until 2026-10-14 the order was four buttons a row, and this test held
-        that the first work's ↑ and the last's ↓ were disabled. The order then became
-        one Position field a row, and ruling 9 of 2026-10-27 a drag handle
-        a row; the same rule is held on the handle's keys: Up and Home on the
-        first work, Down and End on the last, send nothing.)*
-        """
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
-
-        for title, key in (
-            ("Autumn Rhythm", "ArrowUp"),
-            ("Autumn Rhythm", "Home"),
-            ("Convergence", "ArrowDown"),
-            ("Convergence", "End"),
+        for title, keys, button in (
+            ("Autumn Rhythm", ("Shift+ArrowLeft", "Shift+Home"), "Move Autumn Rhythm earlier"),
+            ("Convergence", ("Shift+ArrowRight", "Shift+End"), "Move Convergence later"),
         ):
-            _press(ui, title, key)
+            for key in keys:
+                box(ui, title).press(key)
+            box(ui, title).check()
+            act = ui.page.get_by_role("button", name=button)
+            expect(act).to_have_attribute("aria-disabled", "true")
+            act.click(force=True)
+            box(ui, title).uncheck()
         ui.page.wait_for_timeout(300)  # sleep: nothing is sent, so only waiting shows it
         assert ui.requests_matching("/position") == []
-        _expect_titles(ui, list(POLLOCKS))
-        expect(ui.page.locator("input.theme-position")).to_have_count(0)
+        expect_table(ui, POLLOCKS)
+
+    def test_the_chosen_work_is_moved_by_buttons_and_by_number(self, ui, winter):
+        """The two ways that need neither a drag nor a chord, one of them the way across a long show."""
+        open_arrange(ui, winter.id)
+        box(ui, "Autumn Rhythm").check()
+        chosen = ui.page.get_by_role("group", name="Chosen work")
+        expect(chosen).to_contain_text("Autumn Rhythm, first of three", use_inner_text=True)
+
+        chosen.get_by_role("button", name="Move Autumn Rhythm later").click()
+        expect(said(ui)).to_have_text("Autumn Rhythm, now second of three.")
+        expect_table(ui, ["Blue Poles", "Autumn Rhythm", "Convergence"])
+
+        place = chosen.get_by_label("Move to", exact=True)
+        expect(place).to_have_value("2")
+        place.fill("3")
+        chosen.get_by_role("button", name="Move", exact=True).click()
+        expect(said(ui)).to_have_text("Autumn Rhythm, now third of three.")
+        expect_table(ui, ["Blue Poles", "Convergence", "Autumn Rhythm"])
+        expect(chosen).to_contain_text("Autumn Rhythm, third of three", use_inner_text=True)
+
+        # Past the end is the end, which is where it is.
+        place.fill("90")
+        place.press("Enter")
+        chosen.get_by_role("button", name="Move Autumn Rhythm earlier").click()
+        expect(said(ui)).to_have_text("Autumn Rhythm, now second of three.")
+        assert len(ui.requests_matching("/position")) == 3
+
+    def test_moves_made_quickly_are_sent_in_turn_and_said_once(self, ui, winter):
+        """Two presses before the first is answered: each is a place in the order the one before left."""
+        held = []
+
+        def hold(route):
+            held.append(route)
+
+        ui.page.route("**/api/themes/*/works/*/position", hold)
+        open_arrange(ui, winter.id)
+
+        box(ui, "Autumn Rhythm").press("Shift+ArrowRight")
+        box(ui, "Autumn Rhythm").press("Shift+ArrowRight")
+        expect_table(ui, ["Blue Poles", "Convergence", "Autumn Rhythm"])
+        ui.page.wait_for_timeout(200)  # sleep: the second is not sent while the first is out, which only waiting shows
+        assert [route.request.post_data_json for route in held] == [{"position": 1}]
+        expect(said(ui)).to_have_text("")
+
+        with ui.page.expect_request("**/position") as second:
+            held[0].continue_()
+        assert second.value.post_data_json == {"position": 2}
+        expect(said(ui)).to_have_text("")
+        held[1].continue_()
+        expect(said(ui)).to_have_text("Autumn Rhythm, now third of three.")
+        expect_table(ui, ["Blue Poles", "Convergence", "Autumn Rhythm"])
 
 
 class TestTheMembershipControl:
@@ -277,216 +221,233 @@ class TestTheMembershipControl:
         is no delete of one, the work stays catalogued and stays in every other
         theme, and a curator who believes removal is destructive hesitates over
         something cheap. Naming the theme is the fix that stays true — borrowing
-        "Archive" would say something false about the catalogue instead. Since
-        ruling 9 of 2026-10-27 it is one act on a selection, in the toolbar, and
-        no row has a button of its own.
+        "Archive" would say something false about the catalogue instead. It is one act
+        on what is chosen, and no picture has a button of its own.
         """
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
-        _expect_titles(ui, POLLOCKS)
-        expect(ui.page.locator("tbody button", has_text="Remove")).to_have_count(0)
+        open_arrange(ui, winter.id)
+        expect_table(ui, POLLOCKS)
+        expect(ui.page.locator("#view .light-table button")).to_have_count(0)
 
-        ui.page.click("button.select-toggle")
-        _tick(ui, "Blue Poles").check()
-        _tick(ui, "Convergence").check()
+        box(ui, "Blue Poles").check()
+        box(ui, "Convergence").check()
 
-        remove = ui.page.locator("button.selection-remove")
-        expect(remove).to_have_text("Remove 2 works from Winter", use_inner_text=True)
+        expect(ui.page.locator("button.selection-remove")).to_have_text("Remove 2 works from Winter", use_inner_text=True)
         # Nothing anywhere on the screen says the bare word.
         expect(ui.page.locator("button:text-is('Remove')")).to_have_count(0)
 
     def test_removing_a_work_leaves_the_rest_in_order(self, ui, winter):
         """And repaints from the answer, which is the same shape a move gets back."""
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_arrange(ui, winter.id)
 
-        _remove(ui, "Blue Poles")
-        ui.page.wait_for_function("() => document.querySelectorAll('tbody tr').length === 2")
+        remove(ui, "Blue Poles")
 
-        _expect_titles(ui, ["Autumn Rhythm", "Convergence"])
+        expect_table(ui, ["Autumn Rhythm", "Convergence"])
 
     def test_the_theme_says_how_many_works_it_holds(self, ui, winter):
         """The count `information-architecture.md` makes this screen's secondary content.
 
-        The numbered column is not it: reading the last row's number is
-        arithmetic performed on a table, and a curator deciding whether a theme
-        is worth hanging wants the size stated. It follows a removal because an
-        add and a remove both answer with the new order, so a count painted once
-        would be wrong on the second glance rather than absent.
+        A curator deciding whether a theme is worth hanging wants the size stated. It
+        follows a removal: one painted once would be wrong on the second glance rather
+        than absent.
         """
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
-        _expect_count(ui, "3 works")
+        open_show(ui, winter.id)
+        expect_count(ui, "3 works")
 
-        _remove(ui, "Blue Poles")
-        ui.page.wait_for_function("() => document.querySelectorAll('tbody tr').length === 2")
+        ui.page.get_by_role("link", name="Arrange", exact=True).click()
+        remove(ui, "Blue Poles")
+        done(ui)
 
-        _expect_count(ui, "2 works")
+        expect_count(ui, "2 works")
+        expect_shown(ui, ["Autumn Rhythm", "Convergence"])
 
     def test_one_work_is_not_one_works(self, ui, winter):
         """The count is read, so it is written the way it is read."""
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_arrange(ui, winter.id)
+        remove(ui, "Blue Poles", "Convergence")
+        done(ui)
 
-        _remove(ui, "Blue Poles", "Convergence")
-        ui.page.wait_for_function("() => document.querySelectorAll('tbody tr').length === 1")
+        expect_count(ui, "1 work")
 
-        _expect_count(ui, "1 work")
+    def test_everything_taken_out_leaves_a_way_to_begin_again(self, ui, winter):
+        open_arrange(ui, winter.id)
+        ui.page.get_by_role("button", name="Select all 3 works").click()
+        ui.page.click("#view .tray button.selection-remove")
+
+        expect(ui.page.locator("#view .arrange")).to_contain_text("There is nothing in it yet.", use_inner_text=True)
+        done(ui)
+        expect_count(ui, "Nothing in it yet")
+        expect(ui.page.locator("#view .show-acts").get_by_role("link", name="Add works", exact=True)).to_be_visible()
 
 
-class TestTheToolbarHasTheListsLayout:
-    """A theme's page draws its toolbar as every list does: its own acts on the
-    left, the acts on a selection after them, *Select* last on the right.
+class TestTheActsOnAShow:
+    """The show has its own few acts and the rest behind *⋯*, and *Arrange* has the acts on its works."""
 
-    It handed the toolbar *Select* and its bar as two more acts until it moved
-    to `toolbar({ selection })`, which stood *Select* among the acts on the left
-    and left the page's own acts in the sticky toolbar of a phone."""
+    def test_the_show_offers_its_acts_and_no_control_on_a_work(self, ui, winter):
+        open_show(ui, winter.id)
+        expect_shown(ui, POLLOCKS)
 
-    @staticmethod
-    def _sides(ui):
-        bar = ui.page.locator("#view .page-toolbar")
-        return bar.locator(".page-toolbar-actions"), bar.locator(".page-toolbar-controls")
+        # No *Walk through*, since nothing here has a picture to walk past.
+        expect(ui.page.locator("#view .show-acts :is(a, button)")).to_have_text(["Hang on…", "Arrange", "⋯"], use_inner_text=True)
+        expect(ui.page.locator("#view .show-works :is(button, input, select)")).to_have_count(0)
 
-    def test_select_is_last_on_the_right_and_the_acts_it_brings_follow_the_pages_own(self, ui, winter):
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
-        left, right = self._sides(ui)
+    def test_nothing_is_offered_for_a_work_until_one_is_chosen(self, ui, winter):
+        """And with two, nothing that is only for one."""
+        open_arrange(ui, winter.id)
+        chosen = ui.page.get_by_role("group", name="Chosen work")
+        taking_out = ui.page.locator("#view .tray button.selection-remove")
+        expect(taking_out).to_be_disabled()
+        expect(chosen).to_be_hidden()
 
-        expect(left.locator(":scope > :visible")).to_have_text(["Hang…", "Edit…", "Add works"])
-        expect(right.locator(":scope > :visible")).to_have_text(["Select"])
-        expect(right.locator("button.select-toggle")).to_have_attribute("data-control", "select")
-        expect(left.locator("button.select-toggle")).to_have_count(0)
-        expect(ui.page.locator("#view .page-toolbar")).to_have_css("position", "static")
+        box(ui, "Blue Poles").check()
+        expect(chosen).to_be_visible()
+        expect(taking_out).to_be_enabled()
+        box(ui, "Convergence").check()
+        expect(chosen).to_be_hidden()
+        expect(taking_out).to_be_enabled()
 
-        ui.page.click("#view button.select-toggle")
-
-        expect(right.locator(":scope > :visible")).to_have_text(["Stop selecting"])
-        expect(left.locator(":scope > .selection")).to_be_visible()
-        expect(left.locator(":scope > :last-child")).to_have_class("selection")
-        expect(left.locator(":scope > .selection button.selection-remove")).to_be_visible()
-        expect(ui.page.locator("#view .page-toolbar")).to_have_css("position", "sticky")
-
-        ui.page.click("#view button.select-toggle")
-
-        expect(right.locator(":scope > :visible")).to_have_text(["Select"])
-        expect(ui.page.locator("#view .page-toolbar")).to_have_css("position", "static")
-
-    @pytest.mark.parametrize(("width", "hidden_while_selecting"), [(390, True), (1280, False)])
-    def test_on_a_phone_the_pages_own_acts_step_aside_and_stop_selecting_stays(self, ui, winter, width, hidden_while_selecting):
+    @pytest.mark.parametrize(("width", "folded"), [(390, True), (1280, False)])
+    def test_on_a_phone_a_selection_s_acts_are_a_press_away_and_leave_the_table_in_sight(self, ui, winter, width, folded):
         ui.page.set_viewport_size({"width": width, "height": 800})
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
-        left, right = self._sides(ui)
-        own = left.locator(".page-act")
-        # Every act the page itself offers is marked, so none is left in the
-        # sticky toolbar of a phone: Hang…, Edit… and Add works.
-        expect(own).to_have_count(3)
+        open_arrange(ui, winter.id)
+        box(ui, "Blue Poles").check()
+        tray = ui.page.locator("#view .tray")
+        taking_out = tray.locator("button.selection-remove")
+        more = tray.get_by_role("button", name="More", exact=True)
 
-        ui.page.click("#view button.select-toggle")
-
-        # The toolbar in selecting mode first: only then is an act's being hidden
-        # the toolbar's doing and not a toolbar not yet drawn.
-        expect(right.locator(":scope > :visible")).to_have_text(["Stop selecting"])
-        expect(left.locator(".selection button.select-all")).to_be_visible()
-        for act in own.all():
-            if hidden_while_selecting:
-                expect(act).to_be_hidden()
-            else:
-                expect(act).to_be_visible()
-
-        ui.page.click("#view button.select-toggle")
-
-        for act in own.all():
-            expect(act).to_be_visible()
+        expect(tray.get_by_role("button", name="Move Blue Poles later")).to_be_visible()
+        expect(tray.get_by_role("link", name="Done")).to_be_visible()
+        if folded:
+            expect(taking_out).to_be_hidden()
+            assert tray.evaluate("(node) => node.offsetHeight < window.innerHeight / 3")
+            more.click()
+            expect(more).to_have_attribute("aria-expanded", "true")
+        else:
+            expect(more).to_be_hidden()
+        expect(taking_out).to_be_visible()
 
 
 class TestRenaming:
     def test_the_controls_that_act_on_a_theme_say_which_theme(self, ui, winter, services):
-        """Three themes, three identical panels, and one of these buttons destroys something.
+        """Two themes, two identical pages, and one of these acts destroys something.
 
-        `accessibility-spec.md` asks a control to name what it acts on, and the
-        membership table in this same panel already does. These three did not:
-        somebody moving through the form controls one at a time heard "Name, edit
-        text", "Rename", "Delete" once per theme with nothing distinguishing
-        them, and had to reconstruct which panel they were in from reading order.
-        Two themes rather than one, because with one theme every naming scheme
-        including no scheme at all announces unambiguously.
-
-        These controls were on every panel of the index and are now on each
-        theme's own page, so the claim is checked on two pages: each names its
-        own theme and not the other.
+        `accessibility-spec.md` asks a control to name what it acts on. Somebody moving
+        through the controls one at a time hears *Hang on…*, *Arrange* and *More acts*,
+        and which theme each is about. Two themes rather than one, because with one every
+        naming scheme including no scheme at all announces unambiguously.
         """
         late = services.display.add_theme(name="Late night")
         for theme in (winter, late):
-            ui.open(f"#theme/{theme.id}")
-            ui.page.wait_for_selector(f"#view h1:has-text('{theme.name}')")
-            # The toolbar's acts, and in *Edit…* the ones that change or destroy
-            # it (ruling 9 of 2026-10-27 moved them there from beside the name).
-            assert _labels(ui, "#view .page-toolbar button[aria-label^='Hang ']") == [f"Hang {theme.name}…"]
-            assert _labels(ui, "#view .page-toolbar button[aria-label^='Edit ']") == [f"Edit {theme.name}…"]
-            _edit(ui)
-            assert _labels(ui, "dialog button[aria-label^='Save ']") == [f"Save {theme.name}"]
-            assert _labels(ui, "dialog button[aria-label^='Delete ']") == [f"Delete {theme.name}…"]
+            open_show(ui, theme.id)
+            expect(hang_control(ui)).to_have_accessible_description(theme.name)
+            # *Add works* is offered on the one with nothing in it.
+            named = ["Arrange"] if theme is winter else ["Add works", "Arrange"]
+            links = ui.page.locator("#view .show-acts a")
+            expect(links).to_have_text(named)
+            for at in range(len(named)):
+                expect(links.nth(at)).to_have_accessible_description(theme.name)
+            expect(more_acts(ui)).to_have_accessible_name(f"More acts on {theme.name}")
+            choose_act(ui, "Delete…")
+            expect(ui.page.locator("dialog.confirm[open] .confirm-title")).to_have_text(f"Delete {theme.name}?")
             ui.page.keyboard.press("Escape")
 
     def test_the_accessible_names_follow_the_new_name_too(self, ui, winter):
-        """A control announcing a theme by its old name is worse than one naming none.
+        """A control announcing a theme by its old name is worse than one naming none."""
+        open_arrange(ui, winter.id)
+        write(ui, title="Late night")
+        done(ui)
 
-        The visible words on these three never change, so nothing on screen shows
-        this going stale — which is exactly why it would.
-        """
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
-
-        _rename(ui, "Late night")
-        ui.page.wait_for_selector("h1:has-text('Late night')")
-
-        expect(ui.page.locator("button[aria-label='Edit Late night…']")).to_have_count(1)
-        expect(ui.page.locator("button[aria-label='Edit Winter…']")).to_have_count(0)
-        _edit(ui)
-        expect(ui.page.locator("dialog button[aria-label='Delete Late night…']")).to_have_count(1)
+        expect(hang_control(ui)).to_have_accessible_description("Late night")
+        expect(more_acts(ui)).to_have_accessible_name("More acts on Late night")
 
     def test_the_heading_and_the_membership_controls_both_follow_the_new_name(self, ui, winter):
         """Two places name the theme, and a rename that moved one is worse than neither.
 
-        A toolbar still offering "Remove from Winter" under a heading reading
+        A tray still offering "Remove from Winter" under a title reading
         "Late night" leaves a curator working out which of the two to believe.
         """
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_arrange(ui, winter.id)
+        write(ui, title="Late night")
 
-        _rename(ui, "Late night")
-        ui.page.wait_for_selector("h1:has-text('Late night')")
-        ui.page.click("button.select-toggle")
-
+        expect(ui.page.locator("#view h1")).to_have_text("Arrange Late night")
         expect(ui.page.locator("button.selection-remove")).to_have_text("Remove from Late night", use_inner_text=True)
-        expect(ui.page.locator("button", has_text="Remove from Winter")).to_have_count(0)
         expect(ui.page).to_have_title(re.compile(r"^Late night"))
+        done(ui)
+        expect(ui.page.locator("#view h1")).to_have_text("Late night", use_inner_text=True)
 
     def test_the_field_shows_the_name_the_catalogue_stored_rather_than_the_one_typed(self, ui, winter):
-        """The service trims, so the two differ — and the field is where it shows.
+        """The service trims, so the two differ — and the field is where it shows."""
+        open_arrange(ui, winter.id)
 
-        A screen painting its own input would leave the field reading " Late
-        night " beside a heading and a listing that both say "Late night", and
-        the next rename would send the untrimmed string back.
-        """
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        write(ui, title="  Late night  ")
 
-        _rename(ui, "  Late night  ")
-        ui.page.wait_for_selector("h1:has-text('Late night')")
+        expect(ui.page.get_by_label("Title", exact=True)).to_have_value("Late night")
 
-        expect(_edit(ui).get_by_label("Name", exact=True)).to_have_value("Late night")
+    def test_a_name_with_nothing_in_it_leaves_the_one_there_was(self, ui, winter, services):
+        """And says so. Nothing is sent: there is no name in it to keep."""
+        open_arrange(ui, winter.id)
+        field = ui.page.get_by_label("Title", exact=True)
 
-    def test_a_name_with_nothing_in_it_is_refused_in_the_servers_words(self, ui, winter):
-        """The rule lives in the service, and its refusal reaches the curator unchanged."""
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        field.fill("   ")
+        field.blur()
 
-        save = _rename(ui, "   ")
+        expect(ui.page.locator("#view .arrange-saved")).to_have_text("A theme needs a title, so it is still Winter.")
+        expect(field).to_have_value("Winter")
+        done(ui)
+        expect(ui.page.locator("#view h1")).to_have_text("Winter", use_inner_text=True)
+        assert services.display.get_theme(winter.id).name == "Winter"
 
-        assert ui.said_beside(save) == "Couldn't save Winter: name cannot be empty. Nothing was changed."
-        expect(ui.page.locator("h1", has_text="Winter")).to_have_count(1)
+    def test_a_title_is_one_line_and_enter_keeps_it(self, ui, winter, services):
+        ui.open("#theme")
+        ui.navigate(f"#theme/{winter.id}?arrange=title")
+        field = ui.page.get_by_label("Title", exact=True)
+        # Opened to name it, so it is where the keyboard is.
+        expect(field).to_be_focused()
+
+        field.fill("Late night")
+        field.press("Enter")
+
+        expect(ui.page.locator("#view .arrange-saved")).to_have_text("Saved.")
+        assert services.display.get_theme(winter.id).name == "Late night"
+
+    def test_a_refused_title_is_said_and_what_was_typed_is_kept(self, ui, winter):
+        """In the server's words, and *Done* does not leave with it unsaved."""
+        ui.page.route(
+            f"**/api/themes/{winter.id}",
+            lambda route: (
+                route.fulfill(status=409, json={"error": "There is a theme called that."})
+                if route.request.method == "POST"
+                else route.continue_()
+            ),
+        )
+        open_arrange(ui, winter.id)
+        field = ui.page.get_by_label("Title", exact=True)
+        field.fill("Late night")
+        ui.page.locator("#view .tray").get_by_role("link", name="Done").click()
+
+        assert ui.said_beside(field) == "Couldn't save the title: There is a theme called that. Nothing was changed."
+        expect(field).to_have_value("Late night")
+        expect(ui.page).to_have_url(re.compile("arrange=order$"))
+
+    @pytest.mark.parametrize("take_back", ["Escape", "Clear"])
+    def test_done_leaves_once_a_refused_title_is_taken_back(self, ui, winter, services, take_back):
+        """Nothing is unsaved then, whatever became of the last save: by Escape, or by clearing
+        the field, which gives back the title there was."""
+        services.display.add_theme(name="Late night")
+        open_arrange(ui, winter.id)
+        field = ui.page.get_by_label("Title", exact=True)
+        field.fill("Late night")
+        field.press("Enter")
+        ui.said_beside(field)
+
+        if take_back == "Escape":
+            field.press("Escape")
+        else:
+            field.fill("")
+            field.blur()
+        expect(field).to_have_value("Winter")
+
+        done(ui)
+        expect(ui.page.locator("#view h1")).to_have_text("Winter", use_inner_text=True)
 
 
 class TestHanging:
@@ -504,10 +465,9 @@ class TestHanging:
         """
         wall = services.display.survey_walls()[0].wall
         a_player_shows(wall.id)
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_show(ui, winter.id)
 
-        _hang(ui, wall.name)
+        hang_control(ui).click()
         ui.page.wait_for_selector("dialog.confirm[open]")
 
         expect(ui.page.locator("dialog.confirm .confirm-title").first).to_have_text(
@@ -519,15 +479,14 @@ class TestHanging:
         assert services.display.hanging_on(wall.id) is None
 
     def test_a_wall_whose_player_has_no_token_is_said_to_wait_in_the_servers_words(self, ui, winter, services):
-        """Through a theme's *Hang…*: nothing shows the wall until its Player is set up, so nobody sees it change."""
+        """Through a theme's *Hang on…*: nothing shows the wall until its Player is set up, so nobody sees it change."""
         wall = services.display.survey_walls()[0].wall
         hall = services.clients.add_client(name="Hall Pi")
         services.clients.assign_wall(wall.id, client_id=hall.id, output="hdmi-a-1")
         words = services.health.observe_walls().waiting[wall.id].words
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_show(ui, winter.id)
 
-        _hang(ui, wall.name)
+        hang_control(ui).click()
         consequence = ui.page.locator("dialog.confirm[open] .confirm-consequence").first
         expect(consequence).to_contain_text(f"{words}.", use_inner_text=True)
         assert words == f"{wall.name} waits for Hall Pi, which has no token yet"
@@ -545,9 +504,8 @@ class TestHanging:
         wall = services.display.survey_walls()[0].wall
         preview = services.display.build_manifest(wall.id, winter.id)
 
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
-        _hang(ui, wall.name)
+        open_show(ui, winter.id)
+        hang_control(ui).click()
         ui.page.wait_for_selector("dialog.confirm[open]")
 
         # One wall's question, worded as Walls' is (`core/hanging.js`): the title
@@ -559,33 +517,38 @@ class TestHanging:
     def test_declining_leaves_the_wall_alone(self, ui, winter, services):
         """Escape is a no, and a no here means nothing was published."""
         wall = services.display.survey_walls()[0].wall
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_show(ui, winter.id)
 
-        _hang(ui, wall.name)
+        hang_control(ui).click()
         ui.page.wait_for_selector("dialog.confirm[open]")
         ui.page.keyboard.press("Escape")
         ui.page.wait_for_selector("dialog.confirm", state="detached")
 
         assert services.display.hanging_on(wall.id) is None
         # Still offered, so declining left the screen able to try again.
-        expect(ui.page.locator("#view .page-toolbar button", has_text="Hang…")).to_be_enabled()
+        expect(hang_control(ui)).to_be_enabled()
 
     def test_confirming_hangs_it_and_the_facts_say_where(self, ui, winter, services):
         """The page stays, and its facts say where the theme now hangs, read again
-        from the server; the wall the act changed is a link there. *(By ruling
-        9 of 2026-10-27 it does not leave for Walls: the page says where a theme hangs.)*
-        """
+        from the server; the wall the act changed is a link there."""
         wall = services.display.survey_walls()[0].wall
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_show(ui, winter.id)
 
-        _hang(ui, wall.name)
-        _confirm(ui, "Hang")
+        hang_control(ui).click()
+        confirm(ui, "Hang")
         ui.page.wait_for_selector(f"#view .theme-facts a:text-is('{wall.name}')")
 
         assert services.display.hanging_on(wall.id).id == winter.id
         assert ui.page.evaluate("() => window.location.hash") == f"#theme/{winter.id}"
+
+    def test_with_no_wall_to_hang_it_on_it_says_so(self, ui, winter):
+        ui.serve(re.compile(r"/api/walls$"), {"walls": []})
+        open_show(ui, winter.id)
+
+        dialog = open_walls(ui)
+
+        expect(dialog).to_contain_text("There are no walls, so nothing can be hung.", use_inner_text=True)
+        expect(dialog.get_by_role("button", name="Hang", exact=True)).to_have_count(0)
 
 
 class TestDeleting:
@@ -596,46 +559,42 @@ class TestDeleting:
         over something cheap; one who does not know the grouping is gone for good
         will do it without reading.
         """
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_show(ui, winter.id)
 
-        _delete(ui)
+        choose_act(ui, "Delete…")
         ui.page.wait_for_selector("dialog.confirm[open]")
 
         expect(ui.page.locator("dialog.confirm .confirm-title").first).to_have_text("Delete Winter?", use_inner_text=True)
         expect(ui.page.locator("dialog.confirm .confirm-consequence").first).to_have_text(
-            "The 3 works it holds stay in the Library. Only the grouping goes, and it cannot be brought back.",
+            "The 3 works it holds stay in your collection. Only the grouping goes, and it cannot be brought back.",
             use_inner_text=True,
         )
 
-    def test_declining_leaves_the_theme_where_it_was(self, ui, winter):
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+    @pytest.mark.parametrize("leave", ["Cancel", "Escape"])
+    def test_declining_leaves_the_theme_where_it_was(self, ui, winter, services, leave):
+        open_show(ui, winter.id)
 
-        _delete(ui)
+        choose_act(ui, "Delete…")
         ui.page.wait_for_selector("dialog.confirm[open]")
-        ui.page.keyboard.press("Escape")
+        if leave == "Escape":
+            ui.page.keyboard.press("Escape")
+        else:
+            ui.page.click("dialog.confirm .confirm-actions button:has-text('Cancel')")
         ui.page.wait_for_selector("dialog.confirm", state="detached")
 
+        assert winter.id in [theme.id for theme in services.display.list_themes()]
         expect(ui.page.locator("h1", has_text="Winter")).to_have_count(1)
+        expect_shown(ui, POLLOCKS)
 
     def test_confirming_lands_on_the_index_with_the_theme_gone(self, ui, winter, services):
-        """A deleted theme's page is an address naming nothing, so the delete goes to the index.
+        """A deleted theme's page is an address naming nothing, so the delete goes to the index."""
+        open_show(ui, winter.id)
 
-        Rewritten from *removes the panel by repainting from what remains*: the
-        delete lived on the index, beside every other theme, and repainted the
-        list from the answer naming the themes left. It now lives on the theme's
-        own page, which the answer cannot repaint, so it goes to the index; with
-        one theme that index is empty.
-        """
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
-
-        _delete(ui)
-        _confirm(ui, "Delete")
+        choose_act(ui, "Delete…")
+        confirm(ui, "Delete")
         ui.page.wait_for_selector("text=No themes yet.")
 
-        expect(ui.page.locator("li.theme-card")).to_have_count(0)
+        expect(ui.page.locator("li.poster")).to_have_count(0)
         assert [theme.name for theme in services.display.list_themes()] == []
 
     def test_the_themes_that_are_left_are_the_ones_the_index_shows(self, ui, winter, services):
@@ -647,16 +606,15 @@ class TestDeleting:
         apart: the one that survives has to be there, and the one deleted not.
         """
         late = services.display.add_theme(name="Late night")
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_show(ui, winter.id)
 
-        _delete(ui)
-        _confirm(ui, "Delete")
+        choose_act(ui, "Delete…")
+        confirm(ui, "Delete")
         ui.page.wait_for_selector("#view h1:has-text('Themes')")
-        ui.page.wait_for_selector("li.theme-card")
+        ui.page.wait_for_selector("li.poster")
 
-        expect(ui.page.locator("li.theme-card h2")).to_have_text(["Late night"], use_inner_text=True)
-        expect(ui.page.locator(f"li.theme-card[data-theme='{late.id}']")).to_have_count(1)
+        expect(ui.page.locator("li.poster h2")).to_have_text(["Late night"], use_inner_text=True)
+        expect(ui.page.locator(f"li.poster[data-theme='{late.id}']")).to_have_count(1)
         expect(ui.page.locator("text=No themes yet.")).to_have_count(0)
 
     def test_a_theme_hanging_in_two_rooms_refuses_and_says_what_to_do_about_it(self, ui, winter, services):
@@ -675,16 +633,12 @@ class TestDeleting:
         services.display.activate_theme(winter.id, wall_id=the_wall.id)
         services.display.activate_theme(winter.id, wall_id=study.id)
 
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_show(ui, winter.id)
 
-        _delete(ui)
-        _confirm(ui, "Delete")
+        choose_act(ui, "Delete…")
+        confirm(ui, "Delete")
 
-        # Said beside the page's *Edit…*, which opened the act: the dialog that
-        # held *Delete…* closed as the question was asked.
-        edit = ui.page.locator("#view .page-toolbar button", has_text="Edit…")
-        assert ui.said_beside(edit) == (
+        assert ui.said_beside(more_acts(ui)) == (
             "Couldn't delete Winter: Theme 'Winter' is hanging on 'The study', 'The wall'. Hang another theme "
             "there first, or take this one down, so that what those walls show next is a choice rather than "
             "whatever was on them before. Nothing was changed."
@@ -717,11 +671,10 @@ class TestOneThemeHasItsOwnAddress:
         return winter
 
     def test_an_addressed_theme_shows_that_theme_and_no_other(self, ui, two_themes):
-        ui.open(f"#theme/{two_themes.id}")
-        _painted(ui)
+        open_show(ui, two_themes.id)
 
         expect(ui.page.locator("h1", has_text="Winter")).to_have_count(1)
-        _expect_titles(ui, list(POLLOCKS))
+        expect_shown(ui, POLLOCKS)
         expect(ui.page.locator("text=Late night")).to_have_count(0)
 
     def test_the_index_still_shows_every_theme(self, ui, two_themes):
@@ -732,33 +685,47 @@ class TestOneThemeHasItsOwnAddress:
         the whole reason the id is optional rather than required.
         """
         ui.open("#theme")
-        _index_painted(ui)
 
-        expect(ui.page.locator("li.theme-card h2", has_text="Winter")).to_have_count(1)
-        expect(ui.page.locator("li.theme-card h2", has_text="Late night")).to_have_count(1)
-        # Creating is the index's one act, behind *New theme…* (ruling 9 of 2026-10-27).
+        expect(ui.page.locator("li.poster h2")).to_have_text(["Late night", "Winter"], use_inner_text=True)
         expect(ui.page.get_by_role("button", name="New theme…")).to_have_count(1)
 
     def test_every_act_is_offered_from_the_addressed_view(self, ui, two_themes):
-        """Every act on a theme is on its own page, which is now the only place they are.
+        """Every act on a theme is on its own page, which is the only place they are.
 
         Asserted as the controls rather than by performing each: the acts
         themselves are exercised in the classes above, and what a route into
         the page can lose is a control, not a behaviour.
         """
-        ui.open(f"#theme/{two_themes.id}")
-        _painted(ui)
+        open_show(ui, two_themes.id)
 
-        # In the toolbar since ruling 9 of 2026-10-27, and renaming and deleting
-        # in its *Edit…*; the order on a handle per row.
-        toolbar = ui.page.locator("#view .page-toolbar")
-        expect(toolbar.locator("button[aria-label='Hang Winter…']")).to_have_count(1)
-        expect(toolbar.locator("button[aria-label='Edit Winter…']")).to_have_count(1)
-        expect(toolbar.get_by_role("link", name="Add works")).to_have_attribute("href", "#collection")
-        expect(ui.page.locator("button.drag-handle[aria-label='Move Autumn Rhythm']")).to_have_count(1)
-        dialog = _edit(ui)
-        expect(dialog.locator("button[aria-label='Save Winter']")).to_have_count(1)
-        expect(dialog.locator("button[aria-label='Delete Winter…']")).to_have_count(1)
+        expect(hang_control(ui)).to_be_visible()
+        more_acts(ui).click()
+        expect(ui.page.locator("#view .show-acts [role='menuitem']")).to_have_text(["Make this the default", "Delete…"])
+        ui.page.keyboard.press("Escape")
+        ui.page.locator("#view .show-acts").get_by_role("link", name="Arrange").click()
+        # Moving, adding, taking out, naming and describing.
+        box(ui, "Autumn Rhythm").check()
+        expect(ui.page.get_by_role("link", name="Add works", exact=True)).to_be_visible()
+        expect(ui.page.locator("#view .tray button.selection-remove")).to_be_visible()
+        expect(ui.page.get_by_label("Title", exact=True)).to_have_value("Winter")
+        expect(ui.page.get_by_label("Words on the wall", exact=True)).to_have_value("")
+
+    def test_arranging_has_an_address_and_done_and_back_both_leave_it(self, ui, two_themes):
+        """A mode of the page and a consequential state, so the address has it."""
+        open_show(ui, two_themes.id)
+        ui.page.locator("#view .show-acts").get_by_role("link", name="Arrange").click()
+        expect_table(ui, POLLOCKS)
+        expect(ui.page).to_have_url(re.compile(re.escape(f"#theme/{two_themes.id}?arrange=order") + "$"))
+
+        done(ui)
+        expect(ui.page).to_have_url(re.compile(re.escape(f"#theme/{two_themes.id}") + "$"))
+        # On the control that opens it again, not at the top of the page.
+        expect(ui.page.locator("#view .show-acts").get_by_role("link", name="Arrange")).to_be_focused()
+
+        ui.page.go_back()
+        expect_table(ui, POLLOCKS)
+        ui.page.go_back()
+        expect_shown(ui, POLLOCKS)
 
     def test_reordering_works_from_the_addressed_view(self, ui, two_themes):
         """One act driven end to end, because "the control is there" is not "it works".
@@ -767,13 +734,12 @@ class TestOneThemeHasItsOwnAddress:
         it repaints from the server's answer rather than from the move it sent,
         and it is the one whose subject is the theme rather than a work.
         """
-        ui.open(f"#theme/{two_themes.id}")
-        _painted(ui)
+        open_arrange(ui, two_themes.id)
 
-        _press(ui, "Autumn Rhythm", "ArrowDown")
-        _first_row_becomes(ui, "Blue Poles")
+        box(ui, "Autumn Rhythm").press("Shift+ArrowRight")
+        done(ui)
 
-        _expect_titles(ui, ["Blue Poles", "Autumn Rhythm", "Convergence"])
+        expect_shown(ui, ["Blue Poles", "Autumn Rhythm", "Convergence"])
 
     def test_deleting_the_addressed_theme_lands_on_the_index(self, ui, two_themes):
         """The screen cannot stay pointed at what it just destroyed.
@@ -782,12 +748,11 @@ class TestOneThemeHasItsOwnAddress:
         are rather than leaving a curator on an address that now resolves to
         nothing.
         """
-        ui.open(f"#theme/{two_themes.id}")
-        _painted(ui)
+        open_show(ui, two_themes.id)
 
-        _delete(ui)
-        _confirm(ui, "Delete")
-        ui.page.wait_for_selector("li.theme-card h2:has-text('Late night')")
+        choose_act(ui, "Delete…")
+        confirm(ui, "Delete")
+        ui.page.wait_for_selector("li.poster h2:has-text('Late night')")
 
         expect(ui.page.locator("h1", has_text="Themes")).to_have_count(1)
         expect(ui.page.locator("text=Winter")).to_have_count(0)
@@ -804,7 +769,19 @@ class TestOneThemeHasItsOwnAddress:
 
         expect(ui.view).to_contain_text("most likely deleted", use_inner_text=True)
         ui.page.click("#view .not-found a:text-is('Themes')")
-        ui.page.wait_for_selector("li.theme-card h2:has-text('Winter')")
+        ui.page.wait_for_selector("li.poster h2:has-text('Winter')")
+
+    def test_a_selection_hanging_on_a_wall_is_not_a_theme_anybody_can_open(self, ui, two_themes, work_with_an_image, services):
+        """It is kept as a hidden theme (`display.hang_selection`), and its address is nobody's to make a show of."""
+        wall = services.display.survey_walls()[0].wall
+        services.display.hang_selection([work_with_an_image("Number 1").id], wall_id=wall.id)
+        selection = services.display.hanging_on(wall.id)
+        assert selection.hidden
+        ui.open(f"#theme/{selection.id}")
+
+        ui.page.wait_for_selector("h1:has-text('That theme is not here')")
+        ui.open("#theme")
+        expect(ui.page.locator("li.poster h2")).to_have_text(["Late night", "Winter"], use_inner_text=True)
 
     def test_the_address_survives_a_reload(self, ui, two_themes):
         """Bookmarkable is the requirement, and it is not the same as reachable.
@@ -813,22 +790,22 @@ class TestOneThemeHasItsOwnAddress:
         the address does not carry, which is exactly the shape the navigation
         rule forbids.
         """
-        ui.open(f"#theme/{two_themes.id}")
-        _painted(ui)
+        open_show(ui, two_themes.id)
 
         ui.page.reload()
-        _painted(ui)
 
         expect(ui.page.locator("h1", has_text="Winter")).to_have_count(1)
-        _expect_titles(ui, list(POLLOCKS))
+        expect_shown(ui, POLLOCKS)
 
 
 class TestTheDefaultTheme:
-    """The theme new works join: marked in glyph, word and colour, and movable from its page.
+    """The theme new works join: said in words, and movable from any other theme's page.
 
-    The mark is on the default's card in the index and on its own page; the act
-    that moves it is on each other theme's page.
+    Said on the default's poster in the index and on its own page; the act that moves it
+    is behind each other theme's *⋯*.
     """
+
+    JOINS = "Works you keep join it"
 
     @pytest.fixture
     def all_works(self, services, winter):
@@ -837,96 +814,67 @@ class TestTheDefaultTheme:
         return theme
 
     @staticmethod
-    def _card(ui, theme):
-        return ui.page.locator(f"li.theme-card[data-theme='{theme.id}']")
-
-    @staticmethod
-    def _open(ui, theme):
-        ui.open(f"#theme/{theme.id}")
-        ui.page.wait_for_selector(f"#view h1:has-text('{theme.name}')")
-
-    @staticmethod
-    def _expect_edit_offers_no_default(ui):
-        """*Edit…* opens with its own acts drawn and none of them *Make this the default*."""
-        dialog = _edit(ui)
-        expect(dialog.get_by_role("button", name="Delete", exact=False)).to_be_visible()
-        expect(dialog.locator("button", has_text="the default")).to_have_count(0)
+    def _entry(ui, theme):
+        return ui.page.locator(f"#view [data-theme='{theme.id}']")
 
     def test_the_default_says_so_in_words_and_the_others_offer_to_become_it(self, ui, all_works, winter):
         ui.open("#theme")
-        _index_painted(ui)
+        expect(self._entry(ui, all_works)).to_contain_text(self.JOINS, use_inner_text=True)
+        expect(self._entry(ui, winter)).not_to_contain_text(self.JOINS, use_inner_text=True)
 
-        badge = self._card(ui, all_works).locator(".badge-default")
-        expect(badge).to_have_text(re.compile(r"default\s*$"), use_inner_text=True)
-        # The star is decoration beside the word, not a second announcement of it.
-        expect(badge.locator(".glyph")).to_have_attribute("aria-hidden", "true")
-        expect(self._card(ui, winter).locator(".badge-default")).to_have_count(0)
-
-        # The default's own page says so too, in its facts (ruling 9 of
-        # 2026-10-27: a badge beside the name until then), and its *Edit…*
-        # offers no act to become what it is.
-        self._open(ui, all_works)
-        expect(ui.page.locator("#view .theme-facts")).to_contain_text("Default: works you accept join it", use_inner_text=True)
-        self._expect_edit_offers_no_default(ui)
+        # The default's own page says so too, and offers no act to become what it is.
+        open_show(ui, all_works.id)
+        expect(ui.page.locator("#view .theme-facts")).to_contain_text(self.JOINS, use_inner_text=True)
+        more_acts(ui).click()
+        expect(ui.page.locator("#view .show-acts [role='menuitem']")).to_have_text(["Delete…"])
         ui.page.keyboard.press("Escape")
-        self._open(ui, winter)
-        _expect_count(ui, "3 works")
-        expect(ui.page.locator("#view .theme-facts")).not_to_contain_text("Default", use_inner_text=True)
-        _edit(ui)
-        assert _labels(ui, "dialog button:has-text('Make this the default')") == ["Make Winter the default"]
+
+        open_show(ui, winter.id)
+        expect_count(ui, "3 works")
+        expect(ui.page.locator("#view .theme-facts")).not_to_contain_text(self.JOINS, use_inner_text=True)
+        more_acts(ui).click()
+        expect(ui.page.get_by_role("menu", name="More acts on Winter").get_by_role("menuitem").first).to_have_text(
+            "Make this the default"
+        )
 
     def test_making_another_the_default_moves_the_mark(self, ui, services, all_works, winter):
-        self._open(ui, winter)
+        open_show(ui, winter.id)
 
-        _edit(ui).locator("button[aria-label='Make Winter the default']").click()
-        ui.page.wait_for_selector("#view .theme-facts:has-text('Default')")
+        choose_act(ui, "Make this the default")
+        expect(ui.page.locator("#view .theme-facts")).to_contain_text(self.JOINS, use_inner_text=True)
 
-        self._expect_edit_offers_no_default(ui)
         assert services.display.default_theme().id == winter.id
-        # And it moved rather than being added: the index marks one card.
+        # And it moved rather than being added: the index says it of one theme.
         ui.open("#theme")
-        _index_painted(ui)
-        expect(self._card(ui, winter).locator(".badge-default")).to_have_count(1)
-        expect(self._card(ui, all_works).locator(".badge-default")).to_have_count(0)
+        expect(self._entry(ui, winter)).to_contain_text(self.JOINS, use_inner_text=True)
+        expect(self._entry(ui, all_works)).not_to_contain_text(self.JOINS, use_inner_text=True)
 
     def test_with_no_default_the_screen_says_where_acceptances_go(self, ui, winter):
-        """On the index a quiet line after the cards (the exception rule of 2026-10-27:
-        it does not stop the index's job), and the facts line says it too."""
+        """On the index a quiet line after the posters (the exception rule of 2026-10-27:
+        it does not stop the index's job), and said once."""
         ui.open("#theme")
-        _index_painted(ui)
+        ui.page.wait_for_selector("li.poster")
 
         line = ui.page.locator("#view p.no-default")
         expect(line).to_have_count(1)
         expect(line).to_contain_text("No theme is the default", use_inner_text=True)
         expect(line).to_have_class(re.compile(r"(^|\s)muted(\s|$)"))
-        # Said once: the facts line names a default only when there is one.
+        # The facts line names a default only when there is one.
         expect(ui.page.locator("#view .page-facts")).not_to_contain_text("default", use_inner_text=True)
-        # After the cards, not above them.
-        assert line.evaluate("(node) => !!node.previousElementSibling.matches('ul.theme-cards')")
+        assert line.evaluate("(node) => !!node.previousElementSibling.matches('ul.posters')")
 
     def test_one_themes_own_page_says_it_too(self, ui, winter):
         """The note is about where acceptances go, not about the index, so both paths carry it,
         quiet on each since ruling 1 of 2026-10-27 (it does not stop either page's job)."""
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_show(ui, winter.id)
 
         line = ui.page.locator("#view p.no-default")
         expect(line).to_have_count(1)
         expect(line).to_contain_text("No theme is the default", use_inner_text=True)
         expect(line).to_have_class(re.compile(r"(^|\s)muted(\s|$)"))
 
-    def test_only_the_default_says_what_joins_it(self, ui, all_works, winter):
-        # In the facts since ruling 9 of 2026-10-27 (a line under the name until then).
-        joins = "works you accept join it"
-        self._open(ui, all_works)
-        expect(ui.page.locator("#view .theme-facts")).to_contain_text(joins, use_inner_text=True)
-        self._open(ui, winter)
-        _expect_count(ui, "3 works")
-        expect(ui.page.locator("#view .theme-facts")).not_to_contain_text(joins, use_inner_text=True)
-
     def test_the_note_is_absent_once_a_theme_is_the_default(self, ui, all_works):
         ui.open("#theme")
-        _index_painted(ui)
 
         expect(ui.page.locator("#view .page-facts")).to_have_text(
             re.compile(r"All works is the default\s*$"), use_inner_text=True
@@ -934,95 +882,113 @@ class TestTheDefaultTheme:
         expect(ui.page.locator("#view p.no-default")).to_have_count(0)
 
     def test_deleting_the_default_shows_the_servers_reason(self, ui, all_works):
-        self._open(ui, all_works)
+        open_show(ui, all_works.id)
 
-        _delete(ui)
-        _confirm(ui, "Delete")
+        choose_act(ui, "Delete…")
+        confirm(ui, "Delete")
 
-        # Beside the page's *Edit…*, whose dialog held *Delete…* (ruling 9 of 2026-10-27).
-        edit = ui.page.locator("#view .page-toolbar button", has_text="Edit…")
-        assert "Make another theme the default first" in ui.said_beside(edit)
+        assert "Make another theme the default first" in ui.said_beside(more_acts(ui))
 
 
-class TestEditingTheDescription:
-    """A theme's description, edited in its *Edit…* with its name (ruling 9 of
-    2026-10-27), each read back from the server.
+class TestTheWordsOnTheWall:
+    """A theme's description, written in *Arrange* beside its title and read back from the server.
 
-    *Save* sends the name and the description together, so a rename keeps the
-    description only because the box holds it: the second test is the one that
-    fails if the box stopped being filled from the theme.
+    A save sends the name and the description together, so a rename keeps the
+    description only because its field holds it: the second test is the one that
+    fails if that stopped being filled from the theme.
     """
 
-    def _save(self, ui, *, name=None, description=None):
-        dialog = _edit(ui)
-        if name is not None:
-            dialog.get_by_label("Name", exact=True).fill(name)
-        if description is not None:
-            dialog.get_by_label("Description", exact=True).fill(description)
-        dialog.get_by_role("button", name="Save", exact=False).click()
-        dialog.wait_for(state="detached")
+    def test_words_written_are_stored_and_shown(self, ui, winter, services):
+        open_arrange(ui, winter.id)
 
-    def test_a_description_set_in_edit_is_stored_and_shown(self, ui, winter, services):
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        write(ui, words="Snow and ice")
+        done(ui)
 
-        self._save(ui, description="Snow and ice")
-        ui.page.wait_for_selector("#view .theme-description:text-is('Snow and ice')")
-
+        expect(ui.page.locator("#view .theme-description")).to_have_text("Snow and ice", use_inner_text=True)
         assert services.display.get_theme(winter.id).description == "Snow and ice"
 
     def test_renaming_keeps_the_description_the_theme_has(self, ui, winter, services):
         services.display.update_theme(winter.id, description="After hours")
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
-        expect(_edit(ui).get_by_label("Description", exact=True)).to_have_value("After hours")
-        ui.page.keyboard.press("Escape")
+        open_arrange(ui, winter.id)
+        expect(ui.page.get_by_label("Words on the wall", exact=True)).to_have_value("After hours")
 
-        self._save(ui, name="Late night")
-        ui.page.wait_for_selector("#view h1:has-text('Late night')")
+        write(ui, title="Late night")
 
         stored = services.display.get_theme(winter.id)
         assert (stored.name, stored.description) == ("Late night", "After hours")
 
     def test_a_description_cleared_to_spaces_is_no_description(self, ui, winter, services):
         services.display.update_theme(winter.id, description="After hours")
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
+        open_arrange(ui, winter.id)
 
-        self._save(ui, description="   ")
-        ui.page.wait_for_function("() => !document.querySelector('#view .theme-description')")
+        write(ui, words="   ")
+        done(ui)
 
+        expect(ui.page.get_by_role("link", name="Write a few words for the wall")).to_be_visible()
+        expect(ui.page.locator("#view .theme-description")).to_have_count(0)
         assert services.display.get_theme(winter.id).description is None
 
-    @pytest.mark.parametrize("leave", ["Close", "Escape"])
-    def test_leaving_edit_changes_nothing(self, ui, winter, services, leave):
+    def test_escape_puts_back_what_was_there(self, ui, winter, services):
         services.display.update_theme(winter.id, description="After hours")
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
-        dialog = _edit(ui)
-        dialog.get_by_label("Name", exact=True).fill("Late night")
-        dialog.get_by_label("Description", exact=True).fill("Something else")
-        if leave == "Escape":
-            ui.page.keyboard.press("Escape")
-        else:
-            dialog.get_by_role("button", name="Close").click()
-        dialog.wait_for(state="detached")
+        open_arrange(ui, winter.id)
+        for label, typed, kept in (("Title", "Late night", "Winter"), ("Words on the wall", "Something else", "After hours")):
+            field = ui.page.get_by_label(label, exact=True)
+            field.fill(typed)
+            field.press("Escape")
+            expect(field).to_have_value(kept)
+        done(ui)
 
         stored = services.display.get_theme(winter.id)
         assert (stored.name, stored.description) == ("Winter", "After hours")
         expect(ui.page.locator("#view h1")).to_have_text("Winter", use_inner_text=True)
 
-    @pytest.mark.parametrize("leave", ["Cancel", "Escape"])
-    def test_declining_delete_keeps_the_theme_in_the_catalogue(self, ui, winter, services, leave):
-        ui.open(f"#theme/{winter.id}")
-        _painted(ui)
-        _delete(ui)
-        ui.page.wait_for_selector("dialog.confirm[open]")
-        if leave == "Escape":
-            ui.page.keyboard.press("Escape")
-        else:
-            ui.page.click("dialog.confirm .confirm-actions button:has-text('Cancel')")
-        ui.page.wait_for_selector("dialog.confirm", state="detached")
+    @pytest.mark.parametrize("leave", ["Done", "Back"])
+    def test_leaving_from_inside_a_field_keeps_what_is_in_it(self, ui, winter, services, leave):
+        """There is no *Save*, so no way out of the page may be one that loses the words."""
+        open_show(ui, winter.id)
+        ui.page.get_by_role("link", name="Write a few words for the wall").click()
+        words = ui.page.get_by_label("Words on the wall", exact=True)
+        expect(words).to_be_focused()
+        ui.page.keyboard.type("Snow")
+        ui.page.keyboard.press("Enter")
+        ui.page.keyboard.type("and ice")
 
-        assert winter.id in [theme.id for theme in services.display.list_themes()]
-        _expect_titles(ui, list(POLLOCKS))
+        if leave == "Done":
+            done(ui)
+        else:
+            ui.page.go_back()
+
+        expect(ui.page.locator("#view .theme-description")).to_have_js_property("innerText", "Snow\nand ice")
+        assert services.display.get_theme(winter.id).description == "Snow\nand ice"
+
+    @pytest.mark.parametrize("change", ["words", "order"])
+    def test_the_show_is_drawn_from_after_what_was_changed(self, ui, winter, change):
+        """Left while the change is still on its way: the show waits for it, and is never the one from before."""
+        held = []
+
+        def hold(route):
+            if route.request.method == "POST":
+                held.append(route)
+            else:
+                route.continue_()
+
+        open_show(ui, winter.id)
+        ui.page.locator("#view .show-acts").get_by_role("link", name="Arrange").click()
+        expect_table(ui, POLLOCKS)
+        ui.page.route(re.compile(rf"/api/themes/{winter.id}"), hold)
+        with ui.page.expect_request(lambda request: request.method == "POST"):
+            if change == "words":
+                ui.page.get_by_label("Words on the wall", exact=True).fill("Snow and ice")
+            else:
+                box(ui, "Autumn Rhythm").press("Shift+End")
+            ui.page.go_back()
+        ui.page.wait_for_timeout(300)  # sleep: the show is not drawn while the change is out, which only waiting shows
+        expect(ui.page.locator("#view h1.show-title")).to_have_count(0)
+
+        held[0].continue_()
+
+        expect(ui.page.locator("#view h1.show-title")).to_have_count(1)
+        if change == "words":
+            expect(ui.page.locator("#view .theme-description")).to_have_text("Snow and ice", use_inner_text=True)
+        else:
+            expect_shown(ui, ["Blue Poles", "Convergence", "Autumn Rhythm"])

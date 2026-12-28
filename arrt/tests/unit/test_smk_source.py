@@ -20,7 +20,7 @@ from arrt.library.services.quality import QualityProfile
 from arrt.library.sources import FetchLocator, LocatorKind, SourceContext, SourceParts, smk
 from arrt.library.sources.smk import PLUGIN, SmkFinder, SmkReader, claims, object_number
 from arrt.persistence.discovery_records import UnresolvedReason
-from arrt.persistence.records import AcquisitionMethod, RightsStatus
+from arrt.persistence.records import AcquisitionMethod, RecordFacts, RightsStatus
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "smk"
 
@@ -651,3 +651,17 @@ def test_the_plugin_never_declines_and_finds_by_item_only_with_a_registry():
         assert parts.finder.provider == "smk"
         assert parts.reader is not None
     assert PLUGIN.claims is claims
+
+
+# -- what the record says of the work --------------------------------------------------------
+
+
+def test_the_image_carries_what_its_record_says_of_the_work():
+    """The size is SMK's "Netto", the painting's; its "Brutto" beside it is the frame's."""
+    registry = FakeRegistry(pages={TREE_TRUNKS_ITEM: [FRAGMENT_PAGE]})
+
+    (image,) = a_finder(registry).find_images(ImageQuery(title="Tree Trunks", qid=TREE_TRUNKS_ITEM))
+
+    assert image.facts == RecordFacts(
+        date="1904", medium="Oil on canvas", dimensions="45.5 × 68.5 cm", nationality="Danish", born=1864, died=1916
+    )

@@ -37,16 +37,27 @@ import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
+from io import BytesIO
 from pathlib import Path
 
 import httpx
 import pytest
+from fakes import FakeEngine, open_catalogue
+from PIL import Image
 
 from arrt.config import ORIGINALS_DIRNAME, PICTURES_DIRNAME, SOURCE_DATA_DIRNAME, THUMBNAILS_DIRNAME
 from arrt.library.acquisition.master import MASTERS_DIRNAME
+from arrt.library.acquisition.preparation import PreparationSettings
+from arrt.library.facade import PlayableWork, UnplayableReason
+from arrt.library.services.thumbnails import ThumbnailSettings
 from arrt.persistence import backup, file
-from arrt.persistence.records import RenditionKind
+from arrt.persistence.records import AcquisitionMethod, RenditionKind, RightsStatus, SourceClass
+from arrt.persistence.sqlite import SqliteCatalogue
+from arrt.persistence.sqlite_discovery import SqliteDiscovery
+from arrt.programming.display import DisplaySettings
 from arrt.programming.manifest.v2 import manifest_v2_path_in
+from arrt.services.container import Services
 
 #: Where the generations are, beside nothing the art root holds: the name `backup` writes them under.
 GENERATIONS = "catalogue-*Z.sqlite"
@@ -332,3 +343,129 @@ def test_a_restore_that_leaves_the_stale_journal_is_silently_undone(tmp_path):
 
     assert verdict == "ok"
     assert names == {f"after {i}" for i in range(300)}, "the journal was not played into the restored file"
+
+
+# -- a restore without the image tree heals --------------------------------------
+#
+# The other half of what a restore puts back: the image tree is the storage's
+# snapshots' to keep, and a household with none (a first restore onto a new
+# disk, a snapshot that is gone) has only the catalogue. Every row then names a
+# file that is not there, so every work is left off every wall by name until
+# acquisition fetches each image again and preparation remakes each master.
+#
+# In this process rather than a server's, unlike the tests above: healing is
+# fetching, a server process fetches over the network, and no transport can be
+# handed to a child process. Here the fetch is the container's own, over canned
+# bytes, after the same address check a server makes. Nor through the
+# plugin-testing host (`arrt.library.sources.testing`): it stops by design where
+# the host would fetch, so nothing it reads could heal. The sources here are
+# web addresses no plugin claims, fetched by the direct path.
+
+
+def _jpeg_bytes(colour: tuple[int, int, int]) -> bytes:
+    buffer = BytesIO()
+    Image.new("RGB", (900, 600), colour).save(buffer, format="JPEG", quality=90)
+    return buffer.getvalue()
+
+
+#: What each work's source serves, by address: a different image each, so a
+#: master made from the wrong one would be seen.
+_SERVED = {
+    "https://gallery.example.com/hall.jpg": _jpeg_bytes((160, 40, 40)),
+    "https://gallery.example.com/stairs.jpg": _jpeg_bytes((40, 120, 160)),
+}
+
+
+@pytest.fixture
+def open_stream():
+    """The transport every direct fetch in this module makes: each address's canned bytes, and nothing else."""
+
+    @contextmanager
+    def serve(url: str):
+        yield iter([_SERVED[url]])
+
+    return serve
+
+
+@contextmanager
+def _a_server_over(art_root: Path, *, settings, open_stream, shared_clock, shared_ids):
+    """The services a server starting on `art_root` binds, as the suite's `services` fixture binds them."""
+    catalogue = open_catalogue(art_root / settings.catalogue_path.name, new_id=shared_ids)
+    try:
+        yield Services.bind(
+            catalogue=SqliteCatalogue(catalogue),
+            discovery=SqliteDiscovery(catalogue),
+            display_settings=DisplaySettings(
+                art_root=art_root,
+                rotation_interval_seconds=settings.rotation_interval_seconds,
+                shuffle=settings.rotation_shuffle,
+            ),
+            thumbnails=ThumbnailSettings(art_root=art_root, directory=art_root / THUMBNAILS_DIRNAME),
+            quality_profile=settings.quality_profile,
+            engine=FakeEngine(),
+            discovery_settings=settings.discovery_settings,
+            preparation=PreparationSettings(art_root=art_root),
+            resolve=lambda _host: ["93.184.216.34"],
+            open_stream=open_stream,
+            now=shared_clock,
+            mint_id=shared_ids,
+        )
+    finally:
+        catalogue.close()
+
+
+def test_a_catalogue_restored_without_its_image_tree_leaves_each_work_off_by_name_then_heals(
+    tmp_path_factory, settings, services, service, open_stream, shared_clock, shared_ids
+):
+    # Two works fetched and prepared, as acceptance and the queue leave them.
+    works = {}
+    for title, url in zip(("The hall", "The stairs"), _SERVED, strict=True):
+        work = service.add_artwork(title=title)
+        service.add_source(
+            artwork_id=work.id,
+            url=url,
+            provider="gallery_site",
+            source_class=SourceClass.CONTEMPORARY_WEB,
+            acquisition_method=AcquisitionMethod.DIRECT_HTTP,
+            rights_status=RightsStatus.UNKNOWN,
+            is_primary=True,
+        )
+        works[work.id] = title
+    assert services.acquisition_queue.run().acquired == 2
+    held = {artwork_id: service.get_original(artwork_id) for artwork_id in works}
+    assert all(isinstance(answer, PlayableWork) for answer in services.library.playable(list(works)).values())
+
+    # Their generation, by the backup writer; restored by the runbook's steps to a
+    # new art root, with no image tree to put back.
+    backups = tmp_path_factory.mktemp("backups")
+    backup.CatalogueBackup(
+        catalogue_path=settings.catalogue_path, directory=backups, receipt_path=backups / "receipt.json", keep=1
+    ).run()
+    restored_root = tmp_path_factory.mktemp("restored-root")
+    restore(backups, restored_root / settings.catalogue_path.name)
+    assert not [tree for tree in IMAGE_TREE if (restored_root / tree).exists()], "the restore put an image back"
+
+    with _a_server_over(
+        restored_root, settings=settings, open_stream=open_stream, shared_clock=shared_clock, shared_ids=shared_ids
+    ) as restored:
+        restored.reconcile()
+
+        # Every work is left off by name: the rows are there and the masters are not.
+        left_off = restored.library.playable(list(works))
+        assert {answer.title: getattr(answer, "reason", None) for answer in left_off.values()} == {
+            "The hall": UnplayableReason.NO_RENDITION,
+            "The stairs": UnplayableReason.NO_RENDITION,
+        }
+
+        # The start queued both, and one pass fetches each image again and remakes its master.
+        assert restored.acquisition_queue.run().acquired == 2
+
+        healed = restored.library.playable(list(works))
+        assert [answer.title for answer in healed.values() if not isinstance(answer, PlayableWork)] == []
+        for artwork_id in works:
+            original = restored.catalogue.get_original(artwork_id)
+            assert original is not None, "the Original's row was lost"
+            assert (restored_root / original.relative_path).is_file()
+            # The same image, from the source it came from: the row before the restore describes it still.
+            assert (original.source_id, original.content_hash) == (held[artwork_id].source_id, held[artwork_id].content_hash)
+        assert list(restored.acquisition_queue.listing().causes) == []

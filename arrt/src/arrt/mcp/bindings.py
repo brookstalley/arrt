@@ -15,18 +15,29 @@ what the shared service layer exists to avoid.
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Final
 
 from arrt.counting import agree, agree_partitive, counted
-from arrt.library.acquisition.preparation import ASK_THE_MODEL, MatRequest, MatWay, PreparationOutcome, PreparationResult
+from arrt.library.acquisition.preparation import (
+    ASK_THE_MODEL,
+    MatCandidatesEstimate,
+    MatRequest,
+    MatWay,
+    PreparationOutcome,
+    PreparationResult,
+)
 from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionState, FailureCause, QueueEntry
+from arrt.library.reasons import Reason
 from arrt.library.registry import RegistryCreator
 from arrt.library.services import spend_history
 from arrt.library.services.artists import HeldArtist
 from arrt.library.services.catalogue import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, ArtworkDetail, ArtworkListing, FacetGroup
-from arrt.library.services.discovery import DiscoveryService, SpendTotal, VerdictOutcome
+from arrt.library.services.discovery import VerdictOutcome
+from arrt.library.services.get import Skipped
 from arrt.library.services.look import INLINED, Inlined, LookPicture, LookView, SourceLook
+from arrt.library.services.offers import Offer
 from arrt.library.services.previews import InlinePreview
 from arrt.library.services.quality import Fit
 from arrt.library.services.review import (
@@ -39,7 +50,9 @@ from arrt.library.services.review import (
 )
 from arrt.library.services.runner import RunListing, RunView
 from arrt.library.services.settings import SettingState
+from arrt.library.services.spend import SpendService, SpendTotal
 from arrt.library.services.spending import CENTS_BELOW, DIMES_BELOW
+from arrt.library.services.survey import WorkSurvey
 from arrt.library.services.twins import InReview
 from arrt.library.services.unattended import Standing
 from arrt.library.services.watches import WatchService
@@ -83,6 +96,7 @@ from arrt.programming.display import (
     SceneView,
     SceneWall,
     SizeJudgement,
+    ThemeCount,
     ThemePlacement,
     ThemesSeen,
     WallView,
@@ -91,6 +105,7 @@ from arrt.programming.display import (
 from arrt.programming.display_state import DisplayState
 from arrt.programming.manifest.builder import ManifestBuild
 from arrt.programming.player_state import PlayerReading
+from arrt.programming.schedule import Slot
 from arrt.services import works_filter
 from arrt.services.container import Services
 from arrt.services.errors import ServiceError
@@ -173,6 +188,7 @@ def _list_artworks(services: Services, arguments: Mapping[str, Any]) -> dict[str
         sort=arguments.get("sort"),
         artist_id=arguments.get("artist_id"),
         within=narrowing.within(),
+        last_shown=narrowing.last_shown,
     )
     return ok(
         artworks=[_summary(entry) for entry in listing.entries],
@@ -192,22 +208,23 @@ def _list_artworks(services: Services, arguments: Mapping[str, Any]) -> dict[str
         facets=[_facet_group(group) for group in listing.facets],
         # Every theme as a filter option, counted with the theme's own selection
         # ignored, as the facets are and as the browser's rail gets them.
-        themes=[
-            {
-                "theme_id": option.theme.id,
-                "name": option.theme.name,
-                "count": option.count,
-                "selected": option.selected,
-                "disabled": option.disabled,
-            }
-            for option in services.display.theme_counts(narrowing.among(but="theme"), selected=theme)
-        ],
+        themes=[_theme_option(option) for option in services.display.theme_counts(narrowing.among(but="theme"), selected=theme)],
         # The clean-up filters, counted the same way, in `GET /api/works`' shape.
         fits=[_filter_option(option) for option in narrowing.fit_options()],
         not_on_wall=_filter_option(narrowing.off_wall_option()),
         shown=[_filter_option(option) for option in narrowing.shown_options()],
         notice=_truncation_notice(listing),
     )
+
+
+def _theme_option(option: ThemeCount) -> dict[str, Any]:
+    return {
+        "theme_id": option.theme.id,
+        "name": option.theme.name,
+        "count": option.count,
+        "selected": option.selected,
+        "disabled": option.disabled,
+    }
 
 
 def _filter_option(option: FilterOption) -> dict[str, Any]:
@@ -408,6 +425,7 @@ def _failure_cause_fields(group: FailureCause, museum_of: Callable[[str], str]) 
         "outcome": None if group.outcome is None else str(group.outcome),
         "plugin": group.plugin,
         "museum": None if group.plugin is None else museum_of(group.plugin),
+        "kind": None if group.kind is None else str(group.kind),
     }
 
 
@@ -459,6 +477,8 @@ def _set_mat_color(services: Services, arguments: Mapping[str, Any]) -> dict[str
             hex_rgb=arguments.get("hex_rgb"),
             preset=None if preset == MatWay.DERIVED else preset,
             derived=preset == MatWay.DERIVED,
+            offer_id=arguments.get("offer_id"),
+            index=arguments.get("index"),
             otherwise=ASK_THE_MODEL,
         ),
     )
@@ -601,6 +621,7 @@ def _update_theme(services: Services, arguments: Mapping[str, Any]) -> dict[str,
         arguments["theme_id"],
         name=arguments.get("name"),
         description=arguments.get("description", UNSET),
+        cover_work_id=arguments.get("cover_work_id", UNSET),
     )
     return ok(theme=_theme_fields(theme))
 
@@ -808,7 +829,7 @@ def _start_discovery(services: Services, arguments: Mapping[str, Any]) -> dict[s
         initiated_by=InitiatedBy.MCP_CLIENT,
     )
     return ok(
-        **_run_fields(run, services.discovery),
+        **_run_fields(run, services.spend),
         notice=(
             "The Get is under way; this is a handle, not a result. Call "
             f"art_discovery(action='status', run_id='{run.id}'), which holds until something changes."
@@ -817,19 +838,19 @@ def _start_discovery(services: Services, arguments: Mapping[str, Any]) -> dict[s
 
 
 def _run_status(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    return _run_view(services.runner.run_status(arguments["run_id"]), services.discovery)
+    return _run_view(services.runner.run_status(arguments["run_id"]), services.spend)
 
 
 def _approve_run(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    return _run_view(services.runner.approve(arguments["run_id"]), services.discovery)
+    return _run_view(services.runner.approve(arguments["run_id"]), services.spend)
 
 
 def _decline_run(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    return _run_view(services.runner.decline(arguments["run_id"]), services.discovery)
+    return _run_view(services.runner.decline(arguments["run_id"]), services.spend)
 
 
 def _cancel_run(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    return _run_view(services.runner.cancel(arguments["run_id"]), services.discovery)
+    return _run_view(services.runner.cancel(arguments["run_id"]), services.spend)
 
 
 def _resolve_images(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
@@ -838,7 +859,7 @@ def _resolve_images(services: Services, arguments: Mapping[str, Any]) -> dict[st
         initiated_by=InitiatedBy.MCP_CLIENT,
     )
     return ok(
-        **_run_fields(run, services.discovery),
+        **_run_fields(run, services.spend),
         notice=(
             "The re-search is under way; this is a handle, not a result. Call "
             f"art_discovery(action='status', run_id='{run.id}'), which holds until something changes. "
@@ -847,14 +868,28 @@ def _resolve_images(services: Services, arguments: Mapping[str, Any]) -> dict[st
     )
 
 
+def _skip(entry: Skipped) -> dict[str, Any]:
+    """One item a Get left out, with the work proposed already and what follows it, where there is one."""
+    asked = entry.asked
+    if asked is None:
+        return {"qid": entry.qid, "reason": str(entry.reason)}
+    became = {} if asked.artwork_id is None else {"artwork_id": asked.artwork_id}
+    return {"qid": entry.qid, "reason": str(entry.reason), "run_id": asked.run_id, "work_id": asked.candidate_work_id, **became}
+
+
 def _start_get(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
     # Two calls composed, with no branch on the first's answer: Programming says
     # the theme exists (refusing an unknown one, so nothing starts), and the
     # Library starts the Get.
     theme_id = arguments.get("theme_id")
     destination = None if theme_id is None else services.display.get_listed_theme(theme_id).id
-    outcome = services.get.start(arguments["qids"], initiated_by=InitiatedBy.MCP_CLIENT, destination_theme_id=destination)
-    skipped = [{"qid": entry.qid, "reason": str(entry.reason)} for entry in outcome.skipped]
+    outcome = services.get.start(
+        arguments["qids"],
+        initiated_by=InitiatedBy.MCP_CLIENT,
+        destination_theme_id=destination,
+        keep=arguments.get("keep", False),
+    )
+    skipped = [_skip(entry) for entry in outcome.skipped]
     if outcome.run is None:
         return ok(
             run_id=None,
@@ -862,7 +897,7 @@ def _start_get(services: Services, arguments: Mapping[str, Any]) -> dict[str, An
             notice="Every item was skipped, so no Get started; `skipped` says why for each.",
         )
     return ok(
-        **_run_fields(outcome.run, services.discovery),
+        **_run_fields(outcome.run, services.spend),
         skipped=skipped,
         notice=(
             "The Get is under way; this is a handle, not a result. Call "
@@ -953,6 +988,7 @@ def _look_picture_fields(picture: LookPicture, image_block_index: int | None) ->
         "confidence": judged.confidence,
         "rights_status": None if found.rights_status is None else str(found.rights_status),
         "selection_rationale": judged.rationale,
+        "shows_picture": picture.shows_picture,
         "image_block_index": image_block_index,
     }
 
@@ -967,7 +1003,7 @@ def _list_runs(services: Services, arguments: Mapping[str, Any]) -> dict[str, An
         status=arguments.get("status"), kind=arguments.get("kind"), awaiting=bool(arguments.get("awaiting"))
     )
     return ok(
-        runs=[_run_summary(run, services.discovery) for run in listing.runs],
+        runs=[_run_summary(run, services.spend) for run in listing.runs],
         # What is left to review: works with an image and no verdict, in all and
         # by listed run, as the HTTP listing carries them.
         awaiting_works=listing.awaiting_works,
@@ -1017,8 +1053,11 @@ def _registry_search(services: Services, arguments: Mapping[str, Any]) -> dict[s
             {
                 "qid": work.qid,
                 "title": work.title,
+                "year": work.year,
+                "named": work.named,
                 "sitelinks": work.sitelinks,
                 "image": work.image,
+                "image_doubted": work.image_doubted,
                 "creator": None if work.creator is None else _creator_fields(work.creator, found.held_artists),
                 "held_artwork_ids": list(found.held_works.get(work.qid, ())),
                 "pictured_artwork_id": found.pictured_works.get(work.qid),
@@ -1071,6 +1110,7 @@ def _registry_artist(services: Services, arguments: Mapping[str, Any]) -> dict[s
                 "year": entry.year,
                 "sitelinks": entry.sitelinks,
                 "image": entry.image,
+                "image_doubted": entry.image_doubted,
                 "held_artwork_ids": list(view.held.get(entry.qid, ())),
                 # The held work the row pictures itself by, or null.
                 "pictured_artwork_id": services.catalogue.pictured(view.held.get(entry.qid, ())),
@@ -1124,11 +1164,13 @@ def _registry_work(services: Services, arguments: Mapping[str, Any]) -> dict[str
         year=None if known is None else known.year,
         sitelinks=None if known is None else known.sitelinks,
         image=None if known is None else known.image,
+        image_doubted=False if known is None else known.image_doubted,
         creators=[] if known is None else [_creator_fields(c, view.artists) for c in known.creators],
         media=[] if known is None else list(known.media),
         holders=[] if known is None else [{"qid": h.qid, "name": h.name, "inventory": h.inventory} for h in known.holders],
         held_artwork_ids=list(view.held),
         wanted=view.wanted,
+        asked=None if view.asked is None else {"run_id": view.asked.run_id, "work_id": view.asked.candidate_work_id},
         height_cm=view.height_cm,
         width_cm=view.width_cm,
         image_width=None if view.image_size is None else view.image_size.width,
@@ -1169,6 +1211,7 @@ def _registry_topic(services: Services, arguments: Mapping[str, Any]) -> dict[st
                     "sitelinks": entry.work.sitelinks,
                     "year": entry.work.year,
                     "image": entry.work.image,
+                    "image_doubted": entry.work.image_doubted,
                     "creators": [_creator_fields(c, works.artists) for c in entry.work.creators],
                     "creator_unknown": entry.work.creator_unknown,
                     "state": str(entry.state),
@@ -1256,7 +1299,7 @@ def _spend(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
 
 def _spend_history(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
     """`GET /api/spend`: the months of spending, in `SpendHistoryOut`'s names (`test_surface_parity.py`)."""
-    return ok(**_spend_history_fields(spend_history.read(services.discovery)))
+    return ok(**_spend_history_fields(spend_history.read(services.spend, services.discovery)))
 
 
 def _spend_history_fields(history: spend_history.SpendHistory) -> dict[str, Any]:
@@ -1381,7 +1424,7 @@ def _set_canonical(services: Services, arguments: Mapping[str, Any]) -> dict[str
 
 
 def _set_verdict(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    outcome = services.discovery.set_verdict(
+    outcome = services.review.set_verdict(
         arguments["work_id"],
         arguments["verdict"],
         reason=arguments.get("reason"),
@@ -1474,7 +1517,8 @@ def _list_wanted(services: Services, _arguments: Mapping[str, Any]) -> dict[str,
 
 def _sighting_hosts(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
     hosts = [{"host": entry.host, "works": entry.works} for entry in services.sightings.hosts()]
-    return ok(hosts=hosts, count=len(hosts))
+    claimed = [{"host": entry.host, "plugin": entry.plugin, "works": entry.works} for entry in services.sightings.claimed_short()]
+    return ok(hosts=hosts, claimed=claimed, count=len(hosts))
 
 
 def _wikidata_matches(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
@@ -1609,13 +1653,74 @@ def _wall_status(services: Services, _arguments: Mapping[str, Any]) -> dict[str,
         # What waits to be told to Heresay, and whether sending is on.
         heresay=None if reading.heresay is None else _heresay_fields(reading.heresay),
         # Each Player's state, the queue's failed
-        # fetches (null when it holds none), and the two lists the top bar is
+        # fetches (null when it holds none), and the two lists the masthead is
         # made of, each the reading's own: what needs attention, and the steps
         # of setting up not yet taken, which are never a fault.
         players=[_player_health_fields(view) for view in reading.players],
         failed_fetches=None if reading.failed_fetches is None else _failed_fetches_fields(reading.failed_fetches),
         troubles=[_trouble_fields(trouble) for trouble in reading.troubles()],
         setup_steps=[_setup_step_fields(step) for step in reading.setup_steps()],
+    )
+
+
+def _about(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The server's version, build and uptime, in `GET /api/system/about`'s names (`test_system_reads.py`)."""
+    about = services.system.about()
+    return ok(
+        version=about.version,
+        commit=about.commit,
+        started_at=_moment(about.started_at),
+        uptime_seconds=about.uptime_seconds,
+        python_version=about.python_version,
+        manifest_schema=about.manifest_schema,
+        plugin_interface=about.plugin_interface,
+        art_root=about.art_root,
+    )
+
+
+def _logs(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The newest log lines, in `GET /api/system/logs`' names; level and limit refuse by name as there."""
+    reading = services.system.logs(level=arguments.get("level"), limit=arguments.get("limit"))
+    return ok(
+        lines=[
+            {
+                "time": line.time,
+                "level": line.level,
+                "logger": line.logger,
+                "event": line.event,
+                "message": line.message,
+                "fields": dict(line.fields),
+            }
+            for line in reading.lines
+        ],
+        level=reading.level,
+        limit=reading.limit,
+        held=reading.held,
+        capacity=reading.capacity,
+        unformatted=reading.unformatted,
+    )
+
+
+def _tasks(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """Each background job's last pass and its next, in `GET /api/system/tasks`' names."""
+    return ok(
+        tasks=[
+            {
+                "task": reading.task,
+                "title": reading.title,
+                "schedule": reading.schedule,
+                "interval_seconds": reading.interval_seconds,
+                "wakes_early": reading.wakes_early,
+                "running_since": _moment(reading.running_since),
+                "last_started_at": _moment(reading.last_started_at),
+                "last_ended_at": _moment(reading.last_ended_at),
+                "last_seconds": reading.last_seconds,
+                "last_outcome": None if reading.last_outcome is None else str(reading.last_outcome),
+                "last_detail": reading.last_detail,
+                "next_due_at": _moment(reading.next_due_at),
+            }
+            for reading in services.system.tasks()
+        ]
     )
 
 
@@ -1742,6 +1847,18 @@ def _set_playback(services: Services, arguments: Mapping[str, Any]) -> dict[str,
         tallest=arguments.get("tallest", UNSET),
         widest=arguments.get("widest", UNSET),
     )
+    return ok(wall=_wall_fields(services, wall))
+
+
+def _set_dark_hours(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    # A word rather than null for "light it all day", for the reason `_set_playback` gives.
+    times = {name: arguments.get(name) for name in ("dark_from", "dark_until")}
+    if arguments.get("clear"):
+        if any(value is not None for value in times.values()):
+            raise ServiceError("Give dark_from and dark_until, or clear=true, not both.")
+    elif any(value is None for value in times.values()):
+        raise ServiceError("Give both dark_from and dark_until as HH:MM, or clear=true to light the wall all day.")
+    wall = services.display.set_dark_hours(arguments["wall_id"], dark_from=times["dark_from"], dark_until=times["dark_until"])
     return ok(wall=_wall_fields(services, wall))
 
 
@@ -1887,6 +2004,7 @@ def _client_view_fields(view: ClientView, survey: PlacementSurvey) -> dict[str, 
                     "kind": label.kind,
                     "connected": label.connected,
                     "size": None if label.size is None else list(label.size),
+                    "problem": label.problem,
                 }
                 for label in reading.label_outputs
             ],
@@ -1905,7 +2023,13 @@ def _player_state_fields(reading: PlayerReading) -> dict[str, Any]:
         "state": str(reading.state),
         "since": _moment(reading.since),
         "outputs": [
-            {"kind": str(output.kind), "name": output.name, "state": str(output.state), "connected": output.connected}
+            {
+                "kind": str(output.kind),
+                "name": output.name,
+                "state": str(output.state),
+                "connected": output.connected,
+                "problem": output.problem,
+            }
             for output in reading.outputs
         ],
     }
@@ -2022,7 +2146,7 @@ def _delete_watch(services: Services, arguments: Mapping[str, Any]) -> dict[str,
     gone = services.watches.delete(arguments["watch_id"], surface=InitiatedBy.MCP_CLIENT)
     return ok(
         watch=_watch_fields(services.watches, gone),
-        notice="That Watch is gone and nothing restores it. What it found stays in To review.",
+        notice="That Watch is gone and nothing restores it. What it found stays in New arrivals.",
     )
 
 
@@ -2116,7 +2240,7 @@ def _built(services: Services, build: ManifestBuild, *, notice: str | None = Non
             for exclusion in build.exclusions
         ],
         considered=build.considered,
-        rotation={"interval_seconds": build.rotation_interval_seconds, "shuffle": build.shuffle},
+        rotation={"interval_seconds": build.rotation_interval_seconds, "shuffle": build.shuffle, "arranged": build.arranged},
         notice=_sync_notice(build) if notice is None else notice,
     )
 
@@ -2155,6 +2279,44 @@ def _work_mat(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any
         current=None if offer.current is None else _mat_color_fields(offer.current),
         presets=[{"key": preset.key, "label": preset.label, "hex_rgb": preset.hex_rgb} for preset in offer.presets],
         derived_hex_rgb=offer.derived_hex_rgb,
+        candidates_estimate=_candidates_estimate_fields(offer.candidates_estimate),
+    )
+
+
+def _candidates_estimate_fields(estimate: MatCandidatesEstimate) -> dict[str, Any]:
+    """What asking for three mat colours would cost, as `MatCandidatesEstimateOut` carries it."""
+    return {
+        "estimated_cost_usd": str(estimate.cost_usd),
+        "tier": estimate.tier.value,
+        "basis": estimate.basis,
+        "available": estimate.available,
+        "note": estimate.note,
+    }
+
+
+def _offer_mat_candidates(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`POST /api/works/{artwork_id}/mat/candidates`: three colours the vision model offers, kept for a pick."""
+    offer = services.preparation.offer_mat_candidates(arguments["artwork_id"])
+    return ok(
+        offer_id=offer.offer_id,
+        artwork_id=offer.artwork_id,
+        candidates=[
+            {"index": index, "hex_rgb": c.hex_rgb, "reason": c.reason, "lifted_from": c.lifted_from}
+            for index, c in enumerate(offer.candidates)
+        ],
+        model_id=offer.model_id,
+        cost_usd=str(offer.cost_usd),
+        expires_at=offer.expires_at.isoformat(),
+    )
+
+
+def _set_commentary(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`POST /api/works/{artwork_id}/commentary`: the work's own label line, written or cleared."""
+    artwork_id = arguments["artwork_id"]
+    services.catalogue.set_commentary(artwork_id, arguments.get("commentary"))
+    return ok(
+        artwork=_full(services.catalogue.get_artwork(artwork_id)),
+        notice="Every wall carrying the work is sent its label as it now reads.",
     )
 
 
@@ -2221,6 +2383,157 @@ def _budget(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]
     )
 
 
+def _card_fields(survey: WorkSurvey) -> dict[str, Any]:
+    """A held work as its card tells it: enough to say what the picture is without asking for it."""
+    return {
+        **_summary(survey.detail),
+        "medium": survey.detail.artwork.medium,
+        "year": survey.year,
+        "height_cm": None if survey.size is None else survey.size.height_cm,
+        "width_cm": None if survey.size is None else survey.size.width_cm,
+        "palette": list(survey.palette),
+        "mat": survey.mat_hex,
+    }
+
+
+def _reason_fields(reason: Reason) -> dict[str, Any]:
+    return {"kind": str(reason.kind), "value": reason.value}
+
+
+def _today(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`GET /api/today`."""
+    today = services.today.today()
+
+    def card(work_id: str) -> dict[str, Any]:
+        return _card_fields(today.cards[work_id])
+
+    lead, detail, thread, anniversary = today.lead, today.detail, today.thread, today.anniversary
+    return ok(
+        date=today.date.isoformat(),
+        lead=(
+            None
+            if lead is None
+            else {
+                "work": card(lead.work_id),
+                "why": _reason_fields(lead.why),
+                "wall": None if lead.wall is None else {"wall_id": lead.wall.wall_id, "name": lead.wall.name},
+            }
+        ),
+        detail=(
+            None
+            if detail is None
+            else {
+                "work": card(detail.work_id),
+                "region": {
+                    "x": detail.region.x,
+                    "y": detail.region.y,
+                    "width": detail.region.width,
+                    "height": detail.region.height,
+                },
+            }
+        ),
+        thread=(
+            None
+            if thread is None
+            else {
+                "kind": str(thread.shared.kind),
+                "value": thread.shared.value or "",
+                "works": [card(work_id) for work_id in thread.work_ids],
+            }
+        ),
+        unseen=[{"work": card(each.work_id), "last_hung_at": _moment(each.last_hung_at)} for each in today.unseen],
+        anniversary=(
+            None
+            if anniversary is None
+            else {"years": anniversary.years, "works": [card(work_id) for work_id in anniversary.work_ids]}
+        ),
+        waiting=today.waiting,
+    )
+
+
+def _offer_fields(offer: Offer) -> dict[str, Any]:
+    work = offer.work
+    return {
+        "qid": work.qid,
+        "title": work.title,
+        "artist": work.artist,
+        "artist_qid": work.artist_qid,
+        "year": work.year,
+        "image": work.image,
+        "state": str(offer.state),
+        "in_review": _in_review_fields(offer.in_review),
+        "reasons": [_reason_fields(reason) for reason in work.reasons],
+        "picture": None if offer.pixels is None else {"width": offer.pixels[0], "height": offer.pixels[1]},
+    }
+
+
+def _finds(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`GET /api/today/finds`."""
+    view = services.finds.today()
+    return ok(
+        finds=[_offer_fields(offer) for offer in view.offers],
+        state=str(view.state),
+        reason=None if view.reason is None else str(view.reason),
+    )
+
+
+def _search_held(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`GET /api/search`."""
+    found = services.held_search.find(arguments["q"], limit=arguments.get("limit"))
+    cards = services.survey.survey_works([work.work_id for work in found.works])
+    return ok(
+        works=[
+            {
+                "work": _card_fields(card),
+                "matched": [{"kind": str(each.kind), "value": each.value} for each in work.matched],
+                "named": work.named,
+            }
+            for card, work in zip(cards, found.works, strict=True)
+        ],
+        total=found.total,
+        by_words=found.by_words,
+    )
+
+
+def _related(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`GET /api/works/{id}/related`."""
+    related = services.related.related(arguments["artwork_id"])
+    cards = services.survey.survey_works([found.work_id for found in related])
+    return ok(
+        related=[
+            {"work": _card_fields(card), "reasons": [_reason_fields(reason) for reason in found.reasons]}
+            for card, found in zip(cards, related, strict=True)
+        ]
+    )
+
+
+def _beyond(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`GET /api/works/{id}/beyond`, or `GET /api/registry/works/{qid}/beyond` when given a qid."""
+    artwork_id, qid = arguments.get("artwork_id"), arguments.get("qid")
+    if (artwork_id is None) == (qid is None):
+        raise ServiceError("Give artwork_id, for a work the Library holds, or qid, for any work Wikidata knows; not both.")
+    view = services.beyond.from_registry(str(qid)) if artwork_id is None else services.beyond.from_held(artwork_id)
+    return ok(
+        beyond=[_offer_fields(offer) for offer in view.offers],
+        state=str(view.state),
+        reason=None if view.reason is None else str(view.reason),
+        complete=view.complete,
+    )
+
+
+def _life(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """`GET /api/works/{id}/life`."""
+    life = services.life.life_of(arguments["artwork_id"])
+    return ok(
+        added_at=_moment(life.added_at),
+        first_hung_at=_moment(life.first_hung_at),
+        last_hung_at=_moment(life.last_hung_at),
+        times_hung=life.times_hung,
+        walls=[{"wall_id": wall.wall_id, "name": wall.name, "times": wall.times} for wall in life.walls],
+        counted_since=_moment(life.counted_since),
+    )
+
+
 #: Every built action, keyed by tool and action name. A tool absent from here
 #: answers `help` and nothing else, which is what its registry record says.
 BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
@@ -2274,6 +2587,8 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_catalogue", "artists"): _list_artists,
     ("art_catalogue", "artist"): _get_artist,
     ("art_catalogue", "mat"): _work_mat,
+    ("art_catalogue", "set_commentary"): _set_commentary,
+    ("art_catalogue", "mat_candidates"): _offer_mat_candidates,
     ("art_theme", "list"): _list_themes,
     ("art_theme", "get"): _get_theme,
     ("art_theme", "create"): _create_theme,
@@ -2303,7 +2618,11 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_display", "delete_wall"): _delete_wall,
     ("art_display", "set_mat_mode"): _set_mat_mode,
     ("art_display", "set_playback"): _set_playback,
+    ("art_display", "set_dark_hours"): _set_dark_hours,
     ("art_display", "status"): _wall_status,
+    ("art_display", "about"): _about,
+    ("art_display", "logs"): _logs,
+    ("art_display", "tasks"): _tasks,
     ("art_display", "preview"): _preview,
     ("art_display", "sync"): _sync,
     ("art_display", "show_now"): _show_now,
@@ -2331,6 +2650,12 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_watches", "update"): _update_watch,
     ("art_watches", "delete"): _delete_watch,
     ("art_spend", "history"): _spend_history,
+    ("art_wander", "today"): _today,
+    ("art_wander", "finds"): _finds,
+    ("art_wander", "search"): _search_held,
+    ("art_wander", "related"): _related,
+    ("art_wander", "beyond"): _beyond,
+    ("art_wander", "life"): _life,
 }
 
 
@@ -2450,6 +2775,8 @@ def _artwork_fields(artwork: Artwork) -> dict[str, Any]:
         # holding museum's identifier, never a title) or `curator`.
         "wikidata_qid": artwork.wikidata_qid,
         "wikidata_qid_set_by": None if artwork.wikidata_qid_set_by is None else str(artwork.wikidata_qid_set_by),
+        # Whose words the description is, to credit wherever it is repeated.
+        "description_credit": None if artwork.description_credit is None else asdict(artwork.description_credit),
     }
 
 
@@ -2488,6 +2815,7 @@ def _theme_fields(theme: Theme) -> dict[str, Any]:
         "created_at": _moment(theme.created_at),
         "is_default": theme.is_default,
         "hidden": theme.hidden,
+        "cover_work_id": theme.cover_work_id,
     }
 
 
@@ -2524,6 +2852,7 @@ def _wall_fields(
         "widest": None if wall.max_aspect_ratio is None else shape.spoken(wall.max_aspect_ratio),
         "shapes": shape.described(wall.min_aspect_ratio, wall.max_aspect_ratio) or None,
         **_size_fields(services.display.judge_sizes_of(wall) if sizes is None else sizes),
+        "dark_hours": _dark_hours_fields(services, wall),
         "display": None if placement.display is None else _display_fields(placement.display, survey),
         "labels": [
             {
@@ -2588,6 +2917,10 @@ def _one_wall_fields(services: Services, wall_id: str) -> dict[str, Any]:
     return _wall_view_fields(services, view, now)
 
 
+def _slot_fields(slot: Slot) -> dict[str, Any]:
+    return {"artwork_id": slot.work_id, "starts_at": _moment(slot.start)}
+
+
 def _wall_view_fields(services: Services, view: WallView, now: WallsNow) -> dict[str, Any]:
     """One wall, what hangs on it, and whether its Player reads the feed, every part from `now`.
 
@@ -2603,14 +2936,30 @@ def _wall_view_fields(services: Services, view: WallView, now: WallsNow) -> dict
         "display_state": _display_state_fields(view.display_state),
         "reads_feed": view.reads_feed,
         "feed_notice": feed_notice(reads_feed=view.reads_feed),
-        # The work it showed last, whatever its screen does now, and what its
-        # schedule puts up next; in `GET /api/walls`' shape.
+        # The work it showed last, whatever its screen does now, then what its
+        # schedule has up now and puts up next; in `GET /api/walls`' shape.
         "last_shown": None if view.last_shown is None else _last_shown_fields(view.last_shown),
-        "upcoming": [{"artwork_id": slot.work_id, "starts_at": _moment(slot.start)} for slot in view.upcoming],
+        "scheduled": None if view.scheduled is None else _slot_fields(view.scheduled),
+        "upcoming": [_slot_fields(slot) for slot in view.upcoming],
         # Whom the wall waits for while its Player is set up, as `GET /api/walls` says it.
         "waiting_for": _wall_wait_fields(now.waiting.get(view.wall.id)),
         # Why its last report cannot be read, from the read its state is; null when it can.
         "report_problem": now.report_problems.get(view.wall.id),
+        # When it is lit again, while its feed has it dark by schedule now; null otherwise.
+        "dark_by_schedule_until": None if view.dark_until is None else _moment(view.dark_until),
+    }
+
+
+def _dark_hours_fields(services: Services, wall: Wall) -> dict[str, Any] | None:
+    """A wall's dark hours, in `DarkHoursOut`'s shape, or None for a wall lit all day."""
+    reading = services.display.dark_hours_of(wall)
+    if reading is None:
+        return None
+    return {
+        "dark_from": reading.dark_from,
+        "dark_until": reading.dark_until,
+        "time_zone": reading.time_zone,
+        "not_applied": reading.not_applied,
     }
 
 
@@ -2656,7 +3005,7 @@ def _republished_fields(wall_id: str, artwork_id: str) -> dict[str, Any]:
     }
 
 
-def _run_fields(run: DiscoveryRun, discovery: DiscoveryService) -> dict[str, Any]:
+def _run_fields(run: DiscoveryRun, spend: SpendService) -> dict[str, Any]:
     """One run as a caller sees it.
 
     The terminal state is returned as itself and never collapsed into an
@@ -2681,8 +3030,8 @@ def _run_fields(run: DiscoveryRun, discovery: DiscoveryService) -> dict[str, Any
         "approval_required": run.approval_required,
         "estimated_cost_usd": None if run.estimated_cost_usd is None else str(run.estimated_cost_usd),
         "actual_cost_usd": None if run.actual_cost_usd is None else str(run.actual_cost_usd),
-        # The figure in words, the service's (`DiscoveryService.run_summary`).
-        "summary": discovery.run_summary(run),
+        # The figure in words, the service's (`SpendService.run_summary`).
+        "summary": spend.run_summary(run),
         "unresolved_work_count": run.unresolved_work_count,
         "parent_run_id": run.parent_run_id,
         "started_at": _moment(run.started_at),
@@ -2718,7 +3067,7 @@ def _run_fields(run: DiscoveryRun, discovery: DiscoveryService) -> dict[str, Any
 _RUN_DETAIL_ONLY: Final[frozenset[str]] = frozenset({"strategy"})
 
 
-def _run_summary(run: DiscoveryRun, discovery: DiscoveryService) -> dict[str, Any]:
+def _run_summary(run: DiscoveryRun, spend: SpendService) -> dict[str, Any]:
     """One run as a *listing* row shows it.
 
     Derived from `_run_fields` by subtraction rather than written out, so a field
@@ -2728,7 +3077,7 @@ def _run_summary(run: DiscoveryRun, discovery: DiscoveryService) -> dict[str, An
     the candidate-work projections took four coordinated edits to maintain before
     they were collapsed into one.
     """
-    return {key: value for key, value in _run_fields(run, discovery).items() if key not in _RUN_DETAIL_ONLY}
+    return {key: value for key, value in _run_fields(run, spend).items() if key not in _RUN_DETAIL_ONLY}
 
 
 def _runs_truncation_notice(listing: RunListing) -> str | None:
@@ -2831,6 +3180,20 @@ def _work_summary(work: CandidateWork) -> dict[str, Any]:
         # is a title the model may have invented, which an agent weighs before
         # accepting as a curator does before the card's Accept.
         "confirmation": str(work.confirmation),
+        # Whether it was asked to be kept as it was chosen, and what stopped the
+        # search accepting it: the two together are what an agent that asked for
+        # it has to follow up. Both omitted for a work nobody asked to keep:
+        # two empty keys on every row of a full review page are what took one
+        # past the client's warning.
+        **(
+            {"keep": True, "not_kept_because": None if work.not_kept_because is None else str(work.not_kept_because)}
+            if work.keep
+            else {}
+        ),
+        # Of such a work, the sources that could not be asked and when Arrt asks
+        # again by itself: absent where every one was, which is nearly always.
+        **({"not_asked_of": list(work.told_not_asked_of)} if work.told_not_asked_of else {}),
+        **({"asked_again_at": work.asked_again_at.isoformat()} if work.asked_again_at is not None else {}),
     }
 
 
@@ -3057,6 +3420,10 @@ def _candidate_detail(view: CandidateView, pictures: _Pictures) -> dict[str, Any
         # The same answer the review card gives: this work is already an artwork
         # in the catalogue, so accepting it again would acquire a duplicate.
         "held_artwork_id": view.held_artwork_id,
+        # Here and not in the listing: on every row they put a page past the size
+        # at which a client warns.
+        "date_created": view.date_created,
+        "medium": view.medium,
         "shown_image": None if view.shown is None else _instance_fields(view.shown, pictures),
         # The engine's account of why this work answers the intent. A curator
         # judges a work against the reading of their request rather than against
@@ -3138,14 +3505,15 @@ def _instance_fields(instance: InstanceView, pictures: _Pictures) -> dict[str, A
         "confidence": image.confidence,
         "quality_score": image.quality_score,
         "selection_rationale": image.selection_rationale,
+        "shows_picture": image.shows_picture,
     }
 
 
-def _run_view(view: RunView, discovery: DiscoveryService) -> dict[str, Any]:
+def _run_view(view: RunView, spend: SpendService) -> dict[str, Any]:
     """One run in full, with its works and what it has used of its search cap."""
     listed = list(view.works[:MAX_WORKS_LISTED])
     return ok(
-        **_run_fields(view.run, discovery),
+        **_run_fields(view.run, spend),
         works={
             "total": view.work_count,
             # The curator asked for a work list of a stated size, and a supplement

@@ -255,7 +255,10 @@ function screensCell(player) {
 
 /* Each label panel, its state, and the wall it captions: any number of them,
  * on a Player with screens or with none (the owner's ruling 8 of 2026-11-19).
- * Named by its port only where the Player has several, as Walls names it. */
+ * Named by its port only where the Player has several, as Walls names it.
+ * Where the Player says why a panel cannot be used (`problem`, which the server
+ * serves only while the Player is reporting), that is said under it, as the
+ * Player's words and as text, since they are not this page's to trust as markup. */
 function labelCell(player, wallNames) {
   const records = new Map(player.label_outputs.map((record) => [record.output, record]));
   const states = new Map(outputsOf(player, "label").map((output) => [output.name, output]));
@@ -270,11 +273,12 @@ function labelCell(player, wallNames) {
     names.map((name) => {
       const said = reported.get(name);
       const record = records.get(name);
-      const output = states.get(name) || { kind: "label", name, state: "awaiting_report", connected: null };
+      const output = states.get(name) || { kind: "label", name, state: "awaiting_report", connected: null, problem: null };
       const port = names.length > 1 ? `${name} · ` : "";
       const size = said && said.size ? `, ${said.size[0]} × ${said.size[1]}` : "";
       return el("li", {}, [
         el("span", { text: `${port}${outputCell(output, player, said ? said.connected : null)}${size}` }),
+        output.problem ? el("span", { class: "player-output-problem", text: `${player.name} says: ${output.problem}` }) : null,
         el("span", {}, record && record.wall_id ? ["Captions ", captionedWall(record.wall_id, wallNames)] : ["No wall"]),
       ]);
     }),

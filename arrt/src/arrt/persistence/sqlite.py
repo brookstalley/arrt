@@ -32,21 +32,24 @@ from datetime import datetime
 from typing import Any, Final
 
 from arrt.persistence.adapter import BY_ID, TableAdapter, from_iso, require_datetime, to_iso
-from arrt.persistence.catalogue import TopicTally, WorkQuery, WorkToAcquire
-from arrt.persistence.durable import OrderBy, SqliteDurableStore
+from arrt.persistence.catalogue import HeldFiles, SourceOfAnAcceptedWork, TopicTally, WorkQuery, WorkToAcquire
+from arrt.persistence.durable import OrderBy, SqliteDurableStore, ordering
 from arrt.persistence.errors import StorageError
-from arrt.persistence.folding import search_fold
+from arrt.persistence.folding import search_fold, surname_fold
 from arrt.persistence.records import (
     AcquisitionMethod,
     Artist,
     Artwork,
     ArtworkPage,
     ArtworkStatus,
+    AskedWork,
     Client,
     Display,
     EventKind,
     EventPage,
     FacetDerivation,
+    FactLookup,
+    FailureKind,
     FetchOutcome,
     FetchStatus,
     HistoryEvent,
@@ -66,13 +69,16 @@ from arrt.persistence.records import (
     Showing,
     Source,
     SourceClass,
+    TextCredit,
     Theme,
     ThemeAssignment,
     ThemeMembership,
     VocabularyKind,
     Wall,
+    WallHangings,
     WorkExclusion,
     WorkFacet,
+    WorkNote,
     WorkOrder,
 )
 
@@ -119,7 +125,15 @@ CREATE TABLE IF NOT EXISTS artworks (
     created_at    TEXT NOT NULL,
     commentary    TEXT,
     wikidata_qid  TEXT,
-    wikidata_qid_set_by TEXT
+    wikidata_qid_set_by TEXT,
+    -- The person's private note. Read and written only by `get_work_note` and
+    -- `set_work_note`, and no field of `Artwork`: that record is what labels,
+    -- feeds and models are built from.
+    note            TEXT,
+    note_updated_at TEXT,
+    description_source  TEXT,
+    description_url     TEXT,
+    description_licence TEXT
 );
 
 CREATE INDEX IF NOT EXISTS artworks_by_status ON artworks(status);
@@ -156,7 +170,8 @@ CREATE TABLE IF NOT EXISTS work_facets (
 );
 
 -- A work is Baroque once. Load-bearing rather than tidy: a facet's count is a
--- plain `COUNT(*)` over this table, so a second identical row on one work would
+-- plain `COUNT(*)` over these rows (with the derived artist rows, `_FACETS`), so
+-- a second identical row on one work would
 -- inflate the number a curator reads off the collection — and would do it
 -- invisibly, since the grid it labels would still show that work once.
 CREATE UNIQUE INDEX IF NOT EXISTS work_facets_once_per_work ON work_facets(artwork_id, kind, value);
@@ -189,7 +204,10 @@ CREATE TABLE IF NOT EXISTS themes (
     description               TEXT,
     created_at                TEXT NOT NULL,
     is_default                INTEGER NOT NULL DEFAULT 0,
-    is_hidden                 INTEGER NOT NULL DEFAULT 0
+    is_hidden                 INTEGER NOT NULL DEFAULT 0,
+    -- The work that stands for the theme; no REFERENCES, as for every work id
+    -- Programming holds opaquely.
+    cover_work_id             TEXT
 );
 
 -- New works join the default theme, and there is at most one. "At most", not
@@ -266,7 +284,14 @@ CREATE TABLE IF NOT EXISTS walls (
     -- widest. NULL on either is no limit on that side, which is every wall
     -- that has chosen nothing.
     min_aspect_ratio REAL,
-    max_aspect_ratio REAL
+    max_aspect_ratio REAL,
+    -- The wall's dark hours, each 'HH:MM' in the household's local time, or
+    -- NULL on both for a wall lit all day. Both or neither, checked by the
+    -- service for the reason `mat_mode` gives. Widened onto an older file, where
+    -- both read NULL: an older release ignoring them lights the wall at night,
+    -- which is the wall as it was before it had dark hours.
+    dark_from        TEXT,
+    dark_until       TEXT
 );
 
 -- One wall per display, since one screen shows one picture. The service refuses
@@ -285,6 +310,16 @@ CREATE TABLE IF NOT EXISTS theme_assignments (
 );
 
 CREATE INDEX IF NOT EXISTS theme_assignments_by_theme ON theme_assignments(theme_id);
+
+-- The work last asked for by name on each wall (`AskedWork`). Programming's own.
+-- `work_id` is its opaque reference to a Library work. `wall_id` is not a foreign
+-- key either: a release that does not know this table would be refused the delete
+-- of a wall it names.
+-- A new table, so `CREATE TABLE IF NOT EXISTS` reaches an older file unaided.
+CREATE TABLE IF NOT EXISTS asked_works (
+    wall_id  TEXT PRIMARY KEY,
+    work_id  TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS sources (
     id                   TEXT PRIMARY KEY,
@@ -504,7 +539,9 @@ CREATE INDEX IF NOT EXISTS history_events_by_wall ON history_events(wall_id, occ
 -- before. What the last failed fetch said, and which plugin said it, decide when
 -- the work is tried again and the group Queue lists it under; `settled_qid` is
 -- the work's item when an answer settled it; `failed_at` is when the last
--- failure was recorded, the one given up on included.
+-- failure was recorded, the one given up on included. `failure_kind`, widened the
+-- same way, is what kind of failure a scheduled one was: what Queue groups it by
+-- in place of its words, which carry per-work detail. No retry rule reads it.
 CREATE TABLE IF NOT EXISTS acquisition_queue (
     artwork_id   TEXT PRIMARY KEY REFERENCES artworks(id),
     failures     INTEGER NOT NULL DEFAULT 0 CHECK (failures >= 0),
@@ -514,7 +551,27 @@ CREATE TABLE IF NOT EXISTS acquisition_queue (
     outcome      TEXT,
     plugin       TEXT,
     settled_qid  TEXT,
-    failed_at    TEXT
+    failed_at    TEXT,
+    failure_kind TEXT
+);
+
+-- What was last asked to fill a work's empty facts, or an artist's: the item the
+-- registry answered about, the sources whose museum's record was read (a JSON
+-- list of their addresses; NULL is none), and when. A
+-- subject with a row is asked about again only when one of the two changes or the
+-- answer has aged, so a fact nobody publishes is not looked for every day.
+-- `had` is a JSON list of the fields known to have held a value: one of them
+-- found empty was emptied by a person, and is not filled again. `from_item` is a
+-- JSON object, field to value, of what was learned through the item, and goes with
+-- it when a person says it was the wrong one; NULL is none. `subject_id` is an
+-- artwork's id or an artist's, so it references neither table.
+CREATE TABLE IF NOT EXISTS fact_lookups (
+    subject_id   TEXT PRIMARY KEY,
+    looked_at    TEXT NOT NULL,
+    wikidata_qid TEXT,
+    sources      TEXT,
+    had          TEXT NOT NULL,
+    from_item    TEXT
 );
 """
 
@@ -587,6 +644,38 @@ _BY_POSITION: Final[tuple[OrderBy, ...]] = (
 #: what lets the count beside a page be a plain `COUNT(*)`.
 _JOIN_ARTISTS: Final[str] = " LEFT JOIN artists ar ON ar.id = a.artist_id"
 
+#: Where a work's derived `artist` facet says it came from: the Library's own
+#: record of who made the work, `artworks.artist_id`.
+ARTIST_FACET_SOURCE_NOTE: Final[str] = "the Library"
+
+#: Every facet a work carries, as every read of facets sees them: the
+#: `work_facets` rows, and one `artist` facet per work that has an artist,
+#: derived here from `artworks.artist_id` and never written. **This is the one
+#: definition of the derived row**, and every read (the filter, the vocabulary,
+#: the counts, the topic reads, a work's own list) selects `FROM` it. The writes
+#: (`add_facet`, `remove_facet`, `list_facet_rows`) touch `work_facets` alone.
+#:
+#: Derived rather than stored because a stored row would be a second copy of
+#: `artworks.artist_id` that a rename, a merge or a reassignment would have to
+#: keep current; this cannot go stale. Its id names the work (`artist:<work id>`)
+#: and is no row's id, so nothing can delete it; its instant is the work's own.
+#:
+#: **Still one row per (work, kind, value)**, which the counts' `COUNT(*)` relies
+#: on (`work_facets_once_per_work`): a work has at most one artist, so it gets at
+#: most one derived row, and a stored `artist` row (nothing writes one, and
+#: `CatalogueService` refuses to) is left out so it cannot double one. **The
+#: stored half comes first, and must**: a compound's columns take their collation
+#: from its first SELECT, so the artist's name is compared, grouped and filtered
+#: ignoring case because `work_facets.value` is `COLLATE NOCASE`.
+_FACETS: Final[str] = (
+    "(SELECT wf.id AS id, wf.artwork_id AS artwork_id, wf.kind AS kind, wf.value AS value, "  # noqa: S608 -- constants only
+    "wf.derivation AS derivation, wf.source_note AS source_note, wf.created_at AS created_at, "
+    f"wf.value_qid AS value_qid FROM work_facets wf WHERE wf.kind <> '{VocabularyKind.ARTIST}' "
+    f"UNION ALL SELECT '{VocabularyKind.ARTIST}:' || aw.id, aw.id, '{VocabularyKind.ARTIST}', "
+    f"ar3.name, '{FacetDerivation.SOURCED}', '{ARTIST_FACET_SOURCE_NOTE}', aw.created_at, "
+    "ar3.wikidata_qid FROM artworks aw JOIN artists ar3 ON ar3.id = aw.artist_id)"
+)
+
 #: What a curator scans by, then a tie-break that makes paging repeatable — the
 #: same decision `_BY_TITLE` carries, spelled for the joined statement.
 _WORKS_ORDER: Final[str] = 'a."title" COLLATE NOCASE, a."id"'
@@ -595,12 +684,31 @@ _WORKS_ORDER: Final[str] = 'a."title" COLLATE NOCASE, a."id"'
 #: `_JOIN_ARTISTS`, which the statement carries only when a search needs it.
 _ARTIST_NAME: Final[str] = '(SELECT ar2."name" FROM artists ar2 WHERE ar2."id" = a."artist_id")'
 
+#: What SQL calls `search_fold` by, on both sides of every searched `LIKE`.
+_FOLD: Final[str] = "search_fold"
+
+#: What SQL calls `surname_fold` by, in the artist order.
+_SURNAME: Final[str] = "surname_fold"
+
+#: The artist's surname, folded, by `surname_fold`: the key Library › Artists
+#: shelves by, so one artist sorts to one place on both screens.
+_ARTIST_SURNAME: Final[str] = (
+    f'(SELECT {_SURNAME}(ar2."name", ar2."family_name") FROM artists ar2 WHERE ar2."id" = a."artist_id")'  # noqa: S608 -- constants only
+)
+
+#: The artist's whole name folded, the tie-break inside one surname.
+_ARTIST_FOLDED_NAME: Final[str] = (
+    f'(SELECT {_FOLD}(ar2."name") FROM artists ar2 WHERE ar2."id" = a."artist_id")'  # noqa: S608 -- constants only
+)
+
 #: Every order the toolbar's Sort offers, each ending in a tie-break so a page
 #: boundary falls in the same place on every request.
 _WORKS_ORDERS: Final[dict[WorkOrder, str]] = {
     WorkOrder.TITLE: _WORKS_ORDER,
-    # Unattributed last: `IS NULL` sorts false before true.
-    WorkOrder.ARTIST: f"{_ARTIST_NAME} IS NULL, {_ARTIST_NAME} COLLATE NOCASE, {_WORKS_ORDER}",
+    # By surname, as Library › Artists shelves them. Unattributed last: `IS NULL`
+    # sorts false before true. The folded strings compare as bytes, as the
+    # Artists index compares them in Python, so no collation is named.
+    WorkOrder.ARTIST: f"{_ARTIST_NAME} IS NULL, {_ARTIST_SURNAME}, {_ARTIST_FOLDED_NAME}, {_WORKS_ORDER}",
     # `rowid` breaks a tie between works added within one clock tick, in the
     # order they were inserted; the id, a random uuid, would not.
     WorkOrder.NEWEST: 'a."created_at" DESC, a.rowid DESC',
@@ -610,7 +718,8 @@ _WORKS_ORDERS: Final[dict[WorkOrder, str]] = {
 #: artist's name. **Facet values are deliberately not among them**: a facet is
 #: chosen from a control that shows its count, and folding it into the text box
 #: would give the same word two meanings — one exact and counted, one fuzzy and
-#: not — with nothing on screen to say which had been used.
+#: not — with nothing on screen to say which had been used. The search results
+#: page, which does say what matched, reads them (`library/services/held_search.py`).
 _SEARCHED: Final[tuple[str, ...]] = (
     "a.title",
     "a.description",
@@ -620,8 +729,6 @@ _SEARCHED: Final[tuple[str, ...]] = (
     "ar.name",
 )
 
-#: What SQL calls `search_fold` by, on both sides of every searched `LIKE`.
-_FOLD: Final[str] = "search_fold"
 
 #: The searched columns as one string, so the fold is one call and one
 #: remembered entry per work rather than six (see `_FOLDS_REMEMBERED` in `folding.py`). They are
@@ -740,7 +847,7 @@ def _matching(query: WorkQuery) -> _Restriction:
             continue
         placeholders = ", ".join("?" for _ in chosen)
         clauses.append(
-            f'a."id" IN (SELECT artwork_id FROM work_facets WHERE kind = ? AND value IN ({placeholders}))'  # noqa: S608 -- constants and ? placeholders only
+            f'a."id" IN (SELECT f.artwork_id FROM {_FACETS} f WHERE f.kind = ? AND f.value IN ({placeholders}))'  # noqa: S608 -- constants and ? placeholders only
         )
         values.append(str(kind))
         values.extend(chosen)
@@ -758,21 +865,6 @@ def _matching(query: WorkQuery) -> _Restriction:
 _AMONG: Final[str] = "(SELECT value FROM json_each(?))"
 
 
-def _ordering(terms: Sequence[OrderBy]) -> str:
-    """`terms` as an `ORDER BY` list, so a batch read sorts as the per-work `select_page` it stands beside.
-
-    Rendered from the same tuple the per-work read passes, so the two orders
-    have one statement. Names come from this module's own constants, never
-    from a caller.
-    """
-    rendered = []
-    for term in terms:
-        column = f'"{term.column}"'
-        sort = column + (" COLLATE NOCASE" if term.ignore_case else "") + (" DESC" if term.descending else "")
-        rendered.append(f"{column} IS NULL, {sort}" if term.nulls_last else sort)
-    return ", ".join(rendered)
-
-
 class SqliteCatalogue(TableAdapter):
     """The catalogue's own tables, mapped to its records."""
 
@@ -781,6 +873,7 @@ class SqliteCatalogue(TableAdapter):
         # Defined by the adapter whose search calls it rather than where the file
         # is opened, so every way of reaching this adapter can search.
         store.define_function(_FOLD, search_fold)
+        store.define_function(_SURNAME, surname_fold, arity=2)
 
     def _among[R](
         self,
@@ -801,7 +894,7 @@ class SqliteCatalogue(TableAdapter):
         if not ids:
             return []
         narrowed = f" AND {also}" if also else ""
-        ordered = f" ORDER BY {_ordering(order_by)}" if order_by else ""
+        ordered = f" ORDER BY {ordering(order_by)}" if order_by else ""
         rows = self._store.select_rows(
             f'SELECT * FROM "{table}" WHERE "{column}" IN {_AMONG}{narrowed}{ordered}',  # noqa: S608 -- constants and one ? placeholder only
             (json.dumps(sorted(set(ids))),),
@@ -838,6 +931,27 @@ class SqliteCatalogue(TableAdapter):
 
     def update_artwork(self, artwork: Artwork) -> None:
         self._update("artworks", BY_ID, _artwork_row(artwork), subject=f"artwork {artwork.id!r}")
+
+    def get_work_note(self, artwork_id: str) -> WorkNote | None:
+        row = self._store.fetch_one("artworks", {"id": artwork_id})
+        if row is None or row["note"] is None:
+            return None
+        return WorkNote(text=row["note"], updated_at=require_datetime(row["note_updated_at"], "note_updated_at"))
+
+    def set_work_note(self, artwork_id: str, note: WorkNote | None) -> None:
+        # The whole row, because the upsert beneath cannot write a partial one
+        # past the table's NOT NULL columns; read inside the transaction so
+        # nothing written meanwhile is put back.
+        with self._store.transaction():
+            artwork = self.get_artwork(artwork_id)
+            if artwork is None:
+                raise StorageError(f"Could not note artwork {artwork_id!r}: it is not stored.", reason="it is not stored.")
+            row = {
+                **_artwork_row(artwork),
+                "note": None if note is None else note.text,
+                "note_updated_at": None if note is None else to_iso(note.updated_at),
+            }
+            self._update("artworks", BY_ID, row, subject=f"artwork {artwork_id!r}")
 
     def list_artworks(self, query: WorkQuery, *, limit: int, offset: int, order: WorkOrder = WorkOrder.TITLE) -> ArtworkPage:
         selects = _matching(query)
@@ -892,6 +1006,14 @@ class SqliteCatalogue(TableAdapter):
         )
         return [(row["id"], row["title"], row["artist_id"]) for row in rows]
 
+    def works_by_title_and_maker(self) -> Sequence[tuple[str, str, str | None, str | None]]:
+        rows = self._store.select_rows(
+            'SELECT a."id" AS id, a."title" AS title, r."name" AS maker, a."wikidata_qid" AS qid FROM artworks a '
+            'LEFT JOIN artists r ON r."id" = a."artist_id" ORDER BY a."status" != ?, a."created_at", a."id"',
+            (str(ArtworkStatus.ACCEPTED),),
+        )
+        return [(row["id"], row["title"], row["maker"], row["qid"]) for row in rows]
+
     def accepted_artwork_ids(self) -> Sequence[str]:
         # Oldest first, `rowid` breaking a tie within one clock tick, so a catch-up
         # joins works to a theme in the order they arrived.
@@ -921,13 +1043,40 @@ class SqliteCatalogue(TableAdapter):
         # inconsistency — and it raised `ValueError`, which is not a
         # `StorageError`, so it reached the HTTP layer as a 500 rather than as
         # the sentence a refusal owes its caller.
+        rows = self._store.select_rows(
+            f"SELECT f.* FROM {_FACETS} f WHERE f.artwork_id = ? "  # noqa: S608 -- constants and ? placeholders only
+            f"ORDER BY f.kind, f.value COLLATE NOCASE, f.id",
+            (artwork_id,),
+        )
+        return [_facet(row) for row in rows if _known_kind(row["kind"]) is not None]
+
+    def list_facet_rows(self, artwork_id: str) -> Sequence[WorkFacet]:
+        # Skipped for the reason `list_facets` gives.
         rows = self._list("work_facets", {"artwork_id": artwork_id}, _BY_KIND_VALUE, dict)
         return [_facet(row) for row in rows if _known_kind(row["kind"]) is not None]
+
+    def facet_values_of(
+        self, artwork_ids: Collection[str], kinds: Collection[VocabularyKind]
+    ) -> Mapping[str, Sequence[tuple[VocabularyKind, str]]]:
+        if not artwork_ids or not kinds:
+            return {}
+        # `rowid` is the order of writing, and a palette is withdrawn and written
+        # again as one act, so its rows stand in the order it was read in.
+        rows = self._store.select_rows(
+            'SELECT "artwork_id", "kind", "value" FROM work_facets '  # noqa: S608 -- constants and ? placeholders only
+            f'WHERE "artwork_id" IN {_AMONG} AND "kind" IN {_AMONG} ORDER BY rowid',
+            (json.dumps(sorted(set(artwork_ids))), json.dumps(sorted(str(kind) for kind in kinds))),
+        )
+        named = {str(kind): kind for kind in kinds}
+        found: dict[str, list[tuple[VocabularyKind, str]]] = {}
+        for row in rows:
+            found.setdefault(row["artwork_id"], []).append((named[row["kind"]], row["value"]))
+        return found
 
     def facet_vocabulary(self, *, status: ArtworkStatus | None) -> Mapping[VocabularyKind, Sequence[str]]:
         selects = _matching(WorkQuery(status=status))
         rows = self._store.select_rows(
-            f"SELECT f.kind AS kind, f.value AS value FROM work_facets f "  # noqa: S608 -- constants and ? placeholders only
+            f"SELECT f.kind AS kind, f.value AS value FROM {_FACETS} f "  # noqa: S608 -- constants and ? placeholders only
             f"WHERE 1{selects.over_works(column='f.artwork_id')} "
             f"GROUP BY f.kind, f.value ORDER BY f.kind, f.value COLLATE NOCASE",
             selects.values,
@@ -950,9 +1099,10 @@ class SqliteCatalogue(TableAdapter):
         placeholders = ", ".join("?" for _ in kinds)
         rows = self._store.select_rows(
             # `COUNT(*)` and not `COUNT(DISTINCT ...)`: `work_facets_once_per_work`
-            # makes a second row for the same work and value impossible, so the
-            # two are the same number and the cheaper one says so.
-            f"SELECT f.kind AS kind, f.value AS value, COUNT(*) AS tally FROM work_facets f "  # noqa: S608 -- constants and ? placeholders only
+            # makes a second row for the same work and value impossible, and
+            # `_FACETS` derives at most one artist row per work and drops any
+            # stored one, so the two are the same number and the cheaper one says so.
+            f"SELECT f.kind AS kind, f.value AS value, COUNT(*) AS tally FROM {_FACETS} f "  # noqa: S608 -- constants and ? placeholders only
             f"WHERE f.kind IN ({placeholders}){selects.over_works(column='f.artwork_id')} "
             f"GROUP BY f.kind, f.value",
             (*(str(kind) for kind in kinds), *selects.values),
@@ -973,7 +1123,7 @@ class SqliteCatalogue(TableAdapter):
             # item. `MIN` picks one label deterministically where two rows wrote
             # the item's name differently.
             f"SELECT f.kind AS kind, f.value_qid AS qid, MIN(f.value) AS label, COUNT(DISTINCT f.artwork_id) AS tally "  # noqa: S608 -- constants and ? placeholders only
-            f"FROM work_facets f WHERE f.value_qid IS NOT NULL{narrowed}{selects.over_works(column='f.artwork_id')} "
+            f"FROM {_FACETS} f WHERE f.value_qid IS NOT NULL{narrowed}{selects.over_works(column='f.artwork_id')} "
             f"GROUP BY f.kind, f.value_qid ORDER BY f.kind, label COLLATE NOCASE, f.value_qid",
             (*bound, *selects.values),
         )
@@ -993,7 +1143,7 @@ class SqliteCatalogue(TableAdapter):
         placeholders = ", ".join("?" for _ in kinds)
         rows = self._store.select_rows(
             f"SELECT a.id AS id {selects.source} WHERE {selects.where} "  # noqa: S608 -- constants and ? placeholders only
-            f"AND a.id IN (SELECT artwork_id FROM work_facets WHERE value_qid = ? AND kind IN ({placeholders})) "
+            f"AND a.id IN (SELECT f.artwork_id FROM {_FACETS} f WHERE f.value_qid = ? AND f.kind IN ({placeholders})) "
             f"ORDER BY {_WORKS_ORDERS[WorkOrder.TITLE]}",
             (*selects.values, qid, *(str(kind) for kind in kinds)),
         )
@@ -1083,7 +1233,7 @@ class SqliteCatalogue(TableAdapter):
         rows = self._store.select_rows(
             'SELECT a."id" AS work_id, a."wikidata_qid" AS work_qid, o."id" IS NOT NULL AS held, q."artwork_id" AS queued_id, '
             'q."failures", q."next_try_at", q."detail", q."source_id", '
-            'q."outcome", q."plugin", q."settled_qid", q."failed_at" '
+            'q."outcome", q."plugin", q."settled_qid", q."failed_at", q."failure_kind" '
             "FROM artworks a "
             'LEFT JOIN originals o ON o."artwork_id" = a."id" '
             'LEFT JOIN acquisition_queue q ON q."artwork_id" = a."id" '
@@ -1101,6 +1251,42 @@ class SqliteCatalogue(TableAdapter):
             for row in rows
         ]
 
+    def files_of_accepted_works(self, rule: str) -> Sequence[HeldFiles]:
+        # The master by the same test `works_owing_a_presentation_master` makes:
+        # recorded from the Original held now, by `rule`. A work with none is
+        # that read's to owe; this one says only which files rows name.
+        rows = self._store.select_rows(
+            'SELECT a."id" AS work_id, o."relative_path" AS original_path, '
+            'r."relative_path" AS master_path FROM artworks a JOIN originals o ON o."artwork_id" = a."id" '
+            'LEFT JOIN renditions r ON r."artwork_id" = a."id" AND r."kind" = ? '
+            'AND r."source_content_hash" = o."content_hash" AND r."layout" = ? '
+            'WHERE a."status" = ? ORDER BY coalesce(a."accepted_at", a."created_at"), a.rowid',
+            (str(RenditionKind.PRESENTATION_MASTER), rule, str(ArtworkStatus.ACCEPTED)),
+        )
+        return [
+            HeldFiles(
+                artwork_id=row["work_id"],
+                original_path=row["original_path"],
+                master_path=row["master_path"],
+            )
+            for row in rows
+        ]
+
+    def sources_of_accepted_works(self) -> Sequence[SourceOfAnAcceptedWork]:
+        rows = self._store.select_rows(
+            'SELECT s."id" AS source_id, s."artwork_id", '
+            'coalesce(o."source_id" = s."id" AND o."fetch_status" = ?, 0) AS partial '
+            "FROM sources s "
+            'JOIN artworks a ON a."id" = s."artwork_id" '
+            'LEFT JOIN originals o ON o."artwork_id" = a."id" '
+            'WHERE a."status" = ?',
+            (str(FetchStatus.PARTIAL_TILES), str(ArtworkStatus.ACCEPTED)),
+        )
+        return [
+            SourceOfAnAcceptedWork(source_id=row["source_id"], artwork_id=row["artwork_id"], holds_partial=bool(row["partial"]))
+            for row in rows
+        ]
+
     def works_owing_a_presentation_master(self, rule: str) -> Sequence[str]:
         # Recorded from the Original held now, which is what `is_current` means
         # for every Rendition, and by the rule masters are made by now: a master
@@ -1112,6 +1298,26 @@ class SqliteCatalogue(TableAdapter):
             'AND r."source_content_hash" = o."content_hash" AND r."layout" = ?) '
             'ORDER BY coalesce(a."accepted_at", a."created_at"), a.rowid',
             (str(ArtworkStatus.ACCEPTED), str(RenditionKind.PRESENTATION_MASTER), rule),
+        )
+        return [row["work_id"] for row in rows]
+
+    def works_owing_a_palette(self, rule: str) -> Sequence[str]:
+        # Any master will do: a palette is read from the master preparation makes,
+        # and preparation reads it again whenever it makes a new one, so a work
+        # whose master is owed is owed its palette by the same preparation.
+        rows = self._store.select_rows(
+            'SELECT a."id" AS work_id FROM artworks a WHERE a."status" = ? '
+            'AND EXISTS (SELECT 1 FROM renditions r WHERE r."artwork_id" = a."id" AND r."kind" = ?) '
+            'AND NOT EXISTS (SELECT 1 FROM work_facets f WHERE f."artwork_id" = a."id" AND f."kind" = ? '
+            'AND f."derivation" = ? AND f."source_note" = ?) '
+            'ORDER BY coalesce(a."accepted_at", a."created_at"), a.rowid',
+            (
+                str(ArtworkStatus.ACCEPTED),
+                str(RenditionKind.PRESENTATION_MASTER),
+                str(VocabularyKind.PALETTE),
+                str(FacetDerivation.INFERRED),
+                rule,
+            ),
         )
         return [row["work_id"] for row in rows]
 
@@ -1137,6 +1343,26 @@ class SqliteCatalogue(TableAdapter):
 
     def remove_queued_acquisition(self, artwork_id: str) -> None:
         self._delete("acquisition_queue", {"artwork_id": artwork_id})
+
+    # -- what was asked to fill empty facts -----------------------------------
+
+    def get_fact_lookup(self, subject_id: str) -> FactLookup | None:
+        return self._get("fact_lookups", {"subject_id": subject_id}, _fact_lookup)
+
+    def set_fact_lookup(self, lookup: FactLookup) -> None:
+        self._store.upsert(
+            "fact_lookups",
+            {
+                "subject_id": lookup.subject_id,
+                "looked_at": to_iso(lookup.looked_at),
+                "wikidata_qid": lookup.wikidata_qid,
+                "sources": json.dumps(sorted(lookup.sources)),
+                "had": json.dumps(sorted(lookup.had)),
+                "from_item": json.dumps(dict(lookup.from_item), sort_keys=True),
+            },
+            pk=("subject_id",),
+            on_conflict="update",
+        )
 
     # -- themes ---------------------------------------------------------------
 
@@ -1181,6 +1407,17 @@ class SqliteCatalogue(TableAdapter):
 
     def list_memberships(self, theme_id: str) -> Sequence[ThemeMembership]:
         return self._list("theme_memberships", {"theme_id": theme_id}, _BY_POSITION, _membership)
+
+    def is_arranged(self, theme_id: str) -> bool:
+        # The order the rows were written in, which is the order the works joined
+        # in: a move updates its row where it is, and `VACUUM` keeps their order.
+        # Not `added_at`, which every work of one bulk add shares. An unplaced row
+        # stands nowhere in particular, so it says nothing either way.
+        rows = self._store.select_rows(
+            "SELECT position FROM theme_memberships WHERE theme_id = ? AND position IS NOT NULL ORDER BY rowid", (theme_id,)
+        )
+        places = [row["position"] for row in rows]
+        return places != sorted(places)
 
     # -- the default theme ----------------------------------------------------
 
@@ -1248,6 +1485,33 @@ class SqliteCatalogue(TableAdapter):
     def last_shown_by_work(self) -> Mapping[str, datetime]:
         rows = self._store.select_rows("SELECT work_id, MAX(last_seen_at) AS last_seen_at FROM showings GROUP BY work_id", ())
         return {row["work_id"]: require_datetime(row["last_seen_at"], "last_seen_at") for row in rows}
+
+    def last_shown_before(self, moment: datetime) -> Mapping[str, datetime]:
+        rows = self._store.select_rows(
+            "SELECT work_id, MAX(MIN(last_seen_at, ?)) AS last_seen_at FROM showings WHERE started_at < ? GROUP BY work_id",
+            (to_iso(moment), to_iso(moment)),
+        )
+        return {row["work_id"]: require_datetime(row["last_seen_at"], "last_seen_at") for row in rows}
+
+    def hangings_of(self, work_id: str) -> Sequence[WallHangings]:
+        rows = self._store.select_rows(
+            "SELECT wall_id, COUNT(*) AS times, MIN(started_at) AS first_at, MAX(last_seen_at) AS last_at "
+            "FROM showings WHERE work_id = ? GROUP BY wall_id ORDER BY times DESC, last_at DESC, wall_id",
+            (work_id,),
+        )
+        return [
+            WallHangings(
+                wall_id=row["wall_id"],
+                times=int(row["times"]),
+                first_at=require_datetime(row["first_at"], "first_at"),
+                last_at=require_datetime(row["last_at"], "last_at"),
+            )
+            for row in rows
+        ]
+
+    def first_showing_at(self) -> datetime | None:
+        rows = self._store.select_rows("SELECT MIN(started_at) AS first_at FROM showings", ())
+        return None if rows[0]["first_at"] is None else require_datetime(rows[0]["first_at"], "first_at")
 
     # -- walls ----------------------------------------------------------------
 
@@ -1340,6 +1604,18 @@ class SqliteCatalogue(TableAdapter):
 
     def list_assignments(self) -> Sequence[ThemeAssignment]:
         return self._list("theme_assignments", None, _BY_WALL_ID, _assignment)
+
+    # -- the work last asked for by name on a wall ----------------------------
+
+    def get_asked_work(self, wall_id: str) -> AskedWork | None:
+        return self._get("asked_works", {"wall_id": wall_id}, _asked_work)
+
+    def set_asked_work(self, asked: AskedWork) -> None:
+        row = {"wall_id": asked.wall_id, "work_id": asked.work_id}
+        self._store.upsert("asked_works", row, pk=_BY_WALL, on_conflict="update")
+
+    def remove_asked_work(self, wall_id: str) -> None:
+        self._store.delete("asked_works", {"wall_id": wall_id})
 
     # -- works kept off every wall --------------------------------------------
 
@@ -1481,6 +1757,9 @@ def _artwork_row(artwork: Artwork) -> dict[str, Any]:
         "commentary": artwork.commentary,
         "wikidata_qid": artwork.wikidata_qid,
         "wikidata_qid_set_by": None if artwork.wikidata_qid_set_by is None else str(artwork.wikidata_qid_set_by),
+        "description_source": None if artwork.description_credit is None else artwork.description_credit.source,
+        "description_url": None if artwork.description_credit is None else artwork.description_credit.url,
+        "description_licence": None if artwork.description_credit is None else artwork.description_credit.licence,
     }
 
 
@@ -1540,6 +1819,7 @@ def _queued_row(entry: QueuedAcquisition) -> dict[str, Any]:
         "plugin": entry.plugin,
         "settled_qid": entry.settled_qid,
         "failed_at": to_iso(entry.failed_at),
+        "failure_kind": None if entry.failure_kind is None else str(entry.failure_kind),
     }
 
 
@@ -1584,6 +1864,7 @@ def _theme_row(theme: Theme) -> dict[str, Any]:
         # `is_default` is not written from the record: only `mark_default_theme`
         # writes it, so saving a theme leaves the mark where it is.
         "is_hidden": int(theme.hidden),
+        "cover_work_id": theme.cover_work_id,
     }
 
 
@@ -1620,6 +1901,8 @@ def _wall_row(wall: Wall) -> dict[str, Any]:
         "shuffle": None if wall.shuffle is None else int(wall.shuffle),
         "min_aspect_ratio": wall.min_aspect_ratio,
         "max_aspect_ratio": wall.max_aspect_ratio,
+        "dark_from": wall.dark_from,
+        "dark_until": wall.dark_until,
     }
 
 
@@ -1679,6 +1962,22 @@ def _artwork(row: Mapping[str, Any]) -> Artwork:
         commentary=row["commentary"],
         wikidata_qid=row["wikidata_qid"],
         wikidata_qid_set_by=_set_by(row["wikidata_qid_set_by"]),
+        description_credit=(
+            None
+            if row["description_source"] is None
+            else TextCredit(source=row["description_source"], url=row["description_url"], licence=row["description_licence"])
+        ),
+    )
+
+
+def _fact_lookup(row: Mapping[str, Any]) -> FactLookup:
+    return FactLookup(
+        subject_id=row["subject_id"],
+        looked_at=require_datetime(row["looked_at"], "looked_at"),
+        wikidata_qid=row["wikidata_qid"],
+        sources=frozenset(json.loads(row["sources"] or "[]")),
+        had=frozenset(json.loads(row["had"])),
+        from_item=json.loads(row["from_item"] or "{}"),
     )
 
 
@@ -1753,6 +2052,7 @@ def _queued(row: Mapping[str, Any]) -> QueuedAcquisition:
         plugin=row.get("plugin"),
         settled_qid=row.get("settled_qid"),
         failed_at=from_iso(row.get("failed_at")),
+        failure_kind=FailureKind.read(row.get("failure_kind")),
     )
 
 
@@ -1798,6 +2098,7 @@ def _theme(row: Mapping[str, Any]) -> Theme:
         description=row["description"],
         is_default=bool(row["is_default"]),
         hidden=bool(row["is_hidden"]),
+        cover_work_id=row["cover_work_id"],
     )
 
 
@@ -1812,7 +2113,13 @@ def _wall(row: Mapping[str, Any]) -> Wall:
         shuffle=None if row["shuffle"] is None else bool(row["shuffle"]),
         min_aspect_ratio=row["min_aspect_ratio"],
         max_aspect_ratio=row["max_aspect_ratio"],
+        dark_from=row["dark_from"],
+        dark_until=row["dark_until"],
     )
+
+
+def _asked_work(row: Mapping[str, Any]) -> AskedWork:
+    return AskedWork(wall_id=row["wall_id"], work_id=row["work_id"])
 
 
 def _display(row: Mapping[str, Any]) -> Display:

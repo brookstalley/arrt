@@ -44,8 +44,7 @@ HTTP 500, so an original longer than `_DIRECT_MAX_SIDE` is fetched as tiles.
 
 import logging
 import re
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Mapping, Sequence
 from typing import Any, Final, NamedTuple
 from urllib.parse import urlsplit
 
@@ -62,7 +61,9 @@ from arrt.library.sources import (
     ImageSearchFailure,
     ImageService,
     ItemId,
+    MakerLife,
     OutgoingRequest,
+    RecordFacts,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -71,8 +72,12 @@ from arrt.library.sources import (
     SourceParts,
     SourcePlugin,
     TellFetch,
+    maker_life,
     manifest_images,
     manifest_metadata,
+    one_line,
+    own_size,
+    read_preview,
 )
 
 log = logging.getLogger(__name__)
@@ -211,13 +216,21 @@ class _Yale:
             raise ImageSearchFailure(f"The image service of {ref} describes another image ({service.id}).")
         return service
 
-    @contextmanager
-    def preview(self, url: str) -> Iterator[httpx.Response]:
-        """A streamed read of a rendering on Yale's image host, and of nothing anywhere else."""
-        if not _on_image_host(url):
-            raise ImageSearchFailure(f"{url!r} is not on Yale's image service, so it is not read.")
-        with self._http.stream("GET", url, headers=self._image_headers) as response:
-            yield response
+    def preview(self, url: str, *, max_bytes: int) -> bytes | None:
+        """A rendering on Yale's image host, read through the interface's bounded read, and nothing anywhere else.
+
+        The one place this plugin reads a preview, so the host check
+        `security-model.md` § Source plugins claims has one owner.
+        """
+        return read_preview(
+            self._http,
+            url,
+            max_bytes=max_bytes,
+            allowed=_on_image_host,
+            provider=PROVIDER,
+            museum=MUSEUM,
+            headers=self._image_headers,
+        )
 
     def _get(self, url: str, *, what: str) -> httpx.Response:
         try:
@@ -280,6 +293,26 @@ def _first_canvas(manifest: Mapping[str, Any]) -> CanvasImage | None:
     return images[0] if images else None
 
 
+def _facts(metadata: Mapping[str, Sequence[str]]) -> RecordFacts:
+    """What the manifest says of the work. No description: Yale's is the picture put into words for a screen reader."""
+
+    def one(*labels: str) -> str | None:
+        texts = [text for label in labels for value in metadata.get(label, ()) if (text := value.strip())]
+        return texts[0] if len(texts) == 1 else None
+
+    role, _, maker = (one("Creator(s)") or "").partition(": ")
+    life = maker_life(maker) if role == _ARTIST_ROLE else MakerLife()
+    return RecordFacts(
+        date=one_line(one("Date")),
+        medium=one_line(one("Medium")),
+        # YUAG's label, then YCBA's.
+        dimensions=own_size(one("Dimensions", "Physical Description")),
+        nationality=life.nationality,
+        born=life.born,
+        died=life.died,
+    )
+
+
 class YaleFinder:
     """The image of a work at YUAG or YCBA, found from the museum page its Wikidata item records."""
 
@@ -317,39 +350,8 @@ class YaleFinder:
         return found
 
     def fetch_preview(self, url: str) -> bytes | None:
-        """The preview bytes, read against the preview ceiling, or `None`."""
-        try:
-            with self._yale.preview(url) as response:
-                if response.status_code != httpx.codes.OK:
-                    log.warning(
-                        "could not cache a Yale preview",
-                        extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "status": response.status_code},
-                    )
-                    return None
-                chunks: list[bytes] = []
-                received = 0
-                for chunk in response.iter_bytes():
-                    received += len(chunk)
-                    if received > self._preview_max_bytes:
-                        log.warning(
-                            "a preview exceeded the size ceiling and was refused",
-                            extra={"event": "phase_two.preview_too_large", "provider": PROVIDER, "preview_url": url},
-                        )
-                        return None
-                    chunks.append(chunk)
-        except ImageSearchFailure as exc:
-            log.warning(
-                "refused a Yale preview from elsewhere",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        except httpx.HTTPError as exc:
-            log.warning(
-                "could not cache a Yale preview",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        return b"".join(chunks)
+        """The preview bytes, read against the preview ceiling, or `None` (`read_preview`)."""
+        return self._yale.preview(url, max_bytes=self._preview_max_bytes)
 
     def _by_item(self, qid: ItemId) -> list[FoundImage]:
         """The images of the objects the item's Yale pages name, each under the page as the item spells it."""
@@ -400,6 +402,7 @@ class YaleFinder:
             estimated_width=width,
             estimated_height=height,
             rights_status=_rights(canvas),
+            facts=_facts(metadata),
         )
 
 

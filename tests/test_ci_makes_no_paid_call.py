@@ -12,8 +12,10 @@ on a person's machine: `cd arrt && uv run pytest tests/live -m live_api -n0`.
 names.** The check is the other way round: `SECRETS_CI_MAY_HOLD` names each secret
 a workflow may read, with what it buys, and every other secret a workflow reads
 is refused by the job's name and the secret's. The pool's client key
-(`TESTAMENT_KEY`) is on it because it sends a worktree to the house's test pool,
-which runs no live marker (`CLAUDE.md`) and buys nothing. A model key added under
+(`TESTAMENT_KEY`) is on it because it sends a worktree to the owner's test pool,
+which runs no live marker (`CLAUDE.md`) and calls no model. The pool may rent a
+machine to run it on (`fly = true`, `.testament.toml`), within a monthly limit its
+operator sets, by the owner's ruling of 2026-12-24. A model key added under
 any name fails here until someone writes, beside it, why CI may hold it, which
 is the sentence the ruling says cannot be written. A secret read in a way no name
 can be given (`secrets[...]`, `toJSON(secrets)`, a reusable workflow's `secrets:
@@ -46,8 +48,8 @@ WORKFLOWS = REPO / ".github" / "workflows"
 #: to a paid service: the ruling of 2026-11-20 is that CI makes no paid call.
 SECRETS_CI_MAY_HOLD: dict[str, str] = {
     "TESTAMENT_KEY": (
-        "the pool's client key: `tests.yml` sends the worktree to the house's test pool with it; the pool runs no "
-        "live marker and no model call (`CLAUDE.md`), so it buys nothing"
+        "the pool's client key: `tests.yml` sends the worktree to the owner's test pool with it, which may rent a "
+        "machine to run it on (`.testament.toml`); the pool runs no live marker and no model call (`CLAUDE.md`)"
     ),
 }
 

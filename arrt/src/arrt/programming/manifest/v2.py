@@ -10,7 +10,7 @@ keeps a second copy that could drift from what the Players were sent.
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -134,9 +134,13 @@ class Published:
     #: The feed's presentation defaults as published, so a patch keeps them.
     settings: Mapping[str, Any] = field(default_factory=dict)
     #: The entries of works only the scene or staging names. The scene and
-    #: staging themselves are not read back: every writer derives them afresh
+    #: staging themselves are not built on: every writer derives them afresh
     #: from the store, and a malformed one would otherwise hide the whole feed.
     control_works: Mapping[str, dict[str, Any]] = field(default_factory=dict)
+    #: The scene as published, read leniently (None for none, or one this
+    #: server cannot read), so a roll can tell that the stretch of a scene cut
+    #: at a dark start has ended (`FeedPublisher.roll_v2`). Never written back.
+    scene: SceneEntry | None = None
 
     @property
     def carried(self) -> dict[str, dict[str, Any]]:
@@ -147,11 +151,32 @@ class Published:
         """The slot covering `now`, if one does (a gap, or a horizon run out, has none)."""
         return next((slot for slot in self.slots if slot.covers(now)), None)
 
-    def after(self, now: datetime) -> str | None:
-        """The work the slot after the one on the wall now names, or None if there is none."""
-        for here, following in zip(self.slots, self.slots[1:], strict=False):
-            if here.covers(now):
-                return following.work_id
+    def after(self, now: datetime, going: Collection[str]) -> str | None:
+        """The work after the wall's place (`schedule.standing`), or None if no slot follows it.
+
+        After the one on the wall now or, while it is dark, after the one it opens
+        on. Only a work in `going` is gone on to, or opens a dark wall: a feed can
+        still name a work taken out of its theme while the theme hung nowhere.
+        """
+        coming = [slot.work_id for slot in self.slots if slot.start > now and slot.work_id in going]
+        if self.on_the_wall(now) is None:
+            coming = coming[1:]
+        return coming[0] if coming else None
+
+
+def _scene_read(scene: object) -> SceneEntry | None:
+    """A published scene read back, or None for none or one that does not read as this server writes it."""
+    if not isinstance(scene, dict):
+        return None
+    try:
+        until = scene["until"]
+        return SceneEntry(
+            id=str(scene["id"]),
+            work_id=str(scene["work_id"]),
+            starts_at=datetime.fromisoformat(scene["from"]),
+            until=None if until is None else datetime.fromisoformat(until),
+        )
+    except KeyError, TypeError, ValueError:
         return None
 
 
@@ -193,6 +218,7 @@ def published_from(document: dict[str, Any], *, where: Path | str) -> Published 
             works={work_id: entry for work_id, entry in document["works"].items() if work_id in scheduled},
             settings=dict(document.get("settings") or {}),
             control_works={work_id: entry for work_id, entry in document["works"].items() if work_id not in scheduled},
+            scene=_scene_read(document.get("scene")),
         )
     except (KeyError, TypeError, ValueError) as exc:
         log.warning("The major 2 manifest at %s is not one this server wrote (%s); the next publish replaces it.", where, exc)

@@ -205,6 +205,28 @@ class OrderBy:
     descending: bool = False
 
 
+def ordering(terms: Sequence[OrderBy]) -> str:
+    """`terms` as an `ORDER BY` list: the one rendering of a sort, for `select_page` and any read sorting beside it.
+
+    One renderer, so a read written as its own statement sorts as the page it
+    stands beside rather than as a second copy of the grammar would. The
+    columns are interpolated: they must be validated, as `select_page` does,
+    or be the caller's own constants, never anything a caller was sent.
+
+    Unset values sort last as `"col" IS NULL, "col"` rather than as SQLite's
+    own `NULLS LAST`, which arrived in 3.30 (2019). The expression is
+    equivalent, and cannot make the ordering depend on which SQLite the host
+    happens to ship.
+    """
+    rendered = []
+    for term in terms:
+        sort = f'"{term.column}"' + (" COLLATE NOCASE" if term.ignore_case else "") + (" DESC" if term.descending else "")
+        # The null test stays ascending whichever way the values run: false sorts
+        # before true, so the rows that have a value come first either way.
+        rendered.append(f'"{term.column}" IS NULL, {sort}' if term.nulls_last else sort)
+    return ", ".join(rendered)
+
+
 def _refusal(exc: sqlite3.IntegrityError) -> str:
     """Why the store said no, in plain terms rather than SQL's.
 
@@ -400,6 +422,25 @@ class SqliteDurableStore:
         """
         return self._owner == threading.get_ident()
 
+    def written_mark(self) -> tuple[int, int] | None:
+        """A value that changes with every write to the file, whoever made it; None inside a transaction.
+
+        For a reader that keeps something it worked out of the whole file: while
+        the mark is the same, so is what it would read. It moves with any
+        table's write, so it may change where the reader's answer would not, and
+        is never the same where it would.
+
+        `total_changes` counts this connection's rows written and
+        `data_version` moves when another connection commits; neither sees what
+        the other does. A transaction may yet be rolled back, which the count
+        does not take back, so nothing read inside one may be kept.
+        """
+        with self._lock, _host_faults():
+            if self._depth:
+                return None
+            version = self._connection.execute("PRAGMA data_version").fetchone()
+            return self._connection.total_changes, int(version[0])
+
     def after_commit(self, callback: Callable[[], None]) -> None:
         """Run `callback` once the writes made so far are committed, and not before.
 
@@ -507,7 +548,7 @@ class SqliteDurableStore:
         where, values = self._equality(table, filters or {}, as_key=False)
         clause = "" if not where else f" WHERE {where}"
         self._validate(table, [term.column for term in order_by])
-        ordering = ", ".join(self._order_term(term) for term in order_by)
+        rendered = ordering(order_by)
         # SQLite will not take OFFSET without LIMIT, and -1 is its "no limit".
         # Spelling that out beats letting a caller's offset fall on the floor.
         if limit is None and not offset:
@@ -521,7 +562,7 @@ class SqliteDurableStore:
                 f'SELECT COUNT(*) FROM "{table}"{clause}', values  # noqa: S608 -- names checked by _validate
             ).fetchone()[0]
             rows = self._connection.execute(
-                f'SELECT * FROM "{table}"{clause} ORDER BY {ordering}{window}',  # noqa: S608 -- names checked by _validate
+                f'SELECT * FROM "{table}"{clause} ORDER BY {rendered}{window}',  # noqa: S608 -- names checked by _validate
                 page_values,
             ).fetchall()
         return [dict(row) for row in rows], total
@@ -581,8 +622,8 @@ class SqliteDurableStore:
             rows = self._connection.execute(statement, tuple(values)).fetchall()
         return [dict(row) for row in rows]
 
-    def define_function(self, name: str, function: Callable[[Any], Any]) -> None:
-        """Make a one-argument Python function callable from SQL on this file.
+    def define_function(self, name: str, function: Callable[..., Any], *, arity: int = 1) -> None:
+        """Make a Python function of `arity` arguments (one by default) callable from SQL on this file.
 
         For the adapter whose statements call it, under the same reasoning as
         `select_rows`: the name and the SQL that uses it are written in one module,
@@ -592,7 +633,7 @@ class SqliteDurableStore:
         one file may each define what they call.
         """
         with self._lock:
-            self._connection.create_function(name, 1, function, deterministic=True)
+            self._connection.create_function(name, arity, function, deterministic=True)
 
     def close(self) -> None:
         """Release the underlying resources."""
@@ -759,21 +800,6 @@ class SqliteDurableStore:
                 clauses.append(f'"{column}" = ?')
                 values.append(value)
         return " AND ".join(clauses), tuple(values)
-
-    @staticmethod
-    def _order_term(term: OrderBy) -> str:
-        """Render one sort term.
-
-        Unset values sort last as `"col" IS NULL, "col"` rather than as SQLite's
-        own `NULLS LAST`, which arrived in 3.30 (2019). The expression is
-        equivalent, is composed here from an already-validated column name rather
-        than from anything a caller wrote, and cannot make the ordering depend on
-        which SQLite the host happens to ship.
-        """
-        rendered = f'"{term.column}"' + (" COLLATE NOCASE" if term.ignore_case else "") + (" DESC" if term.descending else "")
-        # The null test stays ascending whichever way the values run: false sorts
-        # before true, so the rows that have a value come first either way.
-        return f'"{term.column}" IS NULL, {rendered}' if term.nulls_last else rendered
 
     @staticmethod
     def _conflict_clause(columns: Sequence[str], pk: Sequence[str], on_conflict: ConflictPolicy) -> str:

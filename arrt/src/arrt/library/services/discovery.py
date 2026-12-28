@@ -2,10 +2,15 @@
 
 The counterpart to `catalogue.py`, and the split is the pipeline's own: the
 catalogue holds works that are already in the collection, discovery holds runs,
-proposed works, the image instances found for them, what each run spent, and the
-curator's verdicts. Both are reached the same way — a surface unpacks arguments,
+proposed works, the image instances found for them, and the curator's verdicts.
+What each run spent is the spend ledger's (`spend.py`), which runs, Ask and the
+mat all write to. The catalogue and discovery are reached the same way — a surface unpacks arguments,
 calls one method here, and formats the result — so the rules live in exactly one
 place regardless of which concern they belong to.
+
+**A work is accepted one way** (`_accepted`), whether a curator accepts it in
+review or asked to keep it as they chose it. The second is accepted by the search
+that finds it, and only where there is nothing left to judge (`_not_kept_because`).
 
 **This is where the pipeline's rules are enforced, at write time.** Two state
 machines are closed here rather than described: a run cannot leave a terminal
@@ -29,14 +34,17 @@ core keeps this logic testable without an event loop.
 import logging
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
-from datetime import MAXYEAR, MINYEAR, datetime
-from decimal import ROUND_DOWN, Decimal
-from typing import Final
+from datetime import datetime, timedelta
+from decimal import Decimal
+from enum import StrEnum
+from typing import Final, NamedTuple
 
-from arrt.counting import counted
 from arrt.library.discovery.dedup import clean_name, work_dedup_key
-from arrt.library.months import utc_month
+from arrt.library.discovery.phase_two import CONFIDENT
+from arrt.library.registry import CommonsFile
+from arrt.library.registry.pictures import is_file
 from arrt.library.services import attribution, selection
 from arrt.library.services.catalogue import CatalogueService, machine_now, new_id
 from arrt.library.services.quality import Fit, QualityProfile
@@ -46,28 +54,58 @@ from arrt.persistence.discovery import DiscoveryStore
 from arrt.persistence.discovery_records import (
     CandidateImage,
     CandidateWork,
-    CostStatus,
     DiscoveryRun,
     InitiatedBy,
+    NotKept,
     ResolutionStatus,
     ResolveRunWork,
     RunKind,
     RunStatus,
-    SpendCategory,
-    SpendRecord,
     UnresolvedReason,
     Verdict,
     WorkProvenance,
 )
-from arrt.persistence.records import AcquisitionMethod, Artist, EventKind, RightsStatus, SourceClass
+from arrt.persistence.records import AcquisitionMethod, Artist, EventKind, RecordFacts, RightsStatus, SourceClass
 from arrt.services.errors import NotFound, ServiceError
 from arrt.services.fields import relative_path, require_member, require_text
 from arrt.services.store import store_write
 
 log = logging.getLogger(__name__)
 
-#: The last month of a calendar year, where a month's end wraps into the next year.
-_DECEMBER = 12
+#: What a work asked to be kept is left waiting for when no scan of it is on
+#: record to choose, by which kind of nothing the search came back with. A result refused
+#: because its record names another work is this work not being found.
+_NOTHING_CHOSEN: Final[Mapping[UnresolvedReason | None, NotKept]] = {
+    UnresolvedReason.SIZE_UNKNOWN: NotKept.SIZE_UNKNOWN,
+    UnresolvedReason.ALL_REJECTED: NotKept.TURNED_DOWN,
+}
+
+
+class SearchedAgain(StrEnum):
+    """Why a work somebody asked to keep is searched for again, which decides how many tries it has left."""
+
+    #: A person asked again: a new wish, and the count begins again.
+    ASKED_FOR = "asked_for"
+    #: The time it was promised for has come: one of the few searches the server makes by itself.
+    DUE = "due"
+    #: The server started and its last search had ended without an answer: none of the tries promised is used.
+    AT_START = "at_start"
+
+
+#: How long after each search of a kept work that a museum could not be asked about the
+#: server searches again by itself, and so how many times it does. Ten minutes is how long
+#: a look leaves such a museum too (`UNREACHABLE_KEPT_FOR`); an outage longer than that is
+#: an evening's, and after the last it is for the person to ask.
+ASKED_AGAIN_AFTER: Final[tuple[timedelta, ...]] = (timedelta(minutes=10), timedelta(hours=1), timedelta(hours=6))
+
+#: The longest wait a museum can ask for and still be asked again by itself. Past it a
+#: page would be promising a day, and *Try again* is there.
+LONGEST_PROMISE: Final[timedelta] = timedelta(hours=12)
+
+
+def _is_left_alone(work: CandidateWork, now: datetime) -> bool:
+    """Whether a museum that could not be asked about this work asked not to be yet."""
+    return work.left_alone_until is not None and work.left_alone_until > now
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,85 +209,28 @@ class ChosenWork:
 
 
 @dataclass(frozen=True, slots=True)
-class RunCost:
-    """What a run spent on its own, and what asking for it cost altogether.
+class AskedFor:
+    """The search somebody asked for of one Wikidata item, and the proposed work it is about."""
 
-    The two differ because a re-search is its own run: `direct` is what this run
-    was billed, and `total` adds every resolve run descended from it. "What did
-    asking for Dalí cost" is the second number.
-
-    Each figure sums the rows whose cost is known; the calls whose cost is
-    unknown (`CostStatus.UNKNOWN`) are counted beside it, so a run with any
-    reads as "at least" its figure.
-    """
-
-    direct: Decimal
-    total: Decimal
-    direct_unknown: int = 0
-    total_unknown: int = 0
+    run_id: str
+    candidate_work_id: str
+    #: The library's own work it became, once it is accepted.
+    artwork_id: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class SpendTotal:
-    """What a set of spend rows says was spent, and how sure it is.
+class Proposed(NamedTuple):
+    """An undecided work an item was proposed as. In this order: of several, the greatest is the one meant."""
 
-    `cost_usd` sums the rows whose cost is known. `unknown_calls` counts the
-    rows of calls that were sent and never said what they cost: each may have
-    been billed, so with any of them the figure is a floor, never the bill.
-    """
-
-    cost_usd: Decimal
-    unknown_calls: int = 0
-
-    @classmethod
-    def of(cls, records: Iterable[SpendRecord]) -> SpendTotal:
-        known = Decimal(0)
-        unknown = 0
-        for record in records:
-            if record.cost_status is CostStatus.UNKNOWN:
-                unknown += 1
-            else:
-                known += record.cost_usd
-        return cls(cost_usd=known, unknown_calls=unknown)
-
-    @property
-    def words(self) -> str:
-        """The figure in words: "$0.42", or "at least $0.42, and 2 calls whose cost is unknown".
-
-        The figure is rounded down, so "at least" stays true of it: to the cent
-        from a dollar up, grouped by thousands as the client writes a count
-        ("$1,234.56"), and to a hundredth of a cent below, where a month of mat
-        calls lives.
-
-        **Something spent below the finest figure is never said as nothing**:
-        rounded down it would read "$0.00", the words of a
-        month with no spend, and rounded up it would name a sum nobody was
-        billed. It is "under $0.0001"; with calls whose cost is unknown, the
-        floor is "more than $0.00".
-        """
-        if 0 < self.cost_usd < _FINEST:
-            if not self.unknown_calls:
-                return f"under ${_FINEST}"
-            figure = "more than $0.00"
-        else:
-            figure = _dollars(self.cost_usd)
-            if not self.unknown_calls:
-                return figure
-            figure = f"at least {figure}"
-        return f"{figure}, and {counted(self.unknown_calls, 'call')} whose cost is unknown"
-
-
-#: The finest figure a cost is said to: a hundredth of a cent.
-_FINEST: Final[Decimal] = Decimal("0.0001")
-
-
-def _dollars(amount: Decimal) -> str:
-    """`amount` in dollars, rounded down: "$3.20", "$0.0052", "$1,234.56"."""
-    cents = amount.quantize(Decimal("0.01"), rounding=ROUND_DOWN)
-    if cents == amount or amount >= 1:
-        return f"${cents:,.2f}"
-    finer = amount.quantize(_FINEST, rounding=ROUND_DOWN).normalize()
-    return f"${cents:.2f}" if finer == cents else f"${finer:f}"
+    #: It waits on a scan the curator chose.
+    chosen: bool
+    #: A search under way may still find it, and keep it where it is asked to.
+    may_be_found: bool
+    #: It waits with a scan the curator can judge.
+    to_judge: bool
+    proposed_at: datetime
+    work_id: str
+    #: A search is under way over it, or its Get goes on for other works.
+    under_way: bool
 
 
 class DiscoveryService:
@@ -262,6 +243,7 @@ class DiscoveryService:
         profile: QualityProfile | None = None,
         *,
         precedence: selection.Precedence | None = None,
+        named_picture: Callable[[str], CommonsFile | None] = lambda _qid: None,
         now: Callable[[], datetime] = machine_now,
         mint_id: Callable[[], str] = new_id,
     ) -> None:
@@ -282,6 +264,9 @@ class DiscoveryService:
         #: The image sources' preference order, so a level tie between two
         #: sources is settled here as phase 2 settled it. None with no sources.
         self.precedence = precedence
+        #: The picture the registry names for an item, which is the one a page showed
+        #: when *Keep* was pressed, from what is kept of its answer: asks nothing.
+        self._named_picture = named_picture
 
     def get_run(self, run_id: str) -> DiscoveryRun:
         """Return one run, or refuse if there is no such id."""
@@ -472,7 +457,13 @@ class DiscoveryService:
         curator looking at a work list may simply want the run gone, and that is
         a different thing from declining it.
         """
-        return self._end_active(run_id, RunStatus.CANCELLED, doing="cancel", actual_cost_usd=actual_cost_usd)
+        with self._store.transaction():
+            ended = self._end_active(run_id, RunStatus.CANCELLED, doing="cancel", actual_cost_usd=actual_cost_usd)
+            # Cancelling takes back what was asked for, so nothing goes on promising to look again.
+            for work in self._works_of(ended):
+                if work.search_due_at is not None:
+                    store_write(self._store.update_candidate_work, replace(work, search_due_at=None))
+        return ended
 
     # -- writes: the re-search ------------------------------------------------
 
@@ -536,6 +527,7 @@ class DiscoveryService:
         works: Sequence[ChosenWork],
         initiated_by: InitiatedBy,
         destination_theme_id: str | None = None,
+        keep: bool = False,
     ) -> DiscoveryRun:
         """Begin a Get: phase 2 over works the curator chose from the registry.
 
@@ -555,6 +547,10 @@ class DiscoveryService:
         opaque reference and does not check it. The binding asked Programming
         whether the theme exists before calling this, and `destinations` is how
         Programming learns it back.
+
+        **`keep` is the curator saying "I want this one" as they choose it**, and
+        is recorded on each work: `record_resolution` then accepts what it is sure
+        of, and says why it left the rest for review.
         """
         if not works:
             raise ServiceError("A Get needs at least one work.")
@@ -584,6 +580,7 @@ class DiscoveryService:
                         work_dedup_key=work_dedup_key(title=title, artist=work.artist),
                         provenance=WorkProvenance.CHOSEN,
                         wikidata_qid=work.qid,
+                        keep=keep,
                     ),
                 )
             self._record_started(run, works=len(chosen))
@@ -599,7 +596,7 @@ class DiscoveryService:
         return dict(Counter(work.discovery_run_id for work in self._store.list_works_awaiting_verdict()))
 
     def works_awaiting_review(self) -> Sequence[CandidateWork]:
-        """Every work that found an image and awaits a verdict: the works *To review* counts, by title.
+        """Every work that found an image and awaits a verdict: the works *New arrivals* shows, by title.
 
         What Search and the Artist page mark *Waiting for review*, so a work a
         run already found is not offered for another Get.
@@ -618,15 +615,136 @@ class DiscoveryService:
         named = self._store.destinations_of_artworks(wanted)
         return {artwork_id: named.get(artwork_id) for artwork_id in wanted}
 
+    def asked_for(self, qid: str) -> AskedFor | None:
+        """The proposed work this item was asked for as, while it is still looked for or waits for the curator, or None.
+
+        What a page about the item says when somebody comes back to it: a Get
+        goes on after the page that started it is left. The run is the search
+        under way where there is one, a re-search as much as a Get. Named only by
+        its item, never by title and artist: it is said of the very work chosen.
+        """
+        proposed = self.proposals_of(qid)
+        return self.search_about(proposed[0].work_id) if proposed else None
+
+    def search_about(self, candidate_work_id: str) -> AskedFor:
+        """The search to follow a proposed work by: a re-search under way over it, or else the Get that proposed it.
+
+        In that order while both are under way: the Get has answered for this work, and
+        goes on for its others.
+        """
+        work = self.get_candidate_work(candidate_work_id)
+        run_id = self._live_coverage(work.id) or work.discovery_run_id
+        return AskedFor(run_id=run_id, candidate_work_id=work.id, artwork_id=work.artwork_id)
+
     def items_being_got(self) -> frozenset[str]:
-        """The Wikidata items a Get still under way is looking for."""
+        """The Wikidata items a Get or a re-search still under way is over, whichever proposal of the item it is for.
+
+        A re-search counts as a Get does: a work whose first search a restart cut
+        short is looked for again by one, and choosing it meanwhile must not start
+        a second.
+        """
         return frozenset(
             work.wikidata_qid
-            for run in self._store.list_runs(kind=RunKind.GET)
+            for kind in (RunKind.GET, RunKind.RESOLVE)
+            for run in self._store.list_runs(kind=kind)
             if not run.status.is_terminal
-            for work in self._store.list_candidate_works(run.id)
-            if work.wikidata_qid is not None
+            for work in self._works_of(run)
+            if work.wikidata_qid is not None and not work.verdict.is_terminal
         )
+
+    def proposals_of(self, qid: str) -> Sequence[Proposed]:
+        """`proposals_by_item`, of one item; empty where it was proposed as no such work."""
+        return self.proposals_by_item([qid]).get(qid, ())
+
+    def proposals_by_item(self, qids: Iterable[str]) -> Mapping[str, Sequence[Proposed]]:
+        """The undecided works each item was proposed as, the one it is meant as first; only the items that have any.
+
+        One a search is under way for, or one that waits for the curator. The first is what
+        a *Keep* of the item is taken of and what a page about it follows, decided here so
+        that they name the same work.
+
+        **Where an item was proposed twice**, first the one that waits on a scan the curator
+        chose; then one a search may still find and keep; then one that waits with a scan to
+        judge, which no search keeps; and of two alike the one proposed last, whichever search
+        began last. A Get goes on for its other works after it has settled one, and nothing
+        more comes of that one by itself. A re-search counts for all it covers until it ends,
+        since nothing records which of them it has answered.
+
+        Never one the curator has decided: choosing a work they turned down is them
+        reconsidering it, which begins a Get.
+
+        It is how they stand at one instant: a search that settles one and ends between two
+        reads would otherwise leave it neither looked for nor waiting.
+        """
+        with self._store.reading():
+            undecided = {
+                qid: works
+                for qid in qids
+                if (works := [work for work in self._store.list_works_of_item(qid) if not work.verdict.is_terminal])
+            }
+            waiting = {work.id for work in self.works_awaiting_review()} if undecided else frozenset()
+            stands = {qid: [self._proposal(work) for work in works] for qid, works in undecided.items()}
+        open_ones = {
+            qid: sorted((one for one in proposals if one.under_way or one.work_id in waiting), reverse=True)
+            for qid, proposals in stands.items()
+        }
+        return {qid: proposals for qid, proposals in open_ones.items() if proposals}
+
+    def _proposal(self, work: CandidateWork) -> Proposed:
+        """How a work an item was proposed as stands, inside the caller's read scope."""
+        proposed_by = self.get_run(work.discovery_run_id)
+        its_get = proposed_by.kind is RunKind.GET and not proposed_by.status.is_terminal
+        again = self._live_coverage(work.id) is not None
+        to_judge = self.is_theirs_to_judge(work)
+        images = self._store.list_candidate_images(work.id) if to_judge else ()
+        return Proposed(
+            chosen=any(image.is_selected and image.selected_by_person for image in images),
+            may_be_found=not to_judge and (again or (its_get and work.resolution_status is ResolutionStatus.PENDING)),
+            to_judge=to_judge,
+            proposed_at=proposed_by.started_at,
+            work_id=work.id,
+            under_way=again or its_get,
+        )
+
+    def kept_works_due(self) -> Mapping[str, Sequence[str]]:
+        """The kept works whose next search by itself is due now, by the Get that asked for them.
+
+        A search is begun by itself only where a page has given the time of it, so a work
+        whose search broke off with nothing told is left to the person and to the next start.
+        """
+        now = self._now()
+        return self._unsettled(lambda work: work.asked_again_at is not None and work.asked_again_at <= now)
+
+    def kept_works_at_start(self) -> Mapping[str, Sequence[str]]:
+        """The kept works a start searches for, by the Get that asked for them.
+
+        Sooner than any page says, since whoever restarts the server may have mended what
+        kept it from a museum. **Never inside the time a museum asked to be left alone
+        for**: that one waits for the time told (`kept_works_due`), or for the person.
+        """
+        now = self._now()
+        return self._unsettled(lambda work: not _is_left_alone(work, now))
+
+    def _unsettled(self, chosen: Callable[[CandidateWork], bool]) -> Mapping[str, Sequence[str]]:
+        """The works asked to be kept whose search ended without an answer and that `chosen` takes, by their Get.
+
+        A process that died, or a museum that could not be reached, ends a run
+        with its works as they were, and a work asked to be kept is still owed
+        its search. **Not one whose last search the curator cancelled**: that is
+        them taking it back, until they ask again.
+        """
+        owed: dict[str, list[str]] = {}
+        for work in self._store.list_kept_works_pending():
+            searches = self._searches_of(work)
+            ended = all(run.status.is_terminal for run in searches)
+            if ended and searches[-1].status is not RunStatus.CANCELLED and chosen(work):
+                owed.setdefault(work.discovery_run_id, []).append(work.id)
+        return owed
+
+    def _searches_of(self, work: CandidateWork) -> Sequence[DiscoveryRun]:
+        """Every run that has searched for this work, the last begun last: the one that proposed it, then its re-searches."""
+        again = (self.get_run(coverage.resolve_run_id) for coverage in self._store.list_coverage_by_work(work.id))
+        return [self.get_run(work.discovery_run_id), *sorted(again, key=lambda run: run.started_at)]
 
     def covered_works(self, resolve_run_id: str) -> Sequence[CandidateWork]:
         """Which works a resolve run is re-searching — its scope, not its provenance."""
@@ -824,7 +942,7 @@ class DiscoveryService:
         )
 
     def held_artwork_id(self, work: CandidateWork) -> str | None:
-        """The catalogue artwork this work already became, through an earlier proposal.
+        """The catalogue artwork this work already is: by its item, through an earlier proposal, or by its title and maker.
 
         **A run can propose a work the library already holds**: `propose_work`
         refuses only a suppressed work, one the curator rejected, and nothing
@@ -834,12 +952,15 @@ class DiscoveryService:
         result is the model; Arrt keeps a quieter *Accept anyway* beside it,
         for the key collisions described below.
 
-        Found by the same identity `is_work_suppressed` uses, `work_dedup_key`,
-        normalised title and artist, and it inherits that key's limits: two works
-        sharing a title and an artist ("Composition", "Untitled") read as one.
-        `re-architecture.md` § Open questions records external identity as the
-        way past that. An archived artwork still counts, since archiving is
-        reversible and the painting is still catalogued.
+        An earlier proposal is found by the same identity `is_work_suppressed`
+        uses, `work_dedup_key`, normalised title and artist, and it inherits that
+        key's limits: two works sharing a title and an artist ("Composition",
+        "Untitled") read as one. **A work that came any other way was never
+        proposed**, so the catalogue itself is asked too
+        (`CatalogueService.held_as`), which says nothing of a title that names
+        nothing. Two different items are two works, whatever they are called. An
+        archived artwork still counts, since archiving is reversible and the
+        painting is still catalogued.
         """
         # `artwork_id` alone, not also the verdict: only acceptance writes one, and
         # a work holding one under any other verdict is a state this model cannot
@@ -849,9 +970,14 @@ class DiscoveryService:
         if work.artwork_id is not None:
             return None
         for other in self._store.list_candidate_works_by_dedup_key(work.work_dedup_key):
-            if other.id != work.id and other.artwork_id is not None:
+            if other.id != work.id and other.artwork_id is not None and self._may_be(work, other.artwork_id):
                 return other.artwork_id
-        return None
+        return self._catalogue.held_as(title=work.proposed_title, artist=work.proposed_artist, qid=work.wikidata_qid)
+
+    def _may_be(self, work: CandidateWork, artwork_id: str) -> bool:
+        """Whether nothing says these are two works: two works by one artist can share a title, and two items never are one."""
+        held = self._catalogue.get_artwork(artwork_id).artwork.wikidata_qid
+        return None in (held, work.wikidata_qid) or held == work.wikidata_qid
 
     # -- writes: proposed works -----------------------------------------------
 
@@ -861,7 +987,6 @@ class DiscoveryService:
         run_id: str,
         proposed_title: str,
         rationale: str,
-        work_dedup_key: str,
         proposed_artist: str | None = None,
         reconsider: bool = False,
         source_confirmed: bool | None = None,
@@ -876,8 +1001,15 @@ class DiscoveryService:
         Suppression is refused rather than silently skipped, and `reconsider`
         exists because the rule is "unless the curator explicitly reconsiders it"
         — a decision they are allowed to revisit, but never by accident.
+
+        The work's identity (`work_dedup_key`) is derived here from the title and
+        artist as stored, never taken from the caller: the startup repair
+        re-derives every row's key from those two and rewrites one that differs,
+        so a key a caller chose would suppress until the next start and then be
+        replaced.
         """
-        key = require_text(work_dedup_key, field="work_dedup_key")
+        title = require_text(proposed_title, field="proposed_title")
+        key = work_dedup_key(title=title, artist=proposed_artist)
         with self._store.transaction():
             # Kind before status: a resolve run is never in `resolving_works`, so
             # the status refusal would reach it first and answer a question it did
@@ -897,7 +1029,7 @@ class DiscoveryService:
             work = CandidateWork(
                 id=self._mint_id(),
                 discovery_run_id=run_id,
-                proposed_title=require_text(proposed_title, field="proposed_title"),
+                proposed_title=title,
                 rationale=require_text(rationale, field="rationale"),
                 work_dedup_key=key,
                 proposed_artist=proposed_artist,
@@ -913,7 +1045,6 @@ class DiscoveryService:
         title: str,
         artist: str | None,
         rationale: str,
-        work_dedup_key: str,
         offered_for_artist: str,
         offered_artist_matched: int,
         offered_by: str,
@@ -936,8 +1067,12 @@ class DiscoveryService:
         is one phase 1 named: offering it a second time would put the same
         painting on two cards, one of them labelled as though the collection
         volunteered it, which is precisely the merge `product-brief.md` forbids.
+
+        Both are judged by the work's identity, derived here from the title and
+        artist as stored, as `propose_work` derives it.
         """
-        key = require_text(work_dedup_key, field="work_dedup_key")
+        stored_title = require_text(title, field="title")
+        key = work_dedup_key(title=stored_title, artist=artist)
         with self._store.transaction():
             kind = self.get_run(run_id).kind
             if kind is not RunKind.DISCOVERY:
@@ -961,7 +1096,7 @@ class DiscoveryService:
             work = CandidateWork(
                 id=self._mint_id(),
                 discovery_run_id=run_id,
-                proposed_title=require_text(title, field="title"),
+                proposed_title=stored_title,
                 rationale=require_text(rationale, field="rationale"),
                 work_dedup_key=key,
                 provenance=WorkProvenance.OFFERED,
@@ -978,8 +1113,14 @@ class DiscoveryService:
             store_write(self._store.add_candidate_work, work)
         return work
 
-    def set_verdict(self, candidate_work_id: str, verdict: Verdict | str, *, reason: str | None = None) -> VerdictOutcome:
+    def set_verdict(
+        self, candidate_work_id: str, verdict: Verdict | str, *, reason: str | None = None, image_id: str | None = None
+    ) -> VerdictOutcome:
         """Record the curator's decision about a work: accepted or rejected.
+
+        `image_id` is the scan to accept it on; left out, it is the one on offer. It is
+        chosen and the work accepted in one act, so until the verdict comes nothing on
+        record says that a person chose it.
 
         **`wanted` is refused here on purpose**, and the refusal names `want`,
         which is its one way in. `want` is where a scan being turned down on the
@@ -1000,6 +1141,9 @@ class DiscoveryService:
         if target is Verdict.PENDING:
             raise ServiceError("'pending' is where a work starts, not a decision. Valid verdicts are: accepted, rejected.")
 
+        if image_id is not None and target is not Verdict.ACCEPTED:
+            raise ServiceError("A scan is named only for a work being accepted. Leave image_id out to turn the work down.")
+
         # One verdict is one act: the work, the artwork it mints and the history
         # line all carry this instant.
         at = self._now()
@@ -1008,18 +1152,9 @@ class DiscoveryService:
             if work.verdict.is_terminal:
                 raise ServiceError(f"Candidate work {candidate_work_id!r} was already {work.verdict}, and that is final.")
             if target is Verdict.ACCEPTED:
-                outcome = self._accept(work, at=at)
-                self._catalogue.record_event(
-                    EventKind.ACCEPTED,
-                    work_id=outcome.work.artwork_id,
-                    run_id=work.discovery_run_id,
-                    detail={"title": work.proposed_title, "candidate_work_id": work.id},
-                    at=at,
-                )
-                # In the verdict's transaction, so a verdict and the taste it
-                # implies commit together or not at all.
-                observe_artist(self._store, work.proposed_artist, at=at, mint_id=self._mint_id)
-                return outcome
+                if image_id is not None:
+                    self._choose(image_id, of=work)
+                return self._accepted(work, at=at)
             rejected = replace(work, verdict=target, rejected_reason=reason, decided_at=at)
             store_write(self._store.update_candidate_work, rejected)
             # A turned-down candidate never became a work, so the event names it
@@ -1032,6 +1167,147 @@ class DiscoveryService:
             )
             observe_artist(self._store, work.proposed_artist, at=at, mint_id=self._mint_id)
         return VerdictOutcome(work=rejected)
+
+    def keep(self, candidate_work_id: str) -> CandidateWork:
+        """Record that the curator wants this work on sight, and accept it now if a search has already settled it.
+
+        Pressing *keep* on a work a Get is still looking for, or one waiting in To
+        review, is one more thing said about that work rather than a second work:
+        the first is accepted when its search settles, and the second at once
+        where the scan on offer is one a search would have kept. **A scan turned
+        down earlier does not hold it back here**, as it does in
+        `record_resolution`: the curator is asking now, with the scan on offer in
+        front of them. A decided work is returned as it stands.
+
+        **A scan they chose is the one it is accepted on**, whatever it shows and however
+        large it is: choosing it and keeping the work are both their acts. **Where a search
+        chose the scan on offer, it is not known to show the picture they pressed and
+        another is, that one is taken**: the press is on the picture, and says which
+        scan was meant more surely than a search that ran before scans were compared.
+
+        **Pressed while the work is being looked for again, why it waits is what the last
+        finished search made of it**, as for any work asked to be kept before that: it is
+        what stands if this one never finishes, and is written over when it does.
+
+        **Pressed once that search could not ask some museum about it**, while it goes on
+        with other works, the work is told of that as if it had been asked for before
+        (`keep_not_asked`): nothing else would come back to it.
+        """
+        at = self._now()
+        with self._store.transaction():
+            work = self.get_candidate_work(candidate_work_id)
+            if work.verdict.is_terminal:
+                return work
+            asked = replace(work, keep=True)
+            if work.resolution_status is ResolutionStatus.PENDING:
+                if work.not_asked_of and not work.keep:
+                    asked = self._told_not_asked(asked, at)
+            else:
+                held = self._store.list_candidate_images(work.id)
+                on_offer = next((image for image in held if image.is_selected and image.rejected_at is None), None)
+                if on_offer is None or not (on_offer.selected_by_person or on_offer.shows_picture):
+                    best = selection.best(held, profile=self._profile, precedence=self.precedence)
+                    on_offer = best if best is not None and best.shows_picture else on_offer
+                because = self._not_kept_because(asked, on_offer, held)
+                self._log_settled(asked, because)
+                if because is None:
+                    if on_offer is not None and not on_offer.is_selected:
+                        self._select(on_offer, by_person=False)
+                    return self._accepted(asked, at=at).work
+                asked = replace(asked, not_kept_because=because)
+            store_write(self._store.update_candidate_work, asked)
+        return asked
+
+    def keep_not_asked(
+        self, candidate_work_id: str, *, sources: Sequence[str] = (), retry_after: timedelta | None = None
+    ) -> None:
+        """Record which `sources` could not be asked about a work, and where it was asked to be kept, what is told of it.
+
+        Being unable to ask says nothing about a work, so it stays unsettled and is asked
+        again. One nobody asked to keep is told nothing, and what is recorded is there for
+        a *Keep* pressed later. A work that was promised is the exception, because its
+        curator was told it would be there: they are told that these could not be asked.
+
+        **It is searched for again by itself** at the time recorded here, a few times
+        (`ASKED_AGAIN_AFTER`), and never sooner than `retry_after`, the longest any
+        of them asked to be left alone. With no source to name there is nobody to
+        ask again, and nothing is promised; nor where the curator cancelled this
+        search while it was going on.
+        """
+        now = self._now()
+        with self._store.transaction():
+            work = self.get_candidate_work(candidate_work_id)
+            if work.verdict.is_terminal or work.resolution_status is not ResolutionStatus.PENDING:
+                return
+            until = None if retry_after is None else now + retry_after
+            work = replace(work, not_asked_of=tuple(sources), left_alone_until=until)
+            store_write(self._store.update_candidate_work, self._told_not_asked(work, now) if work.keep else work)
+
+    def _told_not_asked(self, work: CandidateWork, now: datetime) -> CandidateWork:
+        """A kept work whose search could not ask `not_asked_of`, with what its curator is told and when it is asked again."""
+        taken_back = self._searches_of(work)[-1].status is RunStatus.CANCELLED
+        due = self._next_search(work, now) if work.not_asked_of and not taken_back else None
+        told = replace(work, not_kept_because=NotKept.NOT_ASKED, search_due_at=due)
+        log.info(
+            "a museum could not be asked about a work asked to be kept",
+            extra={
+                "event": "keep.not_asked",
+                "work_title": told.proposed_title,
+                "sources": list(told.not_asked_of),
+                "asked_again_at": None if told.asked_again_at is None else told.asked_again_at.isoformat(),
+                "times_asked_again": told.times_asked_again,
+            },
+        )
+        return told
+
+    def _next_search(self, work: CandidateWork, now: datetime) -> datetime | None:
+        """When a work is searched for again by itself, or None where it has been as often as it will be."""
+        if work.times_asked_again >= len(ASKED_AGAIN_AFTER):
+            return None
+        due = max(now + ASKED_AGAIN_AFTER[work.times_asked_again], work.left_alone_until or now)
+        return due if due - now <= LONGEST_PROMISE else None
+
+    def keep_searched_again(self, candidate_work_ids: Iterable[str], *, why: SearchedAgain) -> None:
+        """Record that a new search of these works has begun, so no page goes on promising the one before it."""
+        with self._store.transaction():
+            for work_id in candidate_work_ids:
+                work = self.get_candidate_work(work_id)
+                tried = {
+                    SearchedAgain.ASKED_FOR: 0,
+                    SearchedAgain.DUE: work.times_asked_again + 1,
+                    SearchedAgain.AT_START: work.times_asked_again,
+                }[why]
+                begun = replace(work, search_due_at=None, left_alone_until=None, times_asked_again=tried)
+                if not work.keep:
+                    # Told to nobody, so it is not what a Keep pressed during this search is told.
+                    begun = replace(begun, not_asked_of=())
+                if begun != work:
+                    store_write(self._store.update_candidate_work, begun)
+
+    def promise_no_search(self) -> None:
+        """Take back every promise to search again, on a server with no source to ask any more.
+
+        The works are owed their search still, and the next start with a source makes it or
+        promises it again (`promise_those_left_alone`).
+        """
+        with self._store.transaction():
+            for work in self._store.list_kept_works_pending():
+                if work.search_due_at is not None:
+                    store_write(self._store.update_candidate_work, replace(work, search_due_at=None))
+
+    def promise_those_left_alone(self) -> None:
+        """Promise a search to each kept work a start does not make one for, once the museum's own wait is over.
+
+        For one with a time already told, that stands. One whose wait is longer than a page
+        can promise is left to the person, as it was told.
+        """
+        now = self._now()
+        with self._store.transaction():
+            for work_ids in self._unsettled(lambda work: work.search_due_at is None and _is_left_alone(work, now)).values():
+                for work_id in work_ids:
+                    work = self.get_candidate_work(work_id)
+                    if work.left_alone_until is not None and work.left_alone_until - now <= LONGEST_PROMISE:
+                        store_write(self._store.update_candidate_work, replace(work, search_due_at=work.left_alone_until))
 
     # -- reads and writes: image instances ------------------------------------
 
@@ -1054,6 +1330,19 @@ class DiscoveryService:
         self.get_candidate_work(candidate_work_id)
         return self._store.list_candidate_images(candidate_work_id)
 
+    def one_act(self) -> AbstractContextManager[None]:
+        """Everything recorded inside is written together, or none of it.
+
+        What a search makes of a work is one act: its scans and what they settle. A search
+        that dies between two of them would otherwise leave a work that holds a good scan
+        and still says that nothing was found, which no later search is owed.
+        """
+        return self._store.transaction()
+
+    def once_written(self, then: Callable[[], None]) -> None:
+        """Do this when the act under way is written, and never where it is undone; at once outside one."""
+        self._store.after_commit(then)
+
     def record_image(
         self,
         *,
@@ -1070,6 +1359,8 @@ class DiscoveryService:
         rights_status: RightsStatus | None = None,
         quality_score: float | None = None,
         selection_rationale: str | None = None,
+        facts: RecordFacts | None = None,
+        shows_picture: bool | None = None,
     ) -> CandidateImage | None:
         """Record one image instance found for a work, or decline to.
 
@@ -1089,7 +1380,8 @@ class DiscoveryService:
         stamp on the wall on nobody's authority.
 
         **A URL the work already holds returns the instance already held**, and
-        writes nothing. A rejection is a fact about the scan at that address, not
+        writes nothing but what a comparison has now said of a scan never compared
+        before. A rejection is a fact about the scan at that address, not
         about the row that happens to carry it, so a second row for the same URL
         would come back with a null `rejected_at` and be handed straight back to
         the curator who turned it down — suppression lasting only until something
@@ -1123,7 +1415,7 @@ class DiscoveryService:
                     work.proposed_title,
                     extra={"event": "image.already_held", "rejected": already.rejected_at is not None},
                 )
-                return already
+                return self._compared(already, shows_picture=shows_picture)
             image = CandidateImage(
                 id=self._mint_id(),
                 candidate_work_id=work.id,
@@ -1142,6 +1434,8 @@ class DiscoveryService:
                 ),
                 quality_score=quality_score,
                 selection_rationale=selection_rationale,
+                facts=facts,
+                shows_picture=shows_picture,
             )
             # Decided from the built row rather than from the arguments, so the
             # minimum is judged against exactly the dimensions being stored.
@@ -1151,17 +1445,38 @@ class DiscoveryService:
         return image
 
     def select_image(self, candidate_image_id: str, *, rationale: str | None = None) -> CandidateImage:
-        """Make this instance the one that represents its work, and the only one.
+        """Make this instance the one that represents its work, and the only one, because a person chose it.
+
+        What a person chooses stays on offer until they choose another, turn it down
+        or say that they want a better one (`CandidateImage.selected_by_person`).
 
         A rejected instance is refused: it is excluded from re-selection for this
         work, which is what "the curator turned this scan down" has to mean for
         the rejection to survive the next re-search.
         """
         with self._store.transaction():
-            image = self.get_candidate_image(candidate_image_id)
-            if image.rejected_at is not None:
-                raise ServiceError(f"Image {candidate_image_id!r} was rejected for this work, so it cannot be selected again.")
-            return self._select(image, rationale=rationale)
+            return self._choose(candidate_image_id, rationale=rationale)
+
+    def _choose(
+        self, candidate_image_id: str, *, of: CandidateWork | None = None, rationale: str | None = None
+    ) -> CandidateImage:
+        """A person's choice of a scan, inside the caller's transaction; `of` is the work it has to be a scan of."""
+        image = self.get_candidate_image(candidate_image_id)
+        if of is not None and image.candidate_work_id != of.id:
+            raise ServiceError(f"Image {candidate_image_id!r} is not a scan of {of.proposed_title!r}. Look at the work again.")
+        if image.rejected_at is not None:
+            raise ServiceError(f"Image {candidate_image_id!r} was rejected for this work, so it cannot be selected again.")
+        return self._select(image, by_person=True, rationale=rationale)
+
+    def record_comparison(self, candidate_image_id: str, *, shows_picture: bool) -> CandidateImage:
+        """Record whether a scan on record shows the picture its work's page showed, if nothing has said so before.
+
+        For the scans a search recorded before scans were compared. Allowed on a
+        decided work, as `repoint_preview` is: it says what a scan shows, and
+        changes nothing a curator decided.
+        """
+        with self._store.transaction():
+            return self._compared(self.get_candidate_image(candidate_image_id), shows_picture=shows_picture)
 
     def repoint_preview(self, candidate_image_id: str, path: str) -> CandidateImage:
         """Point one row's `preview_path` at where its picture is now kept.
@@ -1221,6 +1536,10 @@ class DiscoveryService:
         the curator never turned down must stay offerable to the re-search that
         looks for one. Turning a scan down is still the only way to suppress one.
 
+        **A scan they had chosen is no longer their choice**, since they now say that they
+        would accept none of these: it stays on offer as a search's would, and the
+        re-search may choose another over it.
+
         Allowed on any work not yet decided, pending or already wanted, whatever
         it holds; refused on an accepted or rejected work, whose verdict is final.
         Wanting a work already wanted, naming no scan, changes nothing.
@@ -1237,6 +1556,9 @@ class DiscoveryService:
                         "so it cannot be turned down for this one."
                     )
                 self._turn_down(image, work)
+            for held in self._store.list_candidate_images(work.id):
+                if held.is_selected and held.selected_by_person:
+                    store_write(self._store.update_candidate_image, replace(held, selected_by_person=False))
             wanted = replace(work, verdict=Verdict.WANTED)
             store_write(self._store.update_candidate_work, wanted)
         return wanted
@@ -1289,7 +1611,7 @@ class DiscoveryService:
         if not any(other.is_selected for other in survivors):
             replacement = selection.best(survivors, profile=self._profile, precedence=self.precedence)
             if replacement is not None:
-                self._select(replacement, rationale=None)
+                self._select(replacement, by_person=False)
 
     @staticmethod
     def _require_turnable(image: CandidateImage, work: CandidateWork) -> None:
@@ -1351,17 +1673,34 @@ class DiscoveryService:
         A terminal verdict is never overwritten. The curator may have accepted or
         rejected the work while the attempt was running, and only their verdict
         is authoritative; the result is then reported and not applied.
+
+        **A work the curator asked to keep is accepted here, in the same
+        transaction**, when the scan chosen is one to be sure of
+        (`_not_kept_because`), so no crash can fall between a work being found
+        and being kept. Otherwise it waits in New arrivals saying why. It waits too
+        where the curator has turned a scan of it down: they are choosing by eye,
+        and the next scan is theirs to see.
+
+        **A work that already waits for them with a scan to judge is not accepted here**
+        (`is_theirs_to_judge`), however good a scan this search found: it is offered, and
+        New arrivals may be holding their decision on another at this moment.
+
+        **A scan the curator chose stays on offer**, whatever this search found, and is
+        the one a work they asked to keep is accepted on. Wanting the work since then
+        gave the choice up (`want`).
         """
+        at = self._now()
         with self._store.transaction():
             work = self.get_candidate_work(candidate_work_id)
             held = self._store.list_candidate_images(work.id)
-            chosen = selection.best(held, profile=self._profile, precedence=self.precedence)
+            theirs = next((image for image in held if image.is_selected and image.selected_by_person), None)
+            chosen = theirs or selection.best(held, profile=self._profile, precedence=self.precedence)
             status = ResolutionStatus.RESOLVED if chosen is not None else ResolutionStatus.UNRESOLVED
             reason = None if chosen is not None else self._unresolved_reason(held, refusals)
             if work.verdict.is_terminal:
                 return ResolutionOutcome(work=work, resolution_status=status, selected=chosen, applied=False)
             if chosen is not None and not chosen.is_selected:
-                self._select(chosen, rationale=None)
+                self._select(chosen, by_person=False)
             settled = replace(
                 work,
                 resolution_status=status,
@@ -1371,7 +1710,21 @@ class DiscoveryService:
                 # found, which is what makes a dead end visible rather than a
                 # silent no-op.
                 verdict=Verdict.PENDING if chosen is not None else work.verdict,
+                not_asked_of=(),
+                search_due_at=None,
+                left_alone_until=None,
+                times_asked_again=0,
             )
+            if work.keep:
+                turned_down = theirs is None and any(image.rejected_at is not None for image in held)
+                because = NotKept.TURNED_DOWN if turned_down else self._not_kept_because(settled, chosen, held)
+                if because is None and self.is_theirs_to_judge(work):
+                    because = NotKept.LOOKED_AGAIN
+                self._log_settled(work, because)
+                if because is None:
+                    kept = self._accepted(settled, at=at).work
+                    return ResolutionOutcome(work=kept, resolution_status=status, selected=chosen, applied=True)
+                settled = replace(settled, not_kept_because=because)
             store_write(self._store.update_candidate_work, settled)
         return ResolutionOutcome(work=settled, resolution_status=status, selected=chosen, applied=True)
 
@@ -1397,159 +1750,132 @@ class DiscoveryService:
             return UnresolvedReason.BELOW_FLOOR if surviving else UnresolvedReason.ALL_REJECTED
         return max(refusals, key=lambda reason: reason.depth, default=UnresolvedReason.NOT_HELD)
 
-    # -- spend ----------------------------------------------------------------
-
-    def record_spend(
-        self,
-        *,
-        category: SpendCategory,
-        cost_usd: Decimal,
-        discovery_run_id: str | None = None,
-        artwork_id: str | None = None,
-        model_id: str | None = None,
-        input_tokens: int | None = None,
-        output_tokens: int | None = None,
-        units: int | None = None,
-        at: datetime | None = None,
-        cost_status: CostStatus = CostStatus.KNOWN,
-    ) -> SpendRecord:
-        """Record what something cost. Attribution and history — never a ceiling.
-
-        Nothing here reads the running total, and no state changes as a result of
-        writing one. The cap is a provider-side credit limit that refuses calls
-        once exhausted, and a run reaching `halted_by_budget` does so because the
-        provider said so, not because a local sum crossed a number.
-
-        The two references are alternatives rather than a hierarchy: a run's
-        spend carries `discovery_run_id`, and a work's mat carries `artwork_id`.
-
-        `cost_status` `UNKNOWN` is a call sent that never said what it cost; its
-        `cost_usd` is 0 and refused otherwise, so no sum can mistake a guess for
-        the provider's figure.
-        """
-        if cost_usd < 0:
-            raise ServiceError(f"A cost cannot be negative, got {cost_usd}.")
-        status = require_member(cost_status, enum=CostStatus, field="cost_status")
-        if status is CostStatus.UNKNOWN and cost_usd != 0:
-            raise ServiceError(
-                f"A call whose cost is unknown is recorded at $0, got {cost_usd}: its figure is what nobody was told."
-            )
-        # Every reference is checked here rather than left to the file's foreign
-        # keys: a caller gets "no discovery run with id ..." instead of a refusal
-        # phrased about a constraint they cannot see.
-        if discovery_run_id is not None:
-            self.get_run(discovery_run_id)
-        if artwork_id is not None:
-            self._catalogue.get_artwork(artwork_id)
-        record = SpendRecord(
-            id=self._mint_id(),
-            category=require_member(category, enum=SpendCategory, field="category"),
-            cost_usd=cost_usd,
-            occurred_at=at if at is not None else self._now(),
-            discovery_run_id=discovery_run_id,
-            artwork_id=artwork_id,
-            model_id=model_id,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            units=units,
-            cost_status=status,
-        )
-        store_write(self._store.add_spend_record, record)
-        if status is CostStatus.UNKNOWN:
-            # The ledger says how many; the journal says which and when, for an
-            # operator reconciling against the provider's own activity page.
-            log.warning(
-                "a paid call was sent and never said what it cost",
-                extra={
-                    "event": "spend.cost_unknown",
-                    "spend_id": record.id,
-                    "category": str(record.category),
-                    "model_id": model_id,
-                    "run_id": discovery_run_id,
-                    "artwork_id": artwork_id,
-                },
-            )
-        return record
-
-    def run_cost(self, run_id: str) -> RunCost:
-        """What this run was billed, and what it cost including every re-search under it.
-
-        A re-search is its own run so that it has a handle, a status and a cancel
-        of its own; the price of that is that "what did this intent cost" has to
-        add the chain back up, which is what `total` is.
-        """
-        self.get_run(run_id)
-        direct = self._spend_total(run_id)
-        below = [self._spend_total(child) for child in self._descendants(run_id)]
-        return RunCost(
-            direct=direct.cost_usd,
-            total=direct.cost_usd + sum((each.cost_usd for each in below), Decimal(0)),
-            direct_unknown=direct.unknown_calls,
-            total_unknown=direct.unknown_calls + sum(each.unknown_calls for each in below),
-        )
-
-    def run_summary(self, run: DiscoveryRun) -> str | None:
-        """What the run record says this run was billed, in words (`SpendTotal.words`); None while it has no figure.
-
-        The figure is the run's own (`actual_cost_usd`, written when it ends),
-        and "at least" when any of its own calls never said what it cost.
-        """
-        if run.actual_cost_usd is None:
-            return None
-        unknown = self._spend_total(run.id).unknown_calls
-        return SpendTotal(cost_usd=run.actual_cost_usd, unknown_calls=unknown).words
-
-    def searches_in_run(self, run_id: str) -> int:
-        """How many web searches this run has made.
-
-        Read from the records that *price* the searches rather than counted
-        separately, because a per-run search cap and the bill for that run must
-        not be able to disagree about how much searching happened. Web search
-        bills per call rather than per token, which is why it is its own category
-        carrying a unit count at all.
-        """
-        self.get_run(run_id)
-        return sum(
-            record.units or 0
-            for record in self._store.list_spend_records(run_id=run_id)
-            if record.category is SpendCategory.WEB_SEARCH
-        )
-
-    def spend_in_month(self, *, year: int, month: int) -> Decimal:
-        """Everything known to have been spent in one calendar month, UTC: `month_spend`'s figure."""
-        return self.month_spend(year=year, month=month).cost_usd
-
-    def month_spend(self, *, year: int, month: int) -> SpendTotal:
-        """What one calendar month, UTC, is known to have cost, and its calls whose cost is unknown.
-
-        The month is the **UTC** calendar month rather than the operator's local
-        one, because the provider's own credit limit resets at midnight UTC — a
-        report on a different boundary would disagree with the only figure that
-        can actually stop spending.
-        """
-        if not 1 <= month <= _DECEMBER:
-            raise ServiceError(f"A month is 1 to 12, got {month}.")
-        # The year is bounded too, so that the only input this method cannot
-        # phrase a refusal for stops being the one that reaches a caller as a bare
-        # stdlib ValueError through a tool boundary's "failed unexpectedly".
-        if not MINYEAR <= year < MAXYEAR:
-            raise ServiceError(f"A year is {MINYEAR} to {MAXYEAR - 1}, got {year}.")
-        since, until = utc_month(year, month)
-        return SpendTotal.of(self._store.list_spend_records(since=since, until=until))
-
-    def now(self) -> datetime:
-        """The instant by the clock this service stamps the ledger with: what "this month" is for its spend."""
-        return self._now()
-
-    def spend_ledger(self) -> Sequence[SpendRecord]:
-        """Every spend row, newest first: what `spend_history.read` groups by month.
-
-        Not windowed, because the store's contract is equality filters and a
-        household's ledger holds a few hundred rows a year (`list_spend_records`).
-        """
-        return self._store.list_spend_records()
-
     # -- internals ------------------------------------------------------------
+
+    @staticmethod
+    def is_theirs_to_judge(work: CandidateWork) -> bool:
+        """Whether an earlier search left this work in New arrivals with a scan the curator can keep it on.
+
+        Such a work has been put to them, and an answer they are giving is not on record
+        until its Undo has run out. One nothing was found for has nothing to judge, one
+        they want instead is given back to the searches.
+        """
+        has_a_scan = work.resolution_status is ResolutionStatus.RESOLVED or work.unresolved_reason is UnresolvedReason.BELOW_FLOOR
+        return work.verdict is Verdict.PENDING and has_a_scan
+
+    def _log_settled(self, work: CandidateWork, because: NotKept | None) -> None:
+        """What became of a work somebody pressed *Keep* on, whichever came last: the press, or the search.
+
+        Said once it is written, since the act it is part of may yet be undone.
+        """
+        said = "a work asked to be kept was accepted" if because is None else "a work asked to be kept waits for review"
+        extra = {"event": "keep.settled", "work_title": work.proposed_title, "not_kept_because": because}
+        self.once_written(lambda: log.info(said, extra=extra))
+
+    def _not_kept_because(
+        self, work: CandidateWork, chosen: CandidateImage | None, held: Sequence[CandidateImage]
+    ) -> NotKept | None:
+        """Why a work asked to be kept may not be accepted on this scan without its curator, or None to accept it.
+
+        **Nothing is asked of a scan the curator chose**: they looked, and what follows
+        stands in for looking.
+
+        Stricter than a curator's own Accept in the three ways nobody is looking to
+        judge: the match must be **confirmed**, title and artist both; the scan's
+        size known and at the minimum; and the scan must **show the picture they
+        pressed** (`CandidateImage.shows_picture`), since a detail of a painting is
+        confirmed by title and maker as surely as the whole. `chosen` is the best the
+        minimum allows, and a scan that shows the picture leads that ranking, so one
+        that does not means none large enough does. A scan nobody could compare
+        waits too: not knowing is not a match.
+
+        **Where the best scan that shows the picture is only too small, that is the
+        reason** (`small_copy`), whatever larger thing was found that is not it: the
+        curator can see that scan and take it. Of small scans none of which is known
+        to show the picture, it is that which is said, and not their size.
+
+        A work the catalogue already holds waits as well, whatever the scan and
+        whoever chose it: a curator may accept a second copy knowingly, and nothing
+        else may.
+        """
+        if self._already_held(work):
+            return NotKept.ALREADY_HELD
+        if chosen is not None and chosen.selected_by_person:
+            return None
+        if self.small_copy(work, held) is not None:
+            return NotKept.BELOW_MINIMUM
+        if chosen is not None:
+            return self._doubt_about(chosen)
+        best = next(iter(selection.surviving(held, precedence=self.precedence)), None)
+        if best is not None:
+            return NotKept.NOT_COMPARED if best.shows_picture is None else NotKept.ANOTHER_PICTURE
+        return _NOTHING_CHOSEN.get(work.unresolved_reason, NotKept.NOT_FOUND)
+
+    def small_copy(self, work: CandidateWork, held: Sequence[CandidateImage]) -> CandidateImage | None:
+        """The best copy of the picture pressed, where that is one below the minimum, or None.
+
+        A larger scan that nobody could compare may be the picture, so with one of those the
+        small one is not known to be the best there is.
+        """
+        surviving = selection.surviving(held, precedence=self.precedence)
+        if any(image.shows_picture is not False and not self._below_minimum(image) for image in surviving):
+            return None
+        return next(
+            (image for image in surviving if self.shows_what_was_pressed(work, url=image.url, shows_picture=image.shows_picture)),
+            None,
+        )
+
+    def shows_what_was_pressed(self, work: CandidateWork, *, url: str, shows_picture: bool | None) -> bool:
+        """Whether the scan at `url` is a copy of the picture on the work's page, for somebody who can look at it.
+
+        **The very file the page showed is one** though nothing could be compared, as where
+        the recorded size is another's: whether it shows the whole of the work is then not
+        known, so it is never taken unseen, and the person has seen it.
+        """
+        if shows_picture is not None:
+            return shows_picture
+        named = None if work.wikidata_qid is None else self._named_picture(work.wikidata_qid)
+        return named is not None and is_file(url, named)
+
+    def _doubt_about(self, chosen: CandidateImage) -> NotKept | None:
+        """Why the scan chosen is not one to take unseen, or None where it is."""
+        if chosen.confidence < CONFIDENT:
+            return NotKept.DOUBTFUL_MATCH
+        if chosen.estimated_width is None or chosen.estimated_height is None:
+            return NotKept.SIZE_UNKNOWN
+        if not chosen.shows_picture:
+            return NotKept.NOT_COMPARED if chosen.shows_picture is None else NotKept.ANOTHER_PICTURE
+        # Reachable only on a scan the curator selected in a release that did not
+        # record that they had (`selected_by_person`): no search waives the minimum.
+        return NotKept.BELOW_MINIMUM if self._below_minimum(chosen) else None
+
+    def _already_held(self, work: CandidateWork) -> bool:
+        """Whether the catalogue holds this work, as its review card would say."""
+        return self.held_artwork_id(work) is not None
+
+    def _accepted(self, work: CandidateWork, *, at: datetime) -> VerdictOutcome:
+        """Accept a work inside the caller's transaction, with the history line and the taste an acceptance carries.
+
+        The one acceptance: a curator's Accept and a work they asked to keep both
+        come through here, so the two cannot differ in what they leave behind.
+
+        **Taste learns from a kept work as from an accepted one.** What
+        `observe_artist` counts is the curator's verdict on a painting, and
+        choosing this painting to keep is that verdict, given earlier. What Arrt
+        decided for them is only which scan of it is good enough, and taste says
+        nothing of scans.
+        """
+        outcome = self._accept(work, at=at)
+        detail: dict[str, object] = {"title": work.proposed_title, "candidate_work_id": work.id}
+        if work.keep:
+            detail["kept"] = True
+        self._catalogue.record_event(
+            EventKind.ACCEPTED, work_id=outcome.work.artwork_id, run_id=work.discovery_run_id, detail=detail, at=at
+        )
+        # In the verdict's transaction, so a verdict and the taste it
+        # implies commit together or not at all.
+        observe_artist(self._store, work.proposed_artist, at=at, mint_id=self._mint_id)
+        return outcome
 
     def _accept(self, work: CandidateWork, *, at: datetime) -> VerdictOutcome:
         """Mint the artwork this candidate becomes, and promote its instances.
@@ -1621,6 +1947,9 @@ class DiscoveryService:
         if attributed.mint is not None:
             minted = self._catalogue.add_artist(name=attributed.mint)
         artist = attributed.matched if minted is None else minted
+        # What the accepted instance's own record says, and no other instance's: a
+        # museum's version of the same title is not this picture.
+        chosen = next(image for image in images if image.is_selected)
         artwork = self._catalogue.add_artwork(
             title=work.proposed_title,
             artist_id=None if artist is None else artist.id,
@@ -1650,7 +1979,20 @@ class DiscoveryService:
                 confidence=image.confidence,
                 selection_rationale=image.selection_rationale,
             )
-        accepted = replace(work, verdict=Verdict.ACCEPTED, artwork_id=artwork.id, decided_at=at)
+        if chosen.facts is not None:
+            self._catalogue.fill_work(artwork.id, chosen.facts, sources=[chosen.url], at=at)
+            if artist is not None and chosen.confidence >= CONFIDENT:
+                self._catalogue.fill_artist(artist.id, chosen.facts, at=at)
+        accepted = replace(
+            work,
+            verdict=Verdict.ACCEPTED,
+            artwork_id=artwork.id,
+            decided_at=at,
+            not_kept_because=None,
+            not_asked_of=(),
+            search_due_at=None,
+            left_alone_until=None,
+        )
         store_write(self._store.update_candidate_work, accepted)
         return VerdictOutcome(
             work=accepted,
@@ -1693,12 +2035,23 @@ class DiscoveryService:
         """
         return self._profile is not None and selection.below_minimum(image, self._profile)
 
-    def _select(self, image: CandidateImage, *, rationale: str | None) -> CandidateImage:
-        """Make one instance the selected one, standing every other one down."""
+    def _compared(self, image: CandidateImage, *, shows_picture: bool | None) -> CandidateImage:
+        """Record what a comparison said of a scan on record; what is already known of one is left as it is."""
+        if shows_picture is None or image.shows_picture is not None:
+            return image
+        compared = replace(image, shows_picture=shows_picture)
+        store_write(self._store.update_candidate_image, compared)
+        return compared
+
+    def _select(self, image: CandidateImage, *, by_person: bool, rationale: str | None = None) -> CandidateImage:
+        """Make one instance the selected one, standing every other one down. `by_person` is whose choice it is."""
         for other in self._store.list_candidate_images(image.candidate_work_id):
             if other.is_selected and other.id != image.id:
-                store_write(self._store.update_candidate_image, replace(other, is_selected=False))
-        chosen = replace(image, is_selected=True, selection_rationale=rationale or image.selection_rationale)
+                stood_down = replace(other, is_selected=False, selected_by_person=False)
+                store_write(self._store.update_candidate_image, stood_down)
+        chosen = replace(
+            image, is_selected=True, selected_by_person=by_person, selection_rationale=rationale or image.selection_rationale
+        )
         store_write(self._store.update_candidate_image, chosen)
         return chosen
 
@@ -1736,20 +2089,6 @@ class DiscoveryService:
         if run.kind is RunKind.RESOLVE:
             return [self.get_candidate_work(coverage.candidate_work_id) for coverage in self._store.list_coverage_by_run(run.id)]
         return self._store.list_candidate_works(run.id)
-
-    def _descendants(self, run_id: str) -> list[str]:
-        """Every resolve run below this one, however deep the chain goes."""
-        found: list[str] = []
-        frontier = [run_id]
-        while frontier:
-            parent = frontier.pop()
-            children = [run.id for run in self._store.list_runs(kind=RunKind.RESOLVE) if run.parent_run_id == parent]
-            found.extend(children)
-            frontier.extend(children)
-        return found
-
-    def _spend_total(self, run_id: str) -> SpendTotal:
-        return SpendTotal.of(self._store.list_spend_records(run_id=run_id))
 
     def _record_started(self, run: DiscoveryRun, *, intent: str | None = None, works: int | None = None) -> None:
         """Write the history's line for a Get beginning, inside the transaction that begins it."""

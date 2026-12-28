@@ -224,7 +224,7 @@ function titleOf(work, card) {
  * accepted work's title already opens its page. */
 function heldLink(work, card) {
   if (work.artwork_id || !card || !card.held_artwork_id) return null;
-  return link({ view: "work", id: card.held_artwork_id }, { class: "badge badge-held", text: "In your library" });
+  return link({ view: "work", id: card.held_artwork_id }, { class: "badge badge-held", text: "In your collection" });
 }
 
 /* The way from a Get to judging what it brought back, worded for what Review

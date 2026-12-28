@@ -3,7 +3,7 @@
 The wall's half of the one health model is `display_state.py`: what a wall's
 screen is doing. This is the Player's half: whether the device at the wall has
 been given a token, has reported, is reporting now, or has stopped. Settings ›
-Players, Status, the top bar and the System badge read it from the clients and
+Players, Status, the masthead and the System badge read it from the clients and
 health routes, so none of them derives a Player's state from the raw report.
 
 **The keys are the contract's** (`contract/vocabulary.json` `player_states`, from
@@ -49,7 +49,7 @@ class PlayerState(StrEnum):
 
 
 #: The states that are a step not yet taken rather than a fault: never a trouble
-#: on the top bar or the System badge. Quoted from `vocabulary.json`'s
+#: on the masthead or the System badge. Quoted from `vocabulary.json`'s
 #: `player_states` setup flags; `test_player_state.py` holds the two alike.
 SETUP: Final[frozenset[PlayerState]] = frozenset({PlayerState.NO_TOKEN, PlayerState.AWAITING_REPORT})
 
@@ -81,6 +81,11 @@ class OutputState:
     #: As the current report says, only while the output's state is `reporting`;
     #: null otherwise, because an old or unreadable report says nothing about now.
     connected: bool | None
+    #: Why the output cannot be used, as the current report says, only for a
+    #: label panel whose state is `reporting`; None otherwise, for the reason
+    #: `connected` is. A problem is no state of its own: the panel is reporting,
+    #: and this says what it reports.
+    problem: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +150,7 @@ def player_reading(
             outputs.append(OutputState(OutputKind.DISPLAY, output.name, PlayerState.REPORTING, output.connected))
             seen.add((OutputKind.DISPLAY, output.name))
         for label in reading.label_outputs:
-            outputs.append(OutputState(OutputKind.LABEL, label.name, PlayerState.REPORTING, label.connected))
+            outputs.append(OutputState(OutputKind.LABEL, label.name, PlayerState.REPORTING, label.connected, label.problem))
             seen.add((OutputKind.LABEL, label.name))
     recorded = [(OutputKind.DISPLAY, name) for name in recorded_displays] + [(OutputKind.LABEL, name) for name in recorded_labels]
     for kind, name in sorted(set(recorded) - seen, key=lambda each: (each[0] is OutputKind.LABEL, each[1])):

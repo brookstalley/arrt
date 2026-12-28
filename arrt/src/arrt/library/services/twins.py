@@ -1,4 +1,4 @@
-"""Which held work or artist a registry row is, and which registry work already waits in To review.
+"""Which held work or artist a registry row is, and which registry work already waits in New arrivals.
 
 **A registry row is its held twin wherever the stored Wikidata ID matches**
 (ruling 7 of 2026-10-01, `ia-proposal.md`). Until every held work and artist
@@ -14,7 +14,7 @@ sharing a title ("Untitled") read as one, so a held *Untitled* folds every
 registry *Untitled* by the same artist until it carries its ID.
 
 **A work waits for review** when a run found an image for it and it has no
-verdict yet, the works *To review* counts. A registry work matches one by the
+verdict yet, the works *New arrivals* shows. A registry work matches one by the
 item the work was chosen by, or, for a work proposed by name, by the same title
 and artist key. Such a work is not offered for a Get: a run has already found
 it, and a second would pay for it twice.

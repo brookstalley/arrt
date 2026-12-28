@@ -68,7 +68,7 @@ def test_spend_is_listed_under_system_beside_status(ui, two_months):
 
     system = ui.page.locator("nav.sidebar li.section[data-section='system']")
     expect(system).to_have_attribute("data-open", "")
-    expect(system.locator("ul.pages a .label")).to_have_text(["Status", "Spend"], use_inner_text=True)
+    expect(system.locator("ul.pages a .label")).to_have_text(["Status", "Spend", "Tasks", "Logs"], use_inner_text=True)
     expect(ui.page.locator("nav.sidebar a[data-view='spend'][aria-current='page']")).to_have_count(1)
 
 

@@ -121,6 +121,50 @@ def test_an_expected_failure_is_not_read_as_a_missing_dependency(tmp_path, shape
     assert "::error::" not in printed
 
 
+#: pytest-rerunfailures writes a retried test as two cases of one name: a bare one for the attempt it retried, which
+#: holds no outcome, then the final attempt's own. The suite's `tests` counts the test once (observed with
+#: pytest-rerunfailures 16.7 and `--junitxml`), which the drift jobs' `--reruns 1` produces.
+RETRIED_ATTEMPT = '<testcase classname="tests.live.test_a" name="test_it_still_holds"/>'
+FAILED_FINAL = (
+    '<testcase classname="tests.live.test_a" name="test_it_still_holds">'
+    '<failure message="httpx.ConnectTimeout: timed out">E   httpx.ConnectTimeout: timed out</failure>'
+    "</testcase>"
+)
+
+
+@SHAPES
+def test_a_probe_that_was_retried_and_passed_counts_as_a_probe_that_ran(tmp_path, shape, capsys):
+    """The retried attempt is a bare case, which is not a skip and not a missing run."""
+    guard = _load()
+    report = _report(tmp_path, shape.format(tests=1, skipped=0, cases=RETRIED_ATTEMPT + PASSING_CASE))
+
+    assert guard.main(report) == 0
+    assert "::error::" not in capsys.readouterr().out
+
+
+@SHAPES
+def test_a_probe_that_was_retried_and_then_skipped_still_fails_the_job_by_name(tmp_path, shape, capsys):
+    """A retry does not turn a skip into a pass: the bare attempt beside it must not hide the final attempt's skip.
+
+    Re-break: have the guard pass over a skipped case whose name was seen earlier in the report and this fails.
+    """
+    guard = _load()
+    report = _report(tmp_path, shape.format(tests=1, skipped=1, cases=RETRIED_ATTEMPT + SKIPPED_CASE))
+
+    assert guard.main(report) == 1
+    assert "skipped in CI: tests.live.test_a::test_it_still_holds" in capsys.readouterr().out
+
+
+@SHAPES
+def test_a_probe_that_was_retried_and_failed_again_is_ran_and_left_to_the_judge(tmp_path, shape, capsys):
+    """Whether a red probe fails the job is `judge_drift_probes.py`'s, this guard's is whether anything ran."""
+    guard = _load()
+    report = _report(tmp_path, shape.format(tests=1, skipped=0, cases=RETRIED_ATTEMPT + FAILED_FINAL))
+
+    assert guard.main(report) == 0
+    assert "ran 1" in capsys.readouterr().out
+
+
 @SHAPES
 def test_a_real_skip_beside_an_expected_failure_still_fails_the_job(tmp_path, shape, capsys):
     """The distinction must not become a hole: one xfail cannot cover for a skip.

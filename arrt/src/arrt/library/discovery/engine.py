@@ -99,6 +99,23 @@ class ProposedWork:
 
 
 @dataclass(frozen=True, slots=True)
+class GalleryTarget:
+    """An artist at a gallery, as phase 1 names one: a cited page of the artist's works whose excerpt named none.
+
+    **Not a work, and no title is invented for it.** A search can cite a
+    gallery's page for an artist and be given nothing of it but a cookie
+    banner, and a model told to name only works a source confirms then names
+    none. This says where they are instead: the run asks the plugin that claims
+    the page what it lists there, and the works are the holder's, by the
+    holder's titles. `page_url` is the model's word for which citation it means,
+    so the run keeps a target only when its page is one the search cited.
+    """
+
+    artist: str
+    page_url: str
+
+
+@dataclass(frozen=True, slots=True)
 class EngineSpend:
     """One charge the engine incurred, in the provider's own terms.
 
@@ -138,6 +155,8 @@ class WorkList:
     #: hands them to the finders (`ImageQuery.pages`), and an address nobody served
     #: has no business reaching one.
     citations: Sequence[str] = ()
+    #: Artists at galleries whose cited page named no works, in the engine's order (`GalleryTarget`).
+    galleries: Sequence[GalleryTarget] = ()
 
     @property
     def searches_used(self) -> int:

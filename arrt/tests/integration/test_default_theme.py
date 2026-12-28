@@ -57,7 +57,7 @@ def themes(services, seeded_service):
 @pytest.fixture
 def reviewable(propose, add_image):
     def _reviewable(title: str):
-        work = propose(title, dedup_key=title.lower(), proposed_artist="Salvador Dalí")
+        work = propose(title, proposed_artist="Salvador Dalí")
         add_image(work, url=f"https://artic.edu/{title.lower().replace(' ', '-')}", confidence=0.9)
         return work
 

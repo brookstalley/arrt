@@ -71,9 +71,10 @@ import logging
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Final
+from datetime import timedelta
+from typing import Final, Literal
 
-from arrt.library.discovery.dedup import artist_key, title_key
+from arrt.library.discovery.dedup import artist_key, credited_makers, same_tokens_reordered, title_key
 from arrt.library.discovery.images import FoundImage, FoundPage, ImageQuery
 from arrt.library.discovery.pool import ImageSourcePool, SourcesNotAsked
 from arrt.library.registry import Registry, RegistryUnavailable
@@ -95,10 +96,22 @@ CONFIDENT: Final[float] = 0.95
 #: when that ambiguity is unresolvable here.
 TITLE_ONLY: Final[float] = 0.75
 
+#: Confidence when the titles match and the record names the requested artist
+#: with the name's tokens in another order ("Funasaka Yoshisuke" for "Yoshisuke
+#: Funasaka"). Below an exact name, and level with a title alone: two painters
+#: can be token-anagrams of each other ("Wang Li", "Li Wang"), so an exact match
+#: from another record always outranks this one.
+REORDERED_NAME: Final[float] = 0.75
+
 #: Confidence when the titles match and the *provider* names no artist. Lower
 #: still: the request was specific and the record cannot confirm the half that
-#: would have settled it.
+#: would have settled it. A record naming the culture that was asked for in the
+#: maker's place is not this case: it confirms that half, and is `CONFIDENT`.
 UNATTRIBUTED_RECORD: Final[float] = 0.6
+
+#: What a request writes after a people's name that the holder does not: "Moche
+#: culture" asks for the works a record attributes to "Moche".
+_CULTURE_WORD: Final[str] = "culture"
 
 #: How much of `quality_score` is resolution rather than rights. Rights are a
 #: component of quality in the data model and a genuine provenance signal — an
@@ -125,6 +138,11 @@ _BAND_BASE: Final[dict[Fit, float]] = {
 }
 
 _BAND_WIDTH: Final[float] = 1 / 2
+
+#: How two named artists agreed: the record's name is the asked one, the asked
+#: artist is one of the makers the record's credit names, or one of those names
+#: holds the asked name's tokens in another order.
+Agreement = Literal["name", "maker", "reordered"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,6 +229,8 @@ class PhaseTwoEngine:
         leaves the work in doubt as one that could not be asked does: the work is
         settled without it only by an instance that meets the minimum, and is
         otherwise searched again, when the record makes its next pass wait for it.
+        **What was found below the minimum goes with the failure** (`FoundTooSmall`):
+        somebody waiting for the work can be shown it meanwhile.
 
         `work_id` is the candidate work's, which the pool records the search under.
         """
@@ -228,10 +248,12 @@ class PhaseTwoEngine:
         in_doubt = (*answer.unreachable, *answer.owed)
         if in_doubt and all(entry.below_minimum for entry in judged):
             # By the museum, not the plugin id: the sentence reaches a curator.
-            raise SourcesNotAsked(
+            raise FoundTooSmall(
                 f"{_doubt(answer.unreachable, answer.owed, self.museum)}, and no other source has an image of "
                 f"{query.title!r} that meets the quality minimum.",
                 sources=in_doubt,
+                retry_after=answer.retry_after,
+                instances=judged,
             )
         log.info(
             "judged a work's instances",
@@ -307,11 +329,30 @@ class PhaseTwoEngine:
                 },
             )
         confidence = _confidence(query, found)
+        by_culture = _by_culture(query.artist, found)
+        agreement = _agreement(query.artist, found.artist) if confidence is not None else None
         renamed = False
-        if confidence is None:
-            # `_confidence` answers None only when both name an artist and the two disagree.
+        # `_confidence` answers None only when both name an artist and the two
+        # disagree. A reordered name is asked about as well: where Wikidata
+        # records both orders as the item's creator's names, the item vouches for
+        # it and it is kept at full confidence rather than below an exact name.
+        if confidence is None or agreement == "reordered":
             unnamed = _renaming(link, found, asked=query.artist or "", holds=found.artist or "")
-            if unnamed is not None:
+            if unnamed is None:
+                confidence, renamed, agreement = CONFIDENT, True, None
+                log.info(
+                    "keeping a result whose artist is named differently, "
+                    "because Wikidata records both names for the work's creator",
+                    extra={
+                        "event": "phase_two.renamed",
+                        "work_title": query.title,
+                        "work_artist": query.artist,
+                        "found_artist": found.artist,
+                        "found_url": found.url,
+                        "qid": query.qid,
+                    },
+                )
+            elif confidence is None:
                 log.info(
                     "discarding a result identified by its title or its page, whose artist does not match",
                     extra={
@@ -326,18 +367,6 @@ class PhaseTwoEngine:
                     },
                 )
                 return UnresolvedReason.IDENTITY_REFUSED
-            confidence, renamed = CONFIDENT, True
-            log.info(
-                "keeping a result whose artist is named differently, because Wikidata records both names for the work's creator",
-                extra={
-                    "event": "phase_two.renamed",
-                    "work_title": query.title,
-                    "work_artist": query.artist,
-                    "found_artist": found.artist,
-                    "found_url": found.url,
-                    "qid": query.qid,
-                },
-            )
         if found.estimated_width is None or found.estimated_height is None:
             # An instance whose size is unknown cannot be judged against the
             # minimum, and one recorded anyway is indistinguishable from one
@@ -362,10 +391,30 @@ class PhaseTwoEngine:
             confidence=confidence,
             quality_score=quality,
             rationale=_rationale(
-                found, self.museum(found.provider), confidence=confidence, fit=fit, linked=linked, renamed=renamed
+                found,
+                self.museum(found.provider),
+                confidence=confidence,
+                fit=fit,
+                linked=linked,
+                renamed=renamed,
+                agreement=agreement,
+                by_culture=by_culture,
             ),
             fit=fit,
         )
+
+
+class FoundTooSmall(SourcesNotAsked):
+    """A source of images could not be asked, and what the others hold is all below the minimum, or nothing.
+
+    `instances` is what they hold, judged and best first.
+    """
+
+    def __init__(
+        self, message: str, *, sources: Sequence[str], retry_after: timedelta | None, instances: Sequence[JudgedImage]
+    ) -> None:
+        super().__init__(message, sources=sources, retry_after=retry_after)
+        self.instances: tuple[JudgedImage, ...] = tuple(instances)
 
 
 class WikidataLink:
@@ -436,7 +485,10 @@ class WikidataLink:
 
         Compared under `artist_key`, so the names agree as the rest of the
         identity check's names do: case, accents and punctuation aside, and in
-        order. `names_unavailable` when Wikidata could not be asked;
+        order. The holder's name is tried whole and as each maker its credit
+        names (`credited_makers`), so "R. Havell after John James Audubon" is
+        Robert Havell's when Wikidata records "R. Havell" for him, and never
+        Audubon's. `names_unavailable` when Wikidata could not be asked;
         `not_a_creators_name` when it answered and no one creator carries both.
         """
         if self._registry is None:
@@ -463,8 +515,9 @@ class WikidataLink:
                     self._names_unavailable = True
                     self._names = ()
             names, unavailable = self._names, self._names_unavailable
-        asked_key, held_key = artist_key(asked), artist_key(holds)
-        if asked_key and held_key and any(asked_key in keys and held_key in keys for keys in names):
+        asked_key = artist_key(asked)
+        held_keys = {key for key in (artist_key(holds), *credited_makers(holds)) if key}
+        if asked_key and any(asked_key in keys and not held_keys.isdisjoint(keys) for keys in names):
             return None
         return "names_unavailable" if unavailable else "not_a_creators_name"
 
@@ -511,7 +564,8 @@ def _confidence(query: ImageQuery, found: FoundImage) -> float | None:
     work's Wikidata item records — the caller checks that first so it can tell a
     title nobody holds apart from a title held under another name, which are
     different facts about the collection. So the `None`
-    here means exactly one thing: the two names disagree.
+    here means exactly one thing: the two names disagree, and not merely by the
+    word "culture" after a people's name.
 
     `None` is deliberately not a low score. A near-match kept at low confidence
     is still selected the moment nothing better exists, which is exactly the
@@ -521,10 +575,74 @@ def _confidence(query: ImageQuery, found: FoundImage) -> float | None:
     asked = artist_key(query.artist) if query.artist else ""
     holds = artist_key(found.artist) if found.artist else ""
     if asked and holds:
-        return CONFIDENT if asked == holds else None
+        agreement = _agreement(query.artist, found.artist)
+        if agreement is None:
+            return CONFIDENT if _by_culture(query.artist, found) else None
+        return REORDERED_NAME if agreement == "reordered" else CONFIDENT
     if not asked:
         return TITLE_ONLY
-    return UNATTRIBUTED_RECORD
+    return CONFIDENT if _by_culture(query.artist, found) else UNATTRIBUTED_RECORD
+
+
+def _by_culture(asked: str | None, found: FoundImage) -> bool:
+    """Whether the record attributes the work to the culture that was asked for, where the names differ only by that word.
+
+    A holder writes a people in the maker's place one of two ways: as the
+    record's maker, when it keeps the culture as an agent (the Art Institute's
+    "Moche"), or, naming no maker, as the line it prints there (`culture`).
+    Either is compared with what was asked.
+
+    **Keyed as an artist is, less a trailing "culture" on either side**, so
+    "Moche culture" asked is "Moche" recorded. Nothing looser: "Japanese" asked
+    is not "Japan" recorded, and "Inca culture" is not "Moche". A maker whose
+    name already agrees as written is not this case, and a culture printed
+    beside a named maker is never read: the maker is what was compared.
+    """
+    recorded = found.artist or found.culture
+    if not asked or not recorded:
+        return False
+    if found.artist and _agreement(asked, found.artist) is not None:
+        return False
+    asked_key = _culture_key(asked)
+    return bool(asked_key) and asked_key == _culture_key(recorded)
+
+
+def _culture_key(name: str) -> str:
+    """A people's name as `artist_key` keys it, with the word "culture" after it dropped."""
+    tokens = artist_key(name).split()
+    if len(tokens) > 1 and tokens[-1] == _CULTURE_WORD:
+        tokens = tokens[:-1]
+    return " ".join(tokens)
+
+
+def _agreement(asked: str | None, holds: str | None) -> Agreement | None:
+    """How the asked artist and the record's agree, or `None` when they do not or either is unnamed.
+
+    **By the name, or as one of the makers the record credits.** NGA writes
+    "Robert Havell after John James Audubon" for a print the Library holds as
+    Robert Havell's, and "Willem de Passe and Magdalena de Passe" for a plate
+    both made. The holder names the asked artist outright, so no alias is
+    involved, and this holds on a title match as on the item's page. For "X
+    after Y" only X is a maker: a record "after" the asked artist is a copy, and
+    stays refused (`credited_makers`).
+
+    **Or by the same tokens in another order**, which `_confidence` keeps below
+    an exact name: the Art Institute writes "Funasaka Yoshisuke" for the
+    Library's "Yoshisuke Funasaka", and two painters can be token-anagrams. The
+    stored key stays ordered (`work_dedup_key`).
+    """
+    asked_key = artist_key(asked) if asked else ""
+    if not asked_key or not holds:
+        return None
+    whole = artist_key(holds)
+    makers = credited_makers(holds)
+    if asked_key == whole:
+        return "name"
+    if asked_key in makers:
+        return "maker"
+    if any(same_tokens_reordered(asked_key, held) for held in (whole, *makers)):
+        return "reordered"
+    return None
 
 
 def _quality(fit: Fit, rights: RightsStatus | None, *, long_edge: int, profile: QualityProfile) -> float:
@@ -566,7 +684,15 @@ def _within_band(fit: Fit, *, long_edge: int, profile: QualityProfile) -> float:
 
 
 def _rationale(
-    found: FoundImage, museum: str, *, confidence: float, fit: Fit, linked: bool = False, renamed: bool = False
+    found: FoundImage,
+    museum: str,
+    *,
+    confidence: float,
+    fit: Fit,
+    linked: bool = False,
+    renamed: bool = False,
+    agreement: Agreement | None = None,
+    by_culture: bool = False,
 ) -> str:
     """Why this instance was chosen, in the words a curator asking gets back.
 
@@ -580,36 +706,78 @@ def _rationale(
     holds none. The verdict's consequence is still said in words. A sentence
     already stored is a record of what the run said and is left as written;
     this governs runs from now on.
+
+    **It says what was compared.** For a museum's record, the record's title
+    and maker. For an image whose title and artist are the registry item's
+    (`from_registry`), the item's, and it says no museum record was compared:
+    a Commons file stands for the work because Wikidata or Commons ties it to
+    the item, which is a weaker promise than a museum's catalogue.
     """
-    holder = f"{museum} holds this as {found.title!r}"
-    holder += f" by {found.artist}" if found.artist else ", with no artist recorded"
-    if renamed:
-        # The artist's name differs too, so the sentence says what made it the
-        # requested artist: a curator reading another name on the card needs it.
-        title = "a different title" if linked else "matching the requested title"
-        identity = (
-            f"{title}, on the page the work's Wikidata item records, by the requested artist "
-            "under another name Wikidata records for them"
-        )
-    elif linked:
-        # The title differs, so the sentence says what identified it instead:
-        # a curator reading another title on the card needs the reason it is here.
-        identity = "a different title, on the page the work's Wikidata item records"
-        if confidence >= CONFIDENT:
-            identity += ", by the requested artist"
-        elif confidence >= TITLE_ONLY:
-            identity += "; the request named no artist"
-        else:
-            identity += "; the record names no artist to confirm it"
-    elif confidence >= CONFIDENT:
-        identity = "matching the requested title and artist"
-    elif confidence >= TITLE_ONLY:
-        identity = "matching the requested title; the request named no artist"
-    else:
-        identity = "matching the requested title; the record names no artist to confirm it"
+    identity = _identity(found, confidence=confidence, linked=linked, renamed=renamed, agreement=agreement, by_culture=by_culture)
+    if found.from_registry:
+        identity += f"; {museum} holds the picture for that item, and no museum record was compared"
     size = f"It is {found.estimated_width:,} × {found.estimated_height:,} px"
     if fit is Fit.BELOW_MINIMUM:
         size += ", below the quality minimum, so it is offered but not selected automatically"
     else:
         size += ", which meets the quality minimum"
-    return f"{holder}, {identity}. {size}."
+    return f"{_holder(found, museum)}, {identity}. {size}."
+
+
+def _holder(found: FoundImage, museum: str) -> str:
+    """Whose words the title and maker are: the museum's record, or the registry item's."""
+    if found.from_registry:
+        holder = f"Wikidata's item for this work is {found.title!r}"
+        return holder + (f" by {found.artist}" if found.artist else ", with no creator recorded")
+    holder = f"{museum} holds this as {found.title!r}"
+    if found.artist:
+        return holder + f" by {found.artist}"
+    if found.culture:
+        return holder + f", and records it as {found.culture}, with no named maker"
+    return holder + ", with no artist recorded"
+
+
+def _identity(
+    found: FoundImage,
+    *,
+    confidence: float,
+    linked: bool,
+    renamed: bool,
+    agreement: Agreement | None,
+    by_culture: bool,
+) -> str:
+    """How the identity was established: the title or the item's page, and what confirmed the artist."""
+    if agreement in ("maker", "reordered"):
+        # The card shows the holder's name as written, which is not the
+        # requested artist's, so the sentence says what made it theirs.
+        title = "a different title, on the page the work's Wikidata item records" if linked else "matching the requested title"
+        crediting = "the item credits" if found.from_registry else "the museum credits"
+        artist = f"among the makers {crediting}" if agreement == "maker" else "with the name written in another order"
+        return f"{title}, by the requested artist {artist}"
+    if renamed:
+        # The artist's name differs too, so the sentence says what made it the
+        # requested artist: a curator reading another name on the card needs it.
+        title = "a different title" if linked else "matching the requested title"
+        return (
+            f"{title}, on the page the work's Wikidata item records, by the requested artist "
+            "under another name Wikidata records for them"
+        )
+    if linked:
+        # The title differs, so the sentence says what identified it instead:
+        # a curator reading another title on the card needs the reason it is here.
+        return "a different title, on the page the work's Wikidata item records" + _confirmed(
+            found, confidence=confidence, by_culture=by_culture, linked=True
+        )
+    return "matching the requested title" + _confirmed(found, confidence=confidence, by_culture=by_culture, linked=False)
+
+
+def _confirmed(found: FoundImage, *, confidence: float, by_culture: bool, linked: bool) -> str:
+    """What the record confirmed beside the title: the artist, the culture, or why neither."""
+    if by_culture:
+        return ", of the requested culture" if linked else " and culture"
+    if confidence >= CONFIDENT:
+        return ", by the requested artist" if linked else " and artist"
+    if confidence >= TITLE_ONLY:
+        return "; the request named no artist"
+    record = "the item" if found.from_registry else "the record"
+    return f"; {record} names no artist to confirm it"

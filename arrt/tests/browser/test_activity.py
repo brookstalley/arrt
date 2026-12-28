@@ -77,7 +77,7 @@ def test_an_empty_queue_says_so_and_offers_add_new(ui):
 def test_add_new_no_longer_lists_the_searches(ui):
     """They moved to Activity; a second copy on Ask would be two lists of one thing."""
     ui.serve("**/api/runs", EVERY_KIND)
-    ui.open("#discover")
+    ui.open("#ask")
     ui.page.wait_for_selector("#view h1:text-is('Ask')")
 
     # The runs are asked for once the page is up: settled is where their absence means something.

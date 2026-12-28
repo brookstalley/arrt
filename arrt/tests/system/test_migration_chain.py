@@ -23,7 +23,7 @@ from arrt.persistence import backup
 from arrt.persistence.catalogue import WorkQuery
 from arrt.persistence.discovery_records import Verdict
 from arrt.persistence.file import open_configured_catalogue, this_release
-from arrt.persistence.records import ArtworkStatus, RenditionKind, Wall
+from arrt.persistence.records import ArtworkStatus, FailureKind, QueuedAcquisition, RenditionKind, Wall
 from arrt.persistence.sqlite import SqliteCatalogue
 from arrt.persistence.sqlite_discovery import SqliteDiscovery
 
@@ -172,6 +172,16 @@ def _the_discovery_kept(discovery):
     assert {record.id for record in discovery.list_spend_records()} == {"spend-discovery", "spend-conversation"}
 
 
+def _the_queue_records_a_failure_s_kind(catalogue):
+    """The queue's table is widened to what today's release records of a failure: its kind."""
+    catalogue.set_queued_acquisition(
+        QueuedAcquisition(artwork_id="work-automat", failures=1, detail="reset", failure_kind=FailureKind.UNREACHABLE)
+    )
+    queued = catalogue.get_queued_acquisition("work-automat")
+    assert queued is not None, "the queue row was not written"
+    assert queued.failure_kind is FailureKind.UNREACHABLE
+
+
 def test_a_catalogue_a_past_release_left_opens_on_today_s_shape_holding_the_household(tmp_path, load_release, release):
     path, settings = _open(load_release, tmp_path, release)
 
@@ -197,7 +207,7 @@ def test_a_catalogue_a_past_release_left_opens_on_today_s_shape_holding_the_hous
         assert original.content_hash == "hash-nighthawks"
         assert [source.url for source in catalogue.list_sources("work-sunday")] == ["https://museum.example/work-sunday"]
         assert [mat.hex_rgb for mat in catalogue.list_mat_colors("work-nighthawks")] == ["#27285b"]
-        assert [facet.value for facet in catalogue.list_facets("work-nighthawks")] == ["diner"]
+        assert [facet.value for facet in catalogue.list_facet_rows("work-nighthawks")] == ["diner"]
         # The canvas a server once matted is forgotten; the thumbnail stays.
         kinds = {rendition.kind for rendition in catalogue.list_renditions("work-nighthawks")}
         assert RenditionKind.THUMBNAIL in kinds
@@ -217,17 +227,10 @@ def test_a_catalogue_a_past_release_left_opens_on_today_s_shape_holding_the_hous
         assert held("Mornings") == [(1, "work-sunday")]
         assert len(held("All works")) == 4
 
-        # The walls, what hangs on each, and how the main wall plays.
-        walls = {wall.id: wall for wall in catalogue.list_walls()}
-        assert {wall.name for wall in walls.values()} == {"The wall", "Study"}
-        hung = {assignment.wall_id: assignment.theme_id for assignment in catalogue.list_assignments()}
-        assert hung == {"wall-main": themes["Late night"].id, "wall-study": themes["All works"].id}
-        assert (walls["wall-main"].rotation_interval_seconds, walls["wall-main"].shuffle) == (600, True)
-        # Mornings hung nowhere, so its twenty minutes had no wall to go to.
-        assert (walls["wall-study"].rotation_interval_seconds, walls["wall-study"].shuffle) == (None, None)
-
+        walls = _the_walls_kept(catalogue, themes)
         _the_hall_s_player_kept(catalogue, walls["wall-main"])
         _the_discovery_kept(discovery)
+        _the_queue_records_a_failure_s_kind(catalogue)
     finally:
         store.close()
 
@@ -236,11 +239,32 @@ def test_a_catalogue_a_past_release_left_opens_on_today_s_shape_holding_the_hous
         assert _retired_in(connection) == []
         assert connection.execute("SELECT COUNT(*) FROM default_theme_offers").fetchone()[0] == 4
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 0, "the migration mark was left on"
+        _the_dark_hours_widened_onto(connection)
         assert connection.execute("SELECT release, migrations_completed FROM catalogue_opened").fetchall() == [
             (this_release(), 1)
         ]
     finally:
         connection.close()
+
+
+def _the_walls_kept(catalogue, themes):
+    """The walls, what hangs on each, and how each plays; returned by id."""
+    walls = {wall.id: wall for wall in catalogue.list_walls()}
+    assert {wall.name for wall in walls.values()} == {"The wall", "Study"}
+    hung = {assignment.wall_id: assignment.theme_id for assignment in catalogue.list_assignments()}
+    assert hung == {"wall-main": themes["Late night"].id, "wall-study": themes["All works"].id}
+    assert (walls["wall-main"].rotation_interval_seconds, walls["wall-main"].shuffle) == (600, True)
+    # Mornings hung nowhere, so its twenty minutes had no wall to go to.
+    assert (walls["wall-study"].rotation_interval_seconds, walls["wall-study"].shuffle) == (None, None)
+    # No release before dark hours had them, so every wall is lit all day.
+    assert {(wall.dark_from, wall.dark_until) for wall in walls.values()} == {(None, None)}
+    return walls
+
+
+def _the_dark_hours_widened_onto(connection):
+    """The two columns are added by widening, with no migration step: the file holds them once opened."""
+    walls_columns = {row[1] for row in connection.execute("PRAGMA table_info(walls)")}
+    assert {"dark_from", "dark_until"} <= walls_columns, "the dark hours were not widened onto the file"
 
 
 def test_a_release_whose_file_loses_something_leaves_the_copy_the_rollback_restores_and_no_other(tmp_path, load_release, release):

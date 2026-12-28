@@ -17,10 +17,13 @@ master must not look like a card whose work is small.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 
 from arrt.library.acquisition.queue import AcquisitionState
-from arrt.library.services.catalogue import ArtworkDetail, CatalogueService, FacetGroup, RenditionView
+from arrt.library.dates import stated_date
+from arrt.library.dimensions import PictureSize, picture_size
+from arrt.library.services.catalogue import ArtworkDetail, CardFacts, CatalogueService, FacetGroup, RenditionView
 from arrt.library.services.quality import Fit, QualityProfile
 from arrt.library.services.thumbnails import ThumbnailService, ThumbnailUnavailable
 from arrt.persistence.records import MatColor, Original, Source, WorkFacet
@@ -54,6 +57,16 @@ class WorkSurvey:
     fit: Fit | None
     fit_note: str | None
     image: ImageAvailability
+    #: The first year the date states, negative before the common era; None when it states none (`dates.py`).
+    year: int | None
+    #: The work's own height and width, None when its dimensions do not surely say them (`dimensions.picture_size`).
+    size: PictureSize | None
+    #: The colours it is made of, in words, the most present first.
+    palette: Sequence[str]
+    #: `#rrggbb` of the mat in force, None while none is chosen.
+    mat_hex: str | None
+    #: The held picture's width and height in pixels, None while there is none.
+    pixels: tuple[int, int] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +141,7 @@ class SurveyService:
         sort: str | None = None,
         artist_id: str | None = None,
         within: Sequence[str] | frozenset[str] | None = None,
+        last_shown: Mapping[str, datetime] | None = None,
     ) -> WorkSurveyPage:
         """A page of works, each with its fit verdict and its image state.
 
@@ -138,10 +152,18 @@ class SurveyService:
         service layer exists to prevent.
         """
         listing = self._catalogue.list_artworks(
-            status=status, q=q, facets=facets, limit=limit, offset=offset, sort=sort, artist_id=artist_id, within=within
+            status=status,
+            q=q,
+            facets=facets,
+            limit=limit,
+            offset=offset,
+            sort=sort,
+            artist_id=artist_id,
+            within=within,
+            last_shown=last_shown,
         )
         return WorkSurveyPage(
-            entries=[self._survey(entry) for entry in listing.entries],
+            entries=self._surveys(listing.entries),
             total=listing.total,
             limit=listing.limit,
             offset=listing.offset,
@@ -182,13 +204,13 @@ class SurveyService:
         what order", which is exactly the divergence a surface must not
         introduce.
         """
-        return [self._survey(detail) for detail in self._catalogue.resolve_details(artwork_ids)]
+        return self._surveys(self._catalogue.resolve_details(artwork_ids))
 
     def get_work(self, artwork_id: str) -> WorkDossier:
         """One work with everything a detail view shows."""
         detail = self._catalogue.get_artwork(artwork_id)
         return WorkDossier(
-            survey=self._survey(detail),
+            survey=self._surveys([detail])[0],
             original=self._catalogue.get_original(artwork_id),
             sources=self._catalogue.list_sources(artwork_id),
             renditions=self._catalogue.list_renditions(artwork_id),
@@ -197,13 +219,16 @@ class SurveyService:
             acquisition=self._acquisition.state_of([artwork_id]).get(artwork_id),
         )
 
-    def _survey(self, detail: ArtworkDetail) -> WorkSurvey:
-        artwork_id = detail.artwork.id
-        original = self._catalogue.get_original(artwork_id)
-        fit = None if original is None else self._catalogue.fit(artwork_id, profile=self._profile)
-        fit_note = None if original is not None else "It has no picture yet, so its size is unknown."
+    def _surveys(self, details: Sequence[ArtworkDetail]) -> list[WorkSurvey]:
+        """These works as cards, from a fixed number of store reads however many there are."""
+        facts = self._catalogue.card_facts([detail.artwork.id for detail in details])
+        return [self._survey(detail, facts[detail.artwork.id]) for detail in details]
+
+    def _survey(self, detail: ArtworkDetail, facts: CardFacts) -> WorkSurvey:
+        original = facts.original
+        pixels = None if original is None else (original.width, original.height)
         try:
-            self._thumbnails.source_for(artwork_id)
+            self._thumbnails.source_in(original)
         except ThumbnailUnavailable as absent:
             # The type exists for this: "there is no image yet" is an ordinary
             # state of a catalogue mid-acquisition, and its message is written to
@@ -211,4 +236,15 @@ class SurveyService:
             image = ImageAvailability(available=False, note=str(absent))
         else:
             image = ImageAvailability(available=True, note=None)
-        return WorkSurvey(detail=detail, fit=fit, fit_note=fit_note, image=image)
+        dated = stated_date(detail.artwork.date_created)
+        return WorkSurvey(
+            detail=detail,
+            fit=None if original is None else self._profile.judge(width=original.width, height=original.height),
+            fit_note=None if original is not None else "It has no picture yet, so its size is unknown.",
+            image=image,
+            year=None if dated is None else dated.first,
+            size=picture_size(detail.artwork.dimensions, pixels=pixels),
+            palette=facts.palette,
+            mat_hex=facts.mat_hex,
+            pixels=pixels,
+        )

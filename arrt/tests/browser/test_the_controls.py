@@ -32,7 +32,7 @@ PAGES = sorted(key for key, route in ROUTES.items() if route.page)
 #: is now a card laid out as a flex column (the page rules of that day), whose
 #: gap spaces every row in it, which the check below skips by design and
 #: `test_a_wall_cards_rows_are_a_step_apart` measures instead.
-PAGES_WITH_ROWS = {"discover"}
+PAGES_WITH_ROWS = {"ask"}
 
 MEASURE = """(probeValue) => {
   const probe = document.createElement('div');
@@ -87,19 +87,19 @@ def test_a_row_of_acts_sits_a_step_below_what_precedes_it(ui, key):
     assert not flush, f"rows closer than one step to what precedes them: {flush}"
 
 
-def test_a_wall_cards_rows_are_a_step_apart(ui):
-    """A wall's card spaces its parts by its column's gap: at least one step, so
-    a row of acts in it is never flush with what precedes it."""
+def test_a_walls_own_rows_are_a_step_apart(ui):
+    """What a wall says of itself is spaced by its column's gap: at least one step,
+    so a row of acts in it is never flush with what precedes it."""
     _settled(ui, "walls")
     step = ui.page.evaluate(MEASURE, "var(--space-4)")
-    gap = ui.page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('section.wall')).rowGap)")
-    display = ui.page.evaluate("() => getComputedStyle(document.querySelector('section.wall')).display")
+    gap = ui.page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('section.wall > .wall-voice')).rowGap)")
+    display = ui.page.evaluate("() => getComputedStyle(document.querySelector('section.wall > .wall-voice')).display")
     assert display == "flex"
-    assert gap >= step - 0.5, f"a wall card's rows are {gap}px apart, under one step ({step}px)"
+    assert gap >= step - 0.5, f"a wall's rows are {gap}px apart, under one step ({step}px)"
     # And spaced once: the row rule's margin is not added on top of the gap
     # (`app.css`: a flex column of rows is left to its gap).
     margins = ui.page.evaluate(
-        "() => [...document.querySelectorAll('section.wall > .row')].map((n) => getComputedStyle(n).marginTop)"
+        "() => [...document.querySelectorAll('section.wall > .wall-voice > .row')].map((n) => getComputedStyle(n).marginTop)"
     )
     assert margins, "the suite's wall drew no row to measure"
     assert all(margin == "0px" for margin in margins), margins
@@ -109,10 +109,8 @@ def test_an_artist_page_spaces_its_wikidata_line_and_reactions_alike(ui, service
     """The page the owner walked: the Wikidata line, More like this / Not this,
     each a step below what precedes it rather than flush.
 
-    The reactions are acts on the artist, so they stand on the
-    left of the page's one toolbar rather than in a row of their own under the
-    Wikidata line. The identity line is
-    still a row; the toolbar holding the reactions is measured as itself."""
+    The reactions are about the artist, so they stand under who they are; the
+    identity line is a row at the page's foot."""
     artist = service.add_artist(name="Charles Demuth", born=1883, died=1935)
     service.add_artwork(title="Eggplant and Plums", artist_id=artist.id, date_created="1927")
     ui.open(f"#artist/{artist.id}")
@@ -122,12 +120,12 @@ def test_an_artist_page_spaces_its_wikidata_line_and_reactions_alike(ui, service
     assert any(text.startswith("Wikidata") for text, _ in gaps), f"expected the identity line, measured {gaps}"
     assert not flush, flush
     step = ui.page.evaluate(MEASURE, "var(--space-4)")
-    reactions = ui.page.locator("#view .page-toolbar:has(button:text-is('More like this'))")
+    reactions = ui.page.locator("#view .artist-taste:has(button:text-is('More like this'))")
     expect(reactions.locator("button:text-is('Not this')")).to_have_count(1)
     gap = reactions.evaluate(
         "(bar) => bar.getBoundingClientRect().top - bar.previousElementSibling.getBoundingClientRect().bottom"
     )
-    assert gap >= step - 0.5, f"the reactions' toolbar is {gap}px below what precedes it, under one step ({step}px)"
+    assert gap >= step - 0.5, f"the reactions' row is {gap}px below what precedes it, under one step ({step}px)"
 
 
 @pytest.mark.parametrize("key", PAGES)
@@ -144,11 +142,11 @@ def test_every_act_is_at_least_the_control_height(ui, key):
     assert not short, f"acts shorter than {height}px: {short}"
 
 
-@pytest.mark.parametrize("key", ["discover", "collection", "artist", "health"])
+@pytest.mark.parametrize("key", ["ask", "collection", "artist", "health"])
 def test_a_touch_screen_gets_44px_controls(browser, server_url, key):
     """`pointer: coarse` raises every control to 2.75rem, whatever the
     viewport, because a finger is what matters, not the window's width. Every
-    visible control is measured, the top bar's included, on a page of each
+    visible control is measured, the masthead's included, on a page of each
     kind: a form, a list with its filter rail, an index, and a report."""
     context = browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 1024, "height": 800})
     try:
@@ -171,8 +169,8 @@ def test_ask_has_one_filled_act_and_no_other_way_in(ui):
     The direct box, its Get and *Talk it through first* were the other ways in,
     and they are retired: a Get is a press on what the agent offers.
     """
-    _settled(ui, "discover")
-    filled = ui.page.locator("#view .panel .action.primary")
+    _settled(ui, "ask")
+    filled = ui.page.locator("#view .panel .action:not(.quiet)")
     expect(filled).to_have_count(1)
     expect(filled).to_have_text("Ask", use_inner_text=True)
     expect(ui.page.locator("#intent")).to_have_count(0)
@@ -182,8 +180,8 @@ def test_ask_has_one_filled_act_and_no_other_way_in(ui):
 
 def test_ask_does_not_link_taste(ui):
     """Taste lives under Settings; Ask is for asking (owner, 2026-10-08)."""
-    _settled(ui, "discover")
+    _settled(ui, "ask")
     # Ask's own act is drawn, so the absences below are of a painted screen.
-    expect(ui.page.locator("#view .panel .action.primary")).to_be_visible()
+    expect(ui.page.locator("#view .panel .action:not(.quiet)")).to_be_visible()
     expect(ui.page.locator("#view a[href='#taste']")).to_have_count(0)
     expect(ui.view).not_to_contain_text("thinks you like", use_inner_text=True)

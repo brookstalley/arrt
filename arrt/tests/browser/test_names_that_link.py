@@ -8,6 +8,7 @@ reader (`#walls?wall=<id>`), a Player as Players with its row brought to them
 """
 
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -76,7 +77,7 @@ def test_a_works_walls_and_theme_line_link_the_wall(ui, the_wall, hung):
     work, _theme = hung
     ui.open(f"#work/{work.id}")
     walls = links_named(ui, "#view", the_wall.name)
-    # The Walls fact and the theme's "(on …)" each name it.
+    # Where it hangs and the theme's "(on …)" each name it.
     expect(walls).to_have_count(2)
     for at in range(2):
         expect(walls.nth(at)).to_have_attribute("href", wall_address(the_wall))
@@ -87,9 +88,8 @@ def test_a_works_topic_links_to_its_topic_page(ui, hung):
     ui.open(f"#work/{work.id}")
     topic = links_named(ui, "#view dl.facets", "winter")
     expect(topic.first).to_have_attribute("href", re.compile("^" + re.escape(f"#topic/{WINTER_QID}")))
-    # A value naming no Wikidata item stays text. (It is there, as text, before it is said not to be a link.)
-    expect(ui.page.locator("#view dl.facets :text-is('oil on panel')")).to_have_count(1)
-    expect(ui.page.locator("#view dl.facets a:text-is('oil on panel')")).to_have_count(0)
+    # A value naming no Wikidata item has no topic page, so it opens yours that share it.
+    expect(links_named(ui, "#view dl.facets", "oil on panel")).to_have_attribute("href", re.compile("^#collection[?]medium="))
 
 
 def test_a_theme_links_the_wall_it_hangs_on(ui, the_wall, hung):
@@ -210,3 +210,16 @@ def test_a_label_whose_player_cannot_be_named_is_said_in_words_not_an_empty_link
     # a length that is known, as a pattern per link.
     expect(line.locator("a"), "a link with no words names nothing").to_have_text([re.compile(r"\S")], use_inner_text=True)
     expect(line.locator(f"a[href='{client_address(hall)}']:text-is('{hall.name}')")).to_have_count(1)
+
+
+def test_a_works_artist_facet_links_to_the_artist_and_not_to_a_topic(ui, service, store):
+    """The artist facet carries the artist's QID, but an artist is no topic: their Topic page holds none of their works."""
+    bruegel = service.add_artist(name="Pieter Bruegel the Elder")
+    store.update_artist(replace(bruegel, wikidata_qid="Q43270"))
+    work = service.add_artwork(title="The Harvesters", artist_id=bruegel.id)
+
+    ui.open(f"#work/{work.id}")
+    artist = links_named(ui, "#view dl.facets", "Pieter Bruegel the Elder")
+
+    expect(artist).to_have_count(1)
+    expect(artist).to_have_attribute("href", re.compile("^" + re.escape(f"#artist/{bruegel.id}")))

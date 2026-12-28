@@ -5,7 +5,9 @@ from decimal import Decimal
 
 import pytest
 
+from arrt.library.services.catalogue import CatalogueService
 from arrt.library.services.settings import Limits, SettingsService
+from arrt.library.services.spend import SpendService
 from arrt.library.services.unattended import Refusal, UnattendedAllowance
 from arrt.persistence.discovery_records import (
     CostStatus,
@@ -16,6 +18,7 @@ from arrt.persistence.discovery_records import (
     SpendCategory,
     SpendRecord,
 )
+from arrt.persistence.sqlite import SqliteCatalogue
 from arrt.persistence.sqlite_discovery import SqliteDiscovery
 
 #: Mid-November, UTC: the month the allowance counts.
@@ -55,11 +58,16 @@ def spent(discovery, amount: str, *, run_id: str | None, at: datetime = NOW, rec
 
 def allowance(discovery, *, on: bool = True, usd: str = "5.00", has_key: bool = True) -> UnattendedAllowance:
     settings = SettingsService(discovery, environment={"unattended_work": "on" if on else "off", "unattended_allowance_usd": usd})
-    return UnattendedAllowance(settings, discovery, has_key=has_key, now=lambda: NOW)
+    return UnattendedAllowance(settings, _spend_over(discovery), has_key=has_key, now=lambda: NOW)
+
+
+def _spend_over(discovery: SqliteDiscovery) -> SpendService:
+    """The ledger over this file, which reads spend rows and their runs and writes nothing here."""
+    return SpendService(discovery, CatalogueService(SqliteCatalogue(discovery._store)))
 
 
 def test_off_by_default_so_a_fresh_install_spends_nothing_unattended(discovery):
-    standing = UnattendedAllowance(SettingsService(discovery), discovery, has_key=True, now=lambda: NOW).standing()
+    standing = UnattendedAllowance(SettingsService(discovery), _spend_over(discovery), has_key=True, now=lambda: NOW).standing()
 
     assert (standing.switched_on, standing.allowance_usd, standing.refusal) == (False, Decimal("0.00"), Refusal.OFF)
     assert standing.may_start is False
@@ -127,7 +135,7 @@ def test_a_stored_allowance_above_a_budget_since_lowered_reads_as_nothing(discov
     SettingsService(discovery).set("unattended_allowance_usd", "15", surface=InitiatedBy.WEB_UI)
     settings = SettingsService(discovery, environment={"unattended_work": "on"}, limits=Limits(monthly_budget_usd=Decimal(10)))
 
-    standing = UnattendedAllowance(settings, discovery, has_key=True, now=lambda: NOW).standing()
+    standing = UnattendedAllowance(settings, _spend_over(discovery), has_key=True, now=lambda: NOW).standing()
 
     assert standing.allowance_usd == Decimal("0.00")
     assert standing.may_start is False

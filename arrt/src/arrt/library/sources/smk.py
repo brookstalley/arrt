@@ -33,8 +33,7 @@ the reader answers with it, and the record's size is the master's.
 
 import logging
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final
 from urllib.parse import SplitResult, parse_qsl, unquote, urlsplit
 
@@ -50,6 +49,7 @@ from arrt.library.sources import (
     ImageSearchFailure,
     ItemId,
     OutgoingRequest,
+    RecordFacts,
     Registry,
     RegistryUnavailable,
     RightsStatus,
@@ -60,6 +60,9 @@ from arrt.library.sources import (
     SourcePlugin,
     TellFetch,
     TellSearch,
+    height_by_width,
+    one_line,
+    read_preview,
 )
 
 log = logging.getLogger(__name__)
@@ -238,13 +241,21 @@ class _Api:
         self._headers = {"User-Agent": user_agent, "Accept": "application/json"}
         self._image_headers = {"User-Agent": user_agent, "Accept": "image/*"}
 
-    @contextmanager
-    def thumbnail(self, url: str) -> Iterator[httpx.Response]:
-        """A streamed read of a thumbnail on SMK's thumbnail host, and of nothing anywhere else."""
-        if not _is_thumbnail(url):
-            raise ImageSearchFailure(f"{url!r} is not where SMK keeps its previews, so it is not read.")
-        with self._http.stream("GET", url, headers=self._image_headers) as response:
-            yield response
+    def preview(self, url: str, *, max_bytes: int) -> bytes | None:
+        """A thumbnail where SMK keeps its previews, read through the interface's bounded read, and nothing anywhere else.
+
+        The one place this plugin reads a preview, so the host check
+        `security-model.md` § Source plugins claims has one owner.
+        """
+        return read_preview(
+            self._http,
+            url,
+            max_bytes=max_bytes,
+            allowed=_is_thumbnail,
+            provider=PROVIDER,
+            museum=MUSEUM,
+            headers=self._image_headers,
+        )
 
     def object(self, number: str) -> Mapping[str, Any] | None:
         """The object's record, or None when SMK says it has no such object."""
@@ -319,6 +330,50 @@ def _dimension(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
 
+#: What SMK calls a measurement of the work itself: without its frame, or its sheet.
+_OWN_PARTS: Final[frozenset[str]] = frozenset({"netto", "bladmaal"})
+
+
+def _facts(record: Mapping[str, Any]) -> RecordFacts:
+    """What the record says of the work. No description: SMK's texts are in Danish."""
+    own = [entry for entry in _objects(record, "dimensions") if str(entry.get("part") or "").strip().casefold() in _OWN_PARTS]
+    units = {entry.get("unit") for entry in own}
+    unit = next(iter(units)) if len(units) == 1 else None
+    makers = _objects(record, "production")
+    maker = makers[0] if len(makers) == 1 else {}
+    return RecordFacts(
+        date=_first_text(record.get("production_date"), "period"),
+        medium=", ".join(text for value in _strings(record.get("techniques")) if (text := one_line(value))) or None,
+        dimensions=(
+            height_by_width(
+                [entry.get("value") for entry in own if entry.get("type") == "height"],
+                [entry.get("value") for entry in own if entry.get("type") == "width"],
+                unit=unit,
+            )
+            if unit in ("cm", "mm")
+            else None
+        ),
+        nationality=one_line(maker.get("creator_nationality")),
+        born=_year_of(maker.get("creator_date_of_birth")),
+        died=_year_of(maker.get("creator_date_of_death")),
+    )
+
+
+def _objects(record: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
+    values = record.get(key)
+    return [value for value in values if isinstance(value, dict)] if isinstance(values, list) else []
+
+
+def _strings(values: object) -> list[object]:
+    return values if isinstance(values, list) else []
+
+
+def _year_of(value: object) -> int | None:
+    """The year of SMK's timestamp for a date, "1864-05-15T00:00:00.000Z"."""
+    found = re.match(r"(\d{4})-\d{2}-\d{2}T", value) if isinstance(value, str) else None
+    return None if found is None else int(found.group(1))
+
+
 class SmkFinder:
     """SMK's originals of a work, found by the pages its Wikidata item records or by search."""
 
@@ -364,39 +419,8 @@ class SmkFinder:
         return found
 
     def fetch_preview(self, url: str) -> bytes | None:
-        """The preview bytes, read against the preview ceiling, or `None`."""
-        try:
-            with self._api.thumbnail(url) as response:
-                if response.status_code != httpx.codes.OK:
-                    log.warning(
-                        "could not cache an SMK preview",
-                        extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "status": response.status_code},
-                    )
-                    return None
-                chunks: list[bytes] = []
-                received = 0
-                for chunk in response.iter_bytes():
-                    received += len(chunk)
-                    if received > self._preview_max_bytes:
-                        log.warning(
-                            "a preview exceeded the size ceiling and was refused",
-                            extra={"event": "phase_two.preview_too_large", "provider": PROVIDER, "preview_url": url},
-                        )
-                        return None
-                    chunks.append(chunk)
-        except ImageSearchFailure as exc:
-            log.warning(
-                "refused an SMK preview from elsewhere",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        except httpx.HTTPError as exc:
-            log.warning(
-                "could not cache an SMK preview",
-                extra={"event": "phase_two.preview_failed", "provider": PROVIDER, "error": str(exc)},
-            )
-            return None
-        return b"".join(chunks)
+        """The preview bytes, read against the preview ceiling, or `None` (`read_preview`)."""
+        return self._api.preview(url, max_bytes=self._preview_max_bytes)
 
     def _by_item(self, qid: ItemId) -> list[FoundImage] | None:
         """The images of the objects the item's SMK pages name, each under its page; None when they name none SMK knows."""
@@ -492,6 +516,7 @@ class SmkFinder:
             estimated_width=_dimension(record.get("image_width")),
             estimated_height=_dimension(record.get("image_height")),
             rights_status=_rights(record),
+            facts=_facts(record),
         )
 
 

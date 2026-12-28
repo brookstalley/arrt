@@ -99,11 +99,44 @@ CREATE INDEX items_summary ON items (state, source, kind, queued_at, size, sent_
 """
 
 
+#: Made when the backfill first asks (`Outbox.has_fetch`), never at open.
+_FETCH_INDEX: Final[str] = (
+    "CREATE INDEX IF NOT EXISTS items_fetch_by_url ON items (json_extract(payload, '$.url_requested')) WHERE kind = 'fetch'"
+)
+
+#: One record per source page the backfill has asked for, apart from `items`: the
+#: address a museum was asked at is not the page's, so a fetch cannot say which page
+#: it was read for, nor whether the rest of that page followed it. `outcome` is a
+#: `PageOutcome`, and `tries` counts the runs `Outbox.mark_tried` recorded. Made
+#: when the backfill first asks (`Outbox.backfilled`), and given `tries`, at
+#: nought, where it was made without one.
+_BACKFILLED_TABLE: Final[str] = (
+    "CREATE TABLE IF NOT EXISTS backfilled "
+    "(url TEXT PRIMARY KEY, outcome TEXT NOT NULL, at TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID"
+)
+_BACKFILLED_TRIES: Final[str] = "ALTER TABLE backfilled ADD COLUMN tries INTEGER NOT NULL DEFAULT 0"
+
+
 class Kind(StrEnum):
     """What an item tells: one of Heresay's tell calls."""
 
     FETCH = "fetch"
     SEARCH = "search"
+
+
+class PageOutcome(StrEnum):
+    """What the backfill recorded of one source page. Kept in the file, so the values are its format."""
+
+    #: Written before the page is asked, and what is left when a run ends part way through one.
+    ASKED = "asked"
+    #: The page's record was told.
+    READ = "read"
+    #: The museum said the record is not there.
+    GONE = "gone"
+    #: Asked, and what came back was not the record, or the queue did not keep it.
+    FAILED = "failed"
+    #: Failed as many times as the backfill will try, each time with its record told.
+    SET_ASIDE = "set aside"
 
 
 class Put(StrEnum):
@@ -190,6 +223,11 @@ class Counts:
     queued: int = 0
     full: int = 0
     failed: int = 0
+
+    @property
+    def lost(self) -> int:
+        """The items this queue did not keep, full or unwritable."""
+        return self.full + self.failed
 
 
 def _utc_now() -> datetime:
@@ -446,6 +484,85 @@ class Outbox:
             connection.commit()
             self._waiting_bytes = self._summed(connection)
         return count
+
+    # -- the backfill's reads and records ---------------------------------------
+    #
+    # `python -m arrt heresay backfill` re-reads each museum record once. What it
+    # asks the queue is what it recorded of a source's page before, and, for a page
+    # it has never asked, whether the page's address is already queued as a fetch.
+    # Both are made lazily, in a file that already exists, so the server's own
+    # opening of it changes nothing.
+
+    def has_fetch(self, url: str, *, making_index: bool = True) -> bool:
+        """Whether a fetch asked at `url` is queued, in any state (waiting, sent or refused).
+
+        Read through an index on the address the fetch was asked at, made the
+        first time it is needed: a queue holds a document per museum read, and
+        reading each one's payload to find an address would walk every body.
+        With `making_index` false nothing is written, and an index not yet made
+        is not used: the read walks the fetches, which is slow and changes nothing.
+        """
+        with self._writing() as connection:
+            if making_index:
+                connection.execute(_FETCH_INDEX)
+                connection.commit()
+            row = connection.execute(
+                "SELECT 1 FROM items WHERE kind = 'fetch' AND json_extract(payload, '$.url_requested') = ? LIMIT 1", (url,)
+            ).fetchone()
+        return row is not None
+
+    def backfilled(self, url: str, *, making_table: bool = True) -> PageOutcome | None:
+        """What the backfill last recorded of the source page at `url`; None when it has never asked it.
+
+        An outcome this release does not know reads as `FAILED`: a page not finished.
+        With `making_table` false nothing is written: a queue the backfill has
+        not yet written to has no table, which reads as nothing asked.
+        """
+        with self._writing() as connection:
+            if making_table:
+                self._make_backfilled(connection)
+                connection.commit()
+            elif not connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'backfilled'").fetchone():
+                return None
+            row = connection.execute("SELECT outcome FROM backfilled WHERE url = ?", (url,)).fetchone()
+        if row is None:
+            return None
+        return PageOutcome(row[0]) if row[0] in PageOutcome else PageOutcome.FAILED
+
+    def mark_backfilled(self, url: str, outcome: PageOutcome) -> None:
+        """Record what the backfill made of the source page at `url`, over what it recorded before but its tries."""
+        with self._writing() as connection:
+            self._make_backfilled(connection)
+            connection.execute(
+                "INSERT INTO backfilled (url, outcome, at) VALUES (?, ?, ?) "
+                "ON CONFLICT (url) DO UPDATE SET outcome = excluded.outcome, at = excluded.at",
+                (url, outcome, self._now().isoformat()),
+            )
+            connection.commit()
+
+    def mark_tried(self, url: str, *, most: int) -> PageOutcome:
+        """Count one more run that failed at the page at `url` with its record told, and return its outcome.
+
+        `FAILED`, or `SET_ASIDE` when that makes `most` of them. The page has a
+        record by now: it is written before the page is asked.
+        """
+        with self._writing() as connection:
+            self._make_backfilled(connection)
+            (tries,) = connection.execute("SELECT tries FROM backfilled WHERE url = ?", (url,)).fetchone() or (0,)
+            outcome = PageOutcome.SET_ASIDE if tries + 1 >= most else PageOutcome.FAILED
+            connection.execute(
+                "UPDATE backfilled SET outcome = ?, tries = ?, at = ? WHERE url = ?",
+                (outcome, tries + 1, self._now().isoformat(), url),
+            )
+            connection.commit()
+        return outcome
+
+    @staticmethod
+    def _make_backfilled(connection: sqlite3.Connection) -> None:
+        """The table of the backfill's records, made or given the column it was made without."""
+        connection.execute(_BACKFILLED_TABLE)
+        if "tries" not in {row[1] for row in connection.execute("PRAGMA table_info(backfilled)")}:
+            connection.execute(_BACKFILLED_TRIES)
 
     def recount(self) -> None:
         """Sum the waiting items' bytes again, from the file: another process may have changed it."""

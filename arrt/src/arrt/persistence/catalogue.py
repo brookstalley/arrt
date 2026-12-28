@@ -31,6 +31,7 @@ from arrt.persistence.records import (
     ArtworkStatus,
     EventKind,
     EventPage,
+    FactLookup,
     HistoryEvent,
     MatColor,
     Original,
@@ -39,6 +40,7 @@ from arrt.persistence.records import (
     Source,
     VocabularyKind,
     WorkFacet,
+    WorkNote,
     WorkOrder,
 )
 
@@ -70,6 +72,29 @@ class WorkToAcquire:
     #: is compared against, so a read of every failed work needs no second read
     #: per work (`AcquisitionQueue.failed_states`).
     wikidata_qid: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SourceOfAnAcceptedWork:
+    """One source of an accepted work, and whether the work's held image came from it with tiles missing."""
+
+    source_id: str
+    artwork_id: str
+    #: Whether the work's Original was fetched from this source and is partial
+    #: (`FetchStatus.PARTIAL_TILES`): the one held image whose cached tiles a
+    #: Retry could still finish.
+    holds_partial: bool
+
+
+@dataclass(frozen=True, slots=True)
+class HeldFiles:
+    """The files an accepted work's rows say it holds: its Original's, and its current presentation master's."""
+
+    artwork_id: str
+    original_path: str
+    #: The master recorded from the Original held now by the rule asked about;
+    #: None when there is none, which `works_owing_a_presentation_master` reads.
+    master_path: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,6 +199,14 @@ class CatalogueStore(Protocol):
         """
         ...
 
+    def written_mark(self) -> tuple[int, int] | None:
+        """A value that changes with every write to the file; None inside a transaction.
+
+        What a service keeping something read from the whole catalogue compares,
+        to know whether to read it again (`library/services/collection.py`).
+        """
+        ...
+
     def after_commit(self, callback: Callable[[], None]) -> None:
         """Run `callback` once the writes made so far are committed, and not before.
 
@@ -239,8 +272,19 @@ class CatalogueStore(Protocol):
         """Overwrite a stored work with this one. Raises if the id is absent."""
         ...
 
+    def get_work_note(self, artwork_id: str) -> WorkNote | None:
+        """The person's private note on a work, or None where there is none."""
+        ...
+
+    def set_work_note(self, artwork_id: str, note: WorkNote | None) -> None:
+        """Write a work's private note, or clear it with None. Raises if the work is absent."""
+        ...
+
     def list_artworks(self, query: WorkQuery, *, limit: int, offset: int, order: WorkOrder = WorkOrder.TITLE) -> ArtworkPage:
-        """Return a page of works matching `query` in `order`, stable across pages, with the unpaged total."""
+        """Return a page of works matching `query` in `order`, stable across pages, with the unpaged total.
+
+        A negative `limit` is no limit: every work the query selects.
+        """
         ...
 
     def artwork_ids_matching(self, query: WorkQuery) -> frozenset[str]:
@@ -277,6 +321,10 @@ class CatalogueStore(Protocol):
         """
         ...
 
+    def works_by_title_and_maker(self) -> Sequence[tuple[str, str, str | None, str | None]]:
+        """Every work held: id, title, its maker's name and its Wikidata QID. Those in circulation first, each oldest first."""
+        ...
+
     def accepted_artwork_ids(self) -> Sequence[str]:
         """Every work in circulation, by id, oldest first."""
         ...
@@ -292,7 +340,30 @@ class CatalogueStore(Protocol):
         ...
 
     def list_facets(self, artwork_id: str) -> Sequence[WorkFacet]:
-        """Return a work's facets in a stable order, grouped by kind."""
+        """Return everything a work is said to be, in a stable order, grouped by kind.
+
+        What every read of a work's facets is given: its stored facets and the
+        `artist` facet derived from its artist, which no row holds (see
+        `data-model.md` § WorkFacet). A write reads `list_facet_rows` instead.
+        """
+        ...
+
+    def list_facet_rows(self, artwork_id: str) -> Sequence[WorkFacet]:
+        """Return the facets stored for a work, in `list_facets`' order: what a write may withdraw or must not duplicate.
+
+        Never the derived `artist` facet, which is no row and cannot be removed.
+        """
+        ...
+
+    def facet_values_of(
+        self, artwork_ids: Collection[str], kinds: Collection[VocabularyKind]
+    ) -> Mapping[str, Sequence[tuple[VocabularyKind, str]]]:
+        """The stored facets of these kinds on each of these works, by work id, in one read; a work with none is absent.
+
+        In the order they were written, which for a palette is most present
+        first (`replace_inferred_facets` writes it whole, in the order it was read).
+        Never the derived `artist` facet: a caller has the work's artist.
+        """
         ...
 
     def facet_vocabulary(self, *, status: ArtworkStatus | None) -> Mapping[VocabularyKind, Sequence[str]]:
@@ -327,7 +398,9 @@ class CatalogueStore(Protocol):
 
         Only rows with a `value_qid` are counted: a value nobody tied to an item
         has no page to open. `qid` narrows to that one item. Ordered by kind,
-        then label ignoring case, then QID.
+        then label ignoring case, then QID. The derived `artist` facet is among
+        them where the artist has a QID: an artist is not a topic, and the
+        Topics service keeps only the kinds that are.
         """
         ...
 
@@ -437,8 +510,24 @@ class CatalogueStore(Protocol):
         """
         ...
 
+    def files_of_accepted_works(self, rule: str) -> Sequence[HeldFiles]:
+        """Every accepted work holding an Original, with its file and its master's by `rule`, oldest acceptance first.
+
+        Paths are relative to the art root, as recorded; whether each file is
+        there is for the caller to look, since a row says nothing of the disk.
+        """
+        ...
+
+    def sources_of_accepted_works(self) -> Sequence[SourceOfAnAcceptedWork]:
+        """Every source of every accepted work, in no order: what the tile cache's sweep keeps tiles for."""
+        ...
+
     def works_owing_a_presentation_master(self, rule: str) -> Sequence[str]:
         """Accepted works holding an Original and no master recorded from it by `rule`, oldest acceptance first."""
+        ...
+
+    def works_owing_a_palette(self, rule: str) -> Sequence[str]:
+        """Accepted works holding a presentation master and no `inferred` palette row by `rule`, oldest acceptance first."""
         ...
 
     def current_mats_of_works_with_a_master(self) -> Sequence[tuple[str, str | None]]:
@@ -455,6 +544,16 @@ class CatalogueStore(Protocol):
 
     def remove_queued_acquisition(self, artwork_id: str) -> None:
         """Delete the queue's row for this work. A missing row is not an error."""
+        ...
+
+    # -- what was asked to fill empty facts -----------------------------------
+
+    def get_fact_lookup(self, subject_id: str) -> FactLookup | None:
+        """What was last asked to fill this work's or this artist's facts, or None if nothing was."""
+        ...
+
+    def set_fact_lookup(self, lookup: FactLookup) -> None:
+        """Write the subject's lookup, replacing any it had."""
         ...
 
     # -- the history ----------------------------------------------------------
@@ -482,4 +581,12 @@ class CatalogueStore(Protocol):
 #: the two domains it serves. They stay importable from here because
 #: `CatalogueStore`'s own methods raise them, and a caller holding a catalogue
 #: store should not have to know which module declared the class to catch it.
-__all__ = ["CatalogueStore", "StorageError", "StoreMisuseError", "WorkQuery", "WorkToAcquire"]
+__all__ = [
+    "CatalogueStore",
+    "HeldFiles",
+    "SourceOfAnAcceptedWork",
+    "StorageError",
+    "StoreMisuseError",
+    "WorkQuery",
+    "WorkToAcquire",
+]

@@ -303,11 +303,10 @@ async def test_estimate_answers_two_different_questions_by_arity(server_url, eng
     assert errored is False
     assert asking["phase"] == "phase_1"
     assert asking["run_id"] is None
-    # One model call at the shipped prices plus the whole ten-search allowance,
-    # priced at the pinned engine's $0.001 request. An order of magnitude below
-    # the $0.087 this read before phase 1's token basis was re-based against a
-    # measured run.
-    assert asking["estimated_cost_usd"] == "0.01336"
+    # One model call at the shipped prices ($0.00336) plus the whole ten-search
+    # allowance, priced at the pinned engine's $0.005 request (measured
+    # 2026-12-22).
+    assert asking["estimated_cost_usd"] == "0.05336"
 
     run_id = await a_run(server_url)
     await settled(server_url, run_id)
