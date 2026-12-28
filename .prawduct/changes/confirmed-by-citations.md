@@ -4,7 +4,7 @@ type: feature
 scope: confirmed-by-citations
 date: 2026-12-28
 title: A proposed work is confirmed by what was found, not by the model's word
-closes: [478]
+closes: ["brookstalley/arrt#478"]
 ---
 
 The review card's *Not confirmed* came from the model's own answer about its sources, which it gave as yes for nearly
