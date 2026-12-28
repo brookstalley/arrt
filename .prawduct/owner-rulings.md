@@ -13,7 +13,8 @@ The builder reported where the work stood and ended with five numbered asks. The
    does not show it matted as on a wall): "all good, these are all improvements". So departures 1, 2, 4, 5 and 6 of
    2026-12-23, below, are the owner's rulings now and no longer wait for a veto.
 2. Asked whether the builder may prepare and release v0.13.0, with a deploy to the NAS "a separate yes": "Yes please
-   do". It is not permission to deploy.
+   do". It is not permission to deploy. Released the same day by `release-plan-v0.13.0.md`: PR #484 merged into `main`
+   (`f32c3b9e`), tag `v0.13.0`, `main` merged back into `develop`.
 3. Asked whether to tag `contract-v1.4.0` with it: "yes please do".
 4. Asked whether to add Prawduct's missing session-file entry to `.gitignore`: "tes", read as yes.
 5. Asked whether to remove the leftover worktrees, five of them records of deleted folders and two old sweeps to be
