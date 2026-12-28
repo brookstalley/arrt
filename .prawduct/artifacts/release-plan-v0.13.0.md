@@ -38,9 +38,7 @@ every chunk of all seven is done.
 
 ## Before deploying
 
-Check first which release the NAS runs: the owner approved v0.12.2's deploy on 2026-12-01 (`owner-rulings.md`), and this
-repository does not record whether it ran. From v0.12.1, `release-plan-v0.12.2.md` § Before deploying applies too. For
-this release:
+The NAS runs v0.12.2, deployed on 2026-12-01 and read back on 2026-12-28, so only this release's changes apply:
 
 1. **Set `SMITHSONIAN_API_KEY`**, or the new Smithsonian source declines to load and says so in Settings › Sources. The
    key is free from api.data.gov. The Cleveland Museum of Art and the V&A need none.

@@ -4,6 +4,19 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-28: v0.13.0 goes to the NAS, #478 is next, and there is a new Heresay client
+
+With v0.13.0 released, the builder asked two things and the owner answered "Yes to all. And there's a new heresay client
+out":
+
+1. Deploy v0.13.0 to the NAS: yes, as it was put to them, which was to check first what the NAS runs and its settings, and
+   to stop before changing anything if something is missing.
+2. #478 is built next.
+3. The refresh of testament's block in `AGENTS.md`, offered in the same message for the next branch, is read as covered by
+   "all".
+4. The new client is news and not an order; what it means is the ruling of 2026-11-29, that Arrt uses Heresay's current
+   client.
+
 ## 2026-12-28: the redesign stands, v0.13.0 is released, and contract 1.4.0 is tagged
 
 The builder reported where the work stood and ended with five numbered asks. The owner answered each:

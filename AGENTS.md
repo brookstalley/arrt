@@ -56,13 +56,27 @@ Read the JSON on stdout:
 - `report.cut_batches`: present when a bound ended a pool batch, one entry each, with its
   `runner`, `why`, `limit_s` and the run's `tests` it cut. `why` is `stalled` when the batch
   went silent far past its history (max(the pool's floor, 5 minutes by default, and 3x its
-  usual time)). In a pytest batch the silent test errors with `stalled: no result for N s in
+  usual time), both longer on a runner slower than the pool on that suite; `limit_s` is the
+  bound it had). In a pytest batch the silent test errors with `stalled: no result for N s in
   <phase> (bound B s)` and the stack of its stuck thread (where it hung; fix the hang), and the
   rest of its batch runs again elsewhere; in a swift or `files` batch every test it hadn't reported
   errors `stalled`, and none runs again. `why` is `timed_out` when the batch reached the
   suite's `batch_timeout_s` (a test with no history yet has no shorter bound): its unreported
   tests are `missing`.
 - `report.counts`: how many tests ended each way, over the whole run.
+- `report.interruptions`: present when this machine's connection to the coordinator dropped
+  mid-run and the client tried to take the run up again, one entry each (`at`, `gap_s`,
+  `missed`, `resumed`, `suite`). When every entry's `resumed` is true nothing was lost: the
+  run ended as it would have with no drop, so read the rest as for any run. An entry with
+  `restarted` true is the coordinator restarting (a deploy). With `resumed` true too, the client
+  waited and asked for the whole run again, as a new request (the entry's `request_id` is the one
+  that ended), whose whole report this is. A test that failed before the restart stays failed even
+  if it passed after: its item says `before_restart`, the request it failed under, and the pool's
+  record of the run's own `request_id` may show it passed, so read `results.run` with
+  `before_restart`'s id. Don't interrupt a run that says on stderr it is waiting for the
+  coordinator to be back. An entry whose
+  `resumed` is false is why the run ended `connection_lost` or fell back to this machine; a
+  run lost before any result arrived has no `report`, and its `error.message` says the same.
 - `report.stopped`: present when `-x` or `--maxfail N` stopped the run on the pool after N
   failures (`limit`, `failures`, `not_run`; counted per suite). The tests it never started
   are `not_run`, never `missing`, and the run is a red: exit 1, verdict `failed`.
@@ -172,7 +186,7 @@ non-pytest or exclusive suite, an older coordinator, or a run that ran here).
 
 `testament status` shows the runners and what's queued.
 
-This is testament agent block v11. When a newer testament changes it, `testament run`
+This is testament agent block v13. When a newer testament changes it, `testament run`
 says so on every run, and `testament guide agent-block` prints the current one.
 
 <!-- PRAWDUCT:ANCHOR — governance pointer managed by the prawduct plugin; keep it small and version-free. -->
