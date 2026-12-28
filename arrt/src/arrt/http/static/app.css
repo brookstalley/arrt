@@ -2170,7 +2170,7 @@ section.offered + section.offered {
 
 /* Review: whether a source confirms the work, and a verdict waiting out its
    hold. Not confirmed is the stronger mark, since it is the one that should
-   stop an Accept; Unchecked says only that nobody asked. */
+   stop an Accept; Unchecked says only that there was nothing to check it against. */
 .badge-unconfirmed {
   border-color: var(--warn);
   background: var(--warn-quiet);

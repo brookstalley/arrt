@@ -119,11 +119,16 @@ class TestTheGrid:
         assert all(card["shown"]["preview_available"] for card in page["works"])
 
     def test_a_card_says_whether_a_source_confirms_its_work(self, http, engine):
-        """The model's word on its source reaches the card; the order it sets is the review service's."""
+        """What was found reaches the card: the run's sources, and a museum's own record where they named nothing.
+
+        The museum holds *The Elephants* by its title and artist, so no card may
+        say it may not exist. The order it sets is the review service's.
+        """
         engine.result = WorkList(
             works=(
                 replace(a_work("The Elephants"), source_confirmed=False),
-                replace(a_work("Swans Reflecting Elephants"), source_confirmed=True),
+                replace(a_work("A Work No Museum Holds"), source_confirmed=False),
+                replace(a_work("Another No Museum Holds"), source_confirmed=True),
             )
         )
         run_id = a_finished_run(http)
@@ -131,8 +136,9 @@ class TestTheGrid:
         page = http.get(f"/api/runs/{run_id}/candidates").json()
 
         assert {card["work"]["title"]: card["work"]["confirmation"] for card in page["works"]} == {
-            "The Elephants": "unconfirmed",
-            "Swans Reflecting Elephants": "confirmed",
+            "The Elephants": "confirmed",
+            "A Work No Museum Holds": "unconfirmed",
+            "Another No Museum Holds": "confirmed",
         }
 
     def test_the_picture_a_card_points_at_is_a_real_image(self, http):

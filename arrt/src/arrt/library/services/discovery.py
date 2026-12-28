@@ -42,7 +42,7 @@ from enum import StrEnum
 from typing import Final, NamedTuple
 
 from arrt.library.discovery.dedup import clean_name, work_dedup_key
-from arrt.library.discovery.phase_two import CONFIDENT
+from arrt.library.discovery.phase_two import CONFIDENT, names_the_work
 from arrt.library.registry import CommonsFile
 from arrt.library.registry.pictures import is_file
 from arrt.library.services import attribution, selection
@@ -233,15 +233,6 @@ class Proposed(NamedTuple):
     under_way: bool
 
 
-def _named_by_a_holder(work: CandidateWork, held: Sequence[CandidateImage]) -> bool:
-    """Whether some holder's record names a proposed work by its title and its artist.
-
-    Only of a work phase 1 proposed: a chosen or offered one is confirmed by
-    where it came from, and says nothing here.
-    """
-    return work.provenance is WorkProvenance.PROPOSED and any(image.confidence >= CONFIDENT for image in held)
-
-
 class DiscoveryService:
     """Read and write the pre-acceptance pipeline."""
 
@@ -328,14 +319,23 @@ class DiscoveryService:
             self._record_started(run, intent=run.intent_text)
         return run
 
-    def finish_work_list(
-        self,
-        run_id: str,
-        *,
-        estimated_cost_usd: Decimal | None = None,
-        strategy: str | None = None,
-        citations: Sequence[str] = (),
-    ) -> DiscoveryRun:
+    def record_search(self, run_id: str, *, strategy: str | None, citations: Sequence[str]) -> None:
+        """Keep how phase 1 read the intent, and the pages its search read, before any work it named.
+
+        First, because the works outlive the run they came from: a server stopped
+        after they are stored, while a gallery is asked, leaves them to be searched
+        for later, and that search is given these pages (`run_citations`). Without
+        them it would record as held nowhere a work one of the pages shows.
+
+        This is the only writer of either, once a run: they explain the list the
+        engine gave, and nothing learns more of them later.
+        """
+        with self._store.transaction():
+            run = self._require_status(run_id, RunStatus.RESOLVING_WORKS, doing="record its search")
+            store_write(self._store.update_run, replace(run, strategy=strategy))
+            store_write(self._store.add_run_citations, run_id, citations)
+
+    def finish_work_list(self, run_id: str, *, estimated_cost_usd: Decimal | None = None) -> DiscoveryRun:
         """Close phase 1 and go straight to phase 2.
 
         **No run stops for approval** (the owner's ruling 3 of 2026-10-07):
@@ -343,16 +343,6 @@ class DiscoveryService:
         tier are what keep spend in view. A run stored `awaiting_approval`
         before the gate was removed can still be approved or declined
         (`approve_run`, `decline_run`); nothing writes that state now.
-
-        `strategy` lands here because this is the moment it becomes known — it is
-        the engine's account of how the intent was read, and it explains the very
-        list this transition closes. This is its only writer: the transition runs
-        once per run, out of `resolving_works`, so there is no earlier value to
-        preserve and no second chance to overwrite one.
-
-        `citations` are the pages phase 1's search read, and land here for the
-        same reason and with the same single writer. Phase 2 hands them to the
-        finders (`run_citations`).
         """
         with self._store.transaction():
             run = self._require_status(run_id, RunStatus.RESOLVING_WORKS, doing="finish its work list")
@@ -361,10 +351,8 @@ class DiscoveryService:
                 status=RunStatus.RESOLVING_IMAGES,
                 approval_required=False,
                 estimated_cost_usd=estimated_cost_usd,
-                strategy=strategy,
             )
             store_write(self._store.update_run, advanced)
-            store_write(self._store.add_run_citations, run_id, citations)
         return advanced
 
     def run_citations(self, run_id: str) -> Sequence[str]:
@@ -1047,6 +1035,18 @@ class DiscoveryService:
             store_write(self._store.add_candidate_work, work)
         return work
 
+    def confirm_work(self, candidate_work_id: str) -> None:
+        """Record that a source names a proposed work, met after the work was stored.
+
+        A gallery's own page is read once the works phase 1 named are kept, so a
+        gallery that is slow, or a server stopped while it is asked, costs none of
+        them.
+        """
+        with self._store.transaction():
+            work = self.get_candidate_work(candidate_work_id)
+            if work.provenance is WorkProvenance.PROPOSED and work.source_confirmed is not True:
+                store_write(self._store.update_candidate_work, replace(work, source_confirmed=True))
+
     def offer_work(
         self,
         *,
@@ -1662,7 +1662,7 @@ class DiscoveryService:
         ]
 
     def record_resolution(
-        self, candidate_work_id: str, *, refusals: frozenset[UnresolvedReason] = frozenset()
+        self, candidate_work_id: str, *, refusals: frozenset[UnresolvedReason] = frozenset(), named: bool = False
     ) -> ResolutionOutcome:
         """Close a resolution attempt for one work, from the instances it now holds.
 
@@ -1698,11 +1698,12 @@ class DiscoveryService:
         the one a work they asked to keep is accepted on. Wanting the work since then
         gave the choice up (`want`).
 
-        **A holder's record sure of the title and the artist confirms the work**
-        (`CandidateWork.source_confirmed`), whatever phase 1's sources said, so no
+        **A record that names the work confirms it** (`names_the_work`,
+        `CandidateWork.source_confirmed`), whatever phase 1's sources said, so no
         card says a work may not exist over a museum's own record of it. One the
         curator turned down counts: the scan was refused, and the record still
-        names the work.
+        names the work. So does one whose image had no size, which left no row
+        here: `named` says the attempt met one.
         """
         at = self._now()
         with self._store.transaction():
@@ -1720,7 +1721,18 @@ class DiscoveryService:
                 work,
                 resolution_status=status,
                 unresolved_reason=reason,
-                source_confirmed=True if _named_by_a_holder(work, held) else work.source_confirmed,
+                source_confirmed=(
+                    True
+                    if work.provenance is WorkProvenance.PROPOSED
+                    and (
+                        named
+                        or any(
+                            names_the_work(image.confidence, title=work.proposed_title, artist=work.proposed_artist)
+                            for image in held
+                        )
+                    )
+                    else work.source_confirmed
+                ),
                 # A wanted work returns to review once a scan is on offer, which
                 # is what a re-search is for. It stays where it is when nothing was
                 # found, which is what makes a dead end visible rather than a

@@ -33,27 +33,43 @@ Closes #478.
   holds. It took the 's off the excerpt and left it on the title. It also missed a name against a dash or a slash with
   no space, and "Warhol, Andy". Text and name are now cut into words the same way and the name looked for as a run of
   them | builder's, from measurement]`
-- `[DECISION: a surname names the artist, where the credit is one person's and the word is written as a name | the
-  sentence on the card is false beside "Lichtenstein's Whaam!". What a surname could wrongly confirm is a work of the
-  same title by another artist of the same surname, in a search made for this one. #478 left it open | builder's,
-  reasoned and not measured: the records kept no excerpts]`
+- `[DECISION: where a page can be read either way, it names the work | the two mistakes do not cost the same. A wrong yes
+  leaves the card without a mark, and phase 2 still compares the artist with each holder's record. A wrong no prints "It
+  may not exist" beside a work a source does name. #478 left strict or looser open. Two rules that guessed more were
+  written first and reviewed: ten faults, then eight, and some could not both be mended, since "Delaunay, Sonia." is
+  written as "Monet, Poppies." is and "Raphael Soyer" as "Raphael Sanzio" is. So the guessing is gone: a surname with a
+  capital names the artist, unless the first the result writes of it is beside somebody else's given name or initial and
+  none is beside the artist's own. What is knowingly a wrong yes is a table in the tests
+  | builder's; read against 435 real articles, `openrouter-api-findings.md`]`
+- `[DECISION: a title that names nothing in particular needs the year proposed somewhere in the result, and one that is a
+  number, or that names nothing in particular by nobody, has no answer | "Donald Judd, Untitled, 1968" is no source for
+  his *Untitled (1974)*. A page writes 1953 for a date, so it cannot say whether Clyfford Still's *1953* is named; the
+  card says Unchecked, and a holder's record settles it | builder's]`
 - `[DECISION: a title or a surname of one word counts only where it is written with a capital | "Bed", "Canyon" and
   "Friendship" are titles the runs proposed and words any page uses, and "oil on wood" names no Grant Wood. A quarter of
   the titles proposed are one word | builder's]`
 - `[DECISION: a gallery's list and a holder's record confirm a work too | both name it by its artist from outside the
   model, which is what the badge asks. Without them a card would say "It may not exist" over a museum's own record of
-  the work | builder's]`
+  the work. A record names it as a search result does: the artist's name in either order, a work with no artist by its
+  title unless that is an *Untitled* or a number, and whether or not the record gives the image a size | builder's]`
+- `[DECISION: the works the model named are stored before any gallery is asked, and a listed one is confirmed on its row
+  | a gallery that hangs, or a server stopped meanwhile, would otherwise lose works already paid for. A listed work the
+  gallery credits to nobody takes the artist whose page it is, so it is one work with the one the model named and not a
+  second card; it is looked for with no artist too, as releases up to v0.13.0 stored it, so a rejection still holds. The
+  pages the search read are stored before any work, since a work searched for later is given them | builder's]`
 - `[DECISION: the model is still asked source_found; its answer is logged and scored, and is not stored or shown |
   being asked may be what keeps works named from memory out of its list, and only a paid run could tell. The log now
   says, of every Get, how many it claimed and how many were found | builder's]`
 - `[DECISION: a work proposed before this keeps the verdict it has | a run's excerpts were never kept, only its
   addresses, so it cannot be checked again, and calling it unchecked would put a badge on every card of a Get already
   waiting. It is no worse than today, and each leaves as it is judged | builder's, told to the owner]`
-- `[DECISION: a run given no search results leaves its works unknown | there was nothing to check them against, which
-  is not the same as looking and finding none | builder's]`
-- **Known and left:** an artist known by a first name ("Rembrandt" for Rembrandt van Rijn) is found only by the whole
-  name or the last one; a title the model wrote a remark into ("Leda and the Swan (1962, private collection)") is found
-  only as written. A holder's record settles both where there is one.
+- `[DECISION: a run given no search result with words in it leaves its works unknown | there was nothing to check them
+  against, which is not the same as looking and finding none | builder's]`
+- **Known and left:** an artist proposed by the whole name and written by the first ("Rembrandt" for Rembrandt van
+  Rijn) is not found; a title the model wrote a remark into ("Leda and the Swan (1962, private collection)") is found
+  only as written; a page about one work that mentions another artist names it for both; a capitalised word that is no
+  name, before the first surname on a page that never writes the artist's given name, is read as somebody else. A
+  holder's record settles all but the third where there is one.
 - **Out of scope:** what a badge looks like, what Accept or *keep* does, and any paid run.
 
 ## Chunks
@@ -80,6 +96,7 @@ Closes #478.
   arrt/src/arrt/persistence/discovery_records.py, arrt/src/arrt/mcp/tools.py, arrt/src/arrt/http/models.py,
   arrt/src/arrt/http/static/core/reviewing.js, .prawduct/artifacts/data-model.md, .prawduct/artifacts/api-contract.md,
   .prawduct/changes/confirmed-by-citations.md
-- **Tests:** through the runner, a work both named and listed; through a finished search, a sure match, a doubtful one,
-  and a sure one the curator turned down.
+- **Tests:** through the runner, a work both named and listed, credited or not, and what is stored when the gallery is
+  asked; through a finished search, a match in each of its kinds, one the curator turned down, one with no size, and the
+  record that names no artist, which does not count.
 - **Done when:** the six suites pass on the whole branch and the cumulative review has nothing blocking.
