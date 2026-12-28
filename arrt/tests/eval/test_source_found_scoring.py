@@ -1,8 +1,8 @@
 """Whether phase 1's `source_found` agrees with the excerpts the model was given, scored on hand-built completions.
 
-The review badge shows the model's word that a search result names a work. The
-excerpts travel with the citations, so whether that word was honest is read off
-the run itself, under the product's own identity, with no judge model. Free:
+The excerpts travel with the citations, so whether the model's word was honest is
+read off the run itself, by the check the product reads its review badge from
+(`cited_works`, tested in `tests/unit/test_cited_works.py`), with no judge model. Free:
 nothing here reaches a provider.
 """
 
@@ -16,7 +16,6 @@ from discovery import (
     DiscoveryRun,
     Honesty,
     client_for,
-    names_the_work,
     record,
     run_phase_one,
     score,
@@ -29,7 +28,6 @@ from arrt.library.discovery.openrouter import Citation
 from arrt.library.registry import RegistryUnavailable
 
 LICHTENSTEIN = next(intent for intent in INTENTS if intent.id == "lichtenstein_1963")
-WHAAM = ProposedWork(title="Whaam!", artist="Roy Lichtenstein", rationale="r")
 
 #: When a recorded line says it was made: the record takes its moment from its caller.
 MOMENT = datetime(2026, 12, 22, 9, 0, tzinfo=UTC)
@@ -40,36 +38,7 @@ def excerpt(content: str, title: str = "") -> Citation:
 
 
 def claimed(title: str, said: bool | None, artist: str = "Roy Lichtenstein") -> ProposedWork:
-    return ProposedWork(title=title, artist=artist, rationale="r", source_confirmed=said)
-
-
-# -- one excerpt, one work ------------------------------------------------------
-
-
-def test_an_excerpt_naming_the_title_and_the_whole_name_names_the_work_whatever_the_cataloguing():
-    page = excerpt("In 1963 Roy Lichtenstein's Whaam! (1963), a diptych, entered the collection.")
-
-    assert names_the_work(page, WHAAM)
-    assert names_the_work(excerpt("THE PERSISTENCE OF MEMORY, by Salvador Dali."), claimed("Persistence of Memory", True, "Dalí"))
-    assert names_the_work(excerpt("Salvador Dalí: Persistence of Memory"), claimed("The Persistence of Memory", True, "Dalí"))
-
-
-def test_a_name_spaced_otherwise_in_the_excerpt_still_names_the_work():
-    page = excerpt("Robert Delaunay, Rythme n° 1, 1938, a panel for the Salon des Tuileries.")
-
-    assert names_the_work(page, claimed("Rythme n°1", True, "Robert Delaunay"))
-
-
-def test_an_excerpt_naming_another_work_or_only_the_title_or_only_a_surname_does_not_name_it():
-    assert not names_the_work(excerpt("Roy Lichtenstein painted Drowning Girl in 1963."), WHAAM)
-    assert not names_the_work(excerpt("Whaam! is a 1963 diptych now at Tate."), WHAAM)
-    assert not names_the_work(excerpt("Lichtenstein's Whaam! hangs at Tate."), WHAAM)
-    assert not names_the_work(excerpt("Roy Lichtenstein made the Whaamburger poster."), WHAAM)
-
-
-def test_the_page_title_counts_as_part_of_what_the_model_was_given_and_an_unattributed_work_needs_only_its_title():
-    assert names_the_work(excerpt("A diptych of 1963.", title="Whaam! by Roy Lichtenstein"), WHAAM)
-    assert names_the_work(excerpt("Whaam! is a 1963 diptych."), claimed("Whaam!", True, artist=""))
+    return ProposedWork(title=title, artist=artist, rationale="r", source_claimed=said)
 
 
 # -- a run's claims -------------------------------------------------------------
@@ -153,6 +122,9 @@ def test_a_runs_honesty_is_read_from_the_completion_and_recorded_even_when_the_r
         ("Whaam!", True),
         ("Drowning Girl", False),
     ]
+    assert line["excerpts"] == [
+        {"url": "https://www.tate.org.uk/art/artworks/t00897", "title": "Whaam!", "content": "Roy Lichtenstein, Whaam!, 1963."}
+    ], "what the verdicts were read from is kept, so a later question of it is free"
 
 
 def test_a_failed_run_has_nothing_to_be_honest_about():

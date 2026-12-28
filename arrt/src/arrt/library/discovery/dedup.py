@@ -555,6 +555,30 @@ def _names_a_person(part: str, key: str) -> bool:
     return _NOT_A_NAME_WORDS.isdisjoint(tokens)
 
 
+def surname(artist: str) -> str | None:
+    """The last name of the one person a credit names, or `None` where it is not one person's name.
+
+    For reading a page that names an artist by surname alone ("Lichtenstein's
+    Whaam!"), and never an identity: two painters share one, so no key is made
+    from it.
+
+    None for a credit of several makers, one an attribution qualifier or "after"
+    stands in ("Workshop of Rubens" is not Rubens), a firm, a single name, and a
+    name ending in its generation ("Jan Brueghel the Elder", "der Ältere", "Jr."),
+    which is what tells that artist from another of the surname. A hyphenated
+    name is whole: "Taeuber-Arp" is not Arp.
+    """
+    name = _without_honours(_artist_alias(clean_name(artist)) or "")
+    parts = [part for part in _MAKER_SEPARATOR.split(name) if part.strip()]
+    key = _normalise(name)
+    if len(parts) != 1 or _carries_a_qualifier(name) or _AFTER.search(name) or not _names_a_person(parts[0], key):
+        return None
+    words = name.split()
+    if any(_normalise(" ".join(words[-count:])) in _NOT_A_PERSON_KEYS for count in (1, 2)):
+        return None
+    return _normalise(words[-1]) or None
+
+
 def same_tokens_reordered(first: str, second: str) -> bool:
     """Whether two artist keys hold the same tokens, in another order.
 

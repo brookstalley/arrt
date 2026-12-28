@@ -93,9 +93,12 @@ class ProposedWork:
     title: str
     rationale: str
     artist: str | None = None
-    #: Whether a source the engine was given confirms the work exists: `None`
-    #: when it did not say (`CandidateWork.source_confirmed`).
+    #: Whether a source the engine was given names the work by its artist, read
+    #: off the source: `None` when it was given none (`CandidateWork.source_confirmed`).
     source_confirmed: bool | None = None
+    #: What the engine itself said of that, `None` when it said nothing. **Counted
+    #: and never shown**: it says yes of nearly every work, named or not.
+    source_claimed: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
