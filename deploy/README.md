@@ -104,10 +104,13 @@ repository. The shape, with the plugin's source as the build context:
 
 ```dockerfile
 ARG ARRT_IMAGE
+FROM ghcr.io/astral-sh/uv:0.11.32 AS uv
 FROM ${ARRT_IMAGE}
 USER root
 COPY . /tmp/plugin
-RUN uv pip freeze --python /opt/venv/bin/python --exclude-editable > /tmp/arrt-locked.txt \
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    export UV_NO_CACHE=1 UV_COMPILE_BYTECODE=1 \
+ && uv pip freeze --python /opt/venv/bin/python --exclude-editable > /tmp/arrt-locked.txt \
  && uv pip install --python /opt/venv/bin/python --constraint /tmp/arrt-locked.txt /tmp/plugin \
  && rm -rf /tmp/plugin /tmp/arrt-locked.txt
 USER 568:568
@@ -116,6 +119,11 @@ USER 568:568
 Build it with `--build-arg ARRT_IMAGE=arrt:<commit>` and deploy that tag in
 place of Arrt's.
 
+- **The recipe brings its own `uv`** (changed 2026-12-28). Arrt's image has carried
+  no build tools since v0.13.0, so a recipe written before then ends in `uv: not
+  found`. The mount lends it to that one step and leaves nothing in the image.
+  Checked against `arrt:f32c3b9e`: a small plugin installed by this recipe
+  imports as uid 568, and the recipe as it was before fails.
 - **The constraint is what keeps Arrt's locked versions.** Without it, the
   installer changes whatever Arrt's dependencies the plugin asks it to. Measured
   2026-10-03: a plugin requiring `httpx<0.28` downgraded Arrt's locked 0.28.1 to

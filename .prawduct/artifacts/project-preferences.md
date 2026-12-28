@@ -253,7 +253,7 @@ Developer preferences for how code is written in this project. Captured during d
 
 - **Branching**: feature-branches (default: feature-branches — create a branch for medium+ work, direct commits to protected branches only for trivial fixes; set to "direct" for solo projects where committing to main is OK)
 - **Protected branches**: main, develop (branches that should not receive direct commits unless branching is "direct")
-- **PR creation**: wait_for_user (default: wait_for_user — only create PRs when explicitly asked; set to "automatic" to create PRs after Critic review passes)
+- **PR creation**: automatic — the owner, 2026-12-28; a deploy and a release are still asked for each time (default: wait_for_user — only create PRs when explicitly asked; set to "automatic" to create PRs after Critic review passes)
 - **PR merge**: automatic — the owner, 2026-11-08: "Please always just merge" (default: wait_for_user — present the PR for user review before merging; set to "automatic" to merge after CI passes and review is clean)
 - **PR merge strategy**: merge commit (default: merge commit — `gh pr merge --merge`; preserves each commit's identity so a reused branch's merge-base stays correct and the review/PR gates don't re-review already-merged work; set to "squash" for one linear commit per PR, or "rebase" — with either, branches are single-use: delete after merge and never reuse, because the rewritten history strands a reused branch's merge-base)
 - **Commit attribution**: none (default: none — no `Co-Authored-By`, `Signed-off-by`, or "Generated with …" trailers on commits or PR bodies; set to "co-authored" to add a Claude `Co-Authored-By` trailer)
