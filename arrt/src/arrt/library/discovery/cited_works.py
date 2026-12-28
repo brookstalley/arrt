@@ -168,8 +168,9 @@ def _joined(words: Sequence[_Word], at: int) -> bool:
 
 
 def _is_an_initial(words: Sequence[_Word], at: int) -> bool:
-    """Whether the word at `at` is one letter and a stop, with another word after it."""
-    return len(words[at].key) == 1 and _AFTER_AN_INITIAL.fullmatch(words[at + 1].after) is not None
+    """Whether the word at `at` is a capital and a stop before another word, as a list's "1." and "Christie's." are not."""
+    initial = len(words[at].key) == 1 and words[at].written.isupper()
+    return initial and _AFTER_AN_INITIAL.fullmatch(words[at + 1].after) is not None
 
 
 class _Whose(Enum):

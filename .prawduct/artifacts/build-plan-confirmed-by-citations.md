@@ -68,8 +68,9 @@ Closes #478.
 - **Known and left:** an artist proposed by the whole name and written by the first ("Rembrandt" for Rembrandt van
   Rijn) is not found; a title the model wrote a remark into ("Leda and the Swan (1962, private collection)") is found
   only as written; a page about one work that mentions another artist names it for both; a capitalised word that is no
-  name, before the first surname on a page that never writes the artist's given name, is read as somebody else. A
-  holder's record settles all but the third where there is one.
+  name, before the first surname on a page that never writes the artist's given name, is read as somebody else, and so
+  are initials run together that the proposal does not give ("FE Church" for Frederic Church). A holder's record settles
+  all but the third where there is one.
 - **Out of scope:** what a badge looks like, what Accept or *keep* does, and any paid run.
 
 ## Chunks

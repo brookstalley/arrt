@@ -1109,8 +1109,10 @@ the strict reading above.
   scorer's check named 403 and the product's 418; of the 17 left, 10 are not one
   work (a list, a series, a catalogue) and 7 write the title otherwise. By each of
   the other 24 artists, 10 of 10,440 were named, each because the page writes that
-  name for somebody or something else ("Christ Church", a bust of Homer). Encyclopaedia prose is not what a search returns, so these are no
-  estimate of either rate in a run.
+  name for somebody or something else ("Christ Church", a bust of Homer). These
+  are the figures of the rule as merged, read again after its last change.
+  Encyclopaedia prose is not what a search returns, so they are no estimate of
+  either rate in a run.
 - **A work no excerpt names is not a work that does not exist.** 63 of the 220
   (29%) resolve in Wikidata, against 322 of the 647 named (50%). So the card's
   *Not confirmed* is a reason to look and no verdict, and a holder's record of
