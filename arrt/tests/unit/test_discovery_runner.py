@@ -389,8 +389,8 @@ def test_each_proposed_work_carries_the_engines_reason_for_it(runner, services):
         assert work.proposed_artist == "Salvador Dalí"
 
 
-def test_each_proposed_work_carries_the_engines_word_on_its_source(runner, services, engine):
-    """Through the runner, so a word the engine said and nobody stored fails here."""
+def test_each_proposed_work_carries_whether_a_source_names_it(runner, services, engine):
+    """Through the runner, so an answer the engine gave and nobody stored fails here."""
     engine.result = WorkList(
         works=(
             ProposedWork(title="The Elephants", rationale="Named in the search.", artist="Salvador Dalí", source_confirmed=True),
@@ -902,6 +902,46 @@ def test_a_cited_gallery_page_that_named_no_works_proposes_the_works_the_gallery
     assert sorted(gallery.CONTROL.found["gallery"]) == sorted(on_the_page[:24])
     assert {work.resolution_status for work in proposed} == {ResolutionStatus.RESOLVED}
     assert run.status is RunStatus.COMPLETED
+
+
+@pytest.mark.parametrize("credited", [True, False], ids=["the-page-credits-each", "the-page-is-the-artists"])
+def test_a_work_the_engine_named_and_the_gallery_lists_is_confirmed_by_the_page(
+    services, engine, settings, roster, gallery, credited
+):
+    """The excerpt named none of the page's works, which is why it was listed, so it cannot speak for one of them.
+
+    Run with no phase 2, whose finder would confirm the work by its record.
+    """
+    [on_the_page, *_] = re.findall(r'<span class="title">([^<]+)</span>', gallery.PAGE)
+
+    def list_works(page, artist, *, at_most):
+        listed = roster.list_works(page, artist, at_most=at_most)
+        return listed if credited else tuple(replace(found, artist=None) for found in listed)
+
+    runner = DiscoveryRunner(
+        services.discovery,
+        services.spend,
+        engine,
+        settings.discovery_settings,
+        spawn=lambda work: work(),
+        check_page=Policy(),
+        list_works=list_works,
+    )
+
+    _, proposed = listed_run(
+        services,
+        runner,
+        engine,
+        galleries=(GalleryTarget(artist="Iris Fennimore", page_url=gallery.GALLERY_PAGE),),
+        citations=(gallery.GALLERY_PAGE,),
+        works=(
+            ProposedWork(title=on_the_page, artist="Iris Fennimore", rationale="Named.", source_confirmed=False),
+            ProposedWork(title="A Work Not Listed", artist="Iris Fennimore", rationale="Named.", source_confirmed=False),
+        ),
+    )
+
+    named = {work.proposed_title: work.source_confirmed for work in proposed if work.rationale == "Named."}
+    assert named == {on_the_page: True, "A Work Not Listed": False}
 
 
 def test_a_gallery_page_that_is_not_one_the_search_cited_is_dropped_by_name(services, engine, settings, roster, gallery, caplog):

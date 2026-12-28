@@ -1037,29 +1037,38 @@ class DiscoveryRunner:
         **A listed work goes through the same two skips**, after every work the
         engine named, so a work both named and listed is proposed once, as the
         engine named it. The last count is how many listed works were proposed,
-        which the first count includes.
+        which the first count includes. **The gallery's page confirms it all the
+        same**: it was listed because the excerpt named none of its works, so the
+        excerpt alone would say no source names it.
         """
         counts = Counter[str]()
         seen: set[str] = set()
+        listed = tuple(self._listed(produced))
+        # By the artist whose page it is, where the listing names none beside the work.
+        on_a_page = {
+            work_dedup_key(title=found.title.strip(), artist=(found.artist or "").strip() or artist)
+            for _, artist, found in listed
+        }
         for work in produced.works:
             self._propose_one(
                 run_id,
                 title=work.title,
                 artist=work.artist,
                 rationale=work.rationale,
-                source_confirmed=work.source_confirmed,
+                source_confirmed=(
+                    True if work_dedup_key(title=work.title, artist=work.artist) in on_a_page else work.source_confirmed
+                ),
                 seen=seen,
                 counts=counts,
             )
         before = counts["proposed"]
-        for page, artist, found in self._listed(produced):
+        for page, artist, found in listed:
             self._propose_one(
                 run_id,
                 title=found.title.strip(),
                 artist=(found.artist or "").strip() or None,
                 rationale=_listed_rationale(page, (found.artist or "").strip() or artist),
-                # The holder's own page lists it, by the holder's own title: the
-                # one confirmation that is not the model's word.
+                # The holder's own page lists it, by the holder's own title.
                 source_confirmed=True,
                 seen=seen,
                 counts=counts,

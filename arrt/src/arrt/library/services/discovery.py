@@ -233,6 +233,15 @@ class Proposed(NamedTuple):
     under_way: bool
 
 
+def _named_by_a_holder(work: CandidateWork, held: Sequence[CandidateImage]) -> bool:
+    """Whether some holder's record names a proposed work by its title and its artist.
+
+    Only of a work phase 1 proposed: a chosen or offered one is confirmed by
+    where it came from, and says nothing here.
+    """
+    return work.provenance is WorkProvenance.PROPOSED and any(image.confidence >= CONFIDENT for image in held)
+
+
 class DiscoveryService:
     """Read and write the pre-acceptance pipeline."""
 
@@ -995,8 +1004,8 @@ class DiscoveryService:
 
         `rationale` is required because a review card that cannot say *why* this
         work matched the intent asks the curator to judge a bare title.
-        `source_confirmed` is phase 1's word on whether a source confirms it, or
-        `None` for none (`CandidateWork.confirmation`).
+        `source_confirmed` is whether a source phase 1 was given names it, or
+        `None` where it was given none (`CandidateWork.confirmation`).
 
         Suppression is refused rather than silently skipped, and `reconsider`
         exists because the rule is "unless the curator explicitly reconsiders it"
@@ -1688,6 +1697,12 @@ class DiscoveryService:
         **A scan the curator chose stays on offer**, whatever this search found, and is
         the one a work they asked to keep is accepted on. Wanting the work since then
         gave the choice up (`want`).
+
+        **A holder's record sure of the title and the artist confirms the work**
+        (`CandidateWork.source_confirmed`), whatever phase 1's sources said, so no
+        card says a work may not exist over a museum's own record of it. One the
+        curator turned down counts: the scan was refused, and the record still
+        names the work.
         """
         at = self._now()
         with self._store.transaction():
@@ -1705,6 +1720,7 @@ class DiscoveryService:
                 work,
                 resolution_status=status,
                 unresolved_reason=reason,
+                source_confirmed=True if _named_by_a_holder(work, held) else work.source_confirmed,
                 # A wanted work returns to review once a scan is on offer, which
                 # is what a re-search is for. It stays where it is when nothing was
                 # found, which is what makes a dead end visible rather than a

@@ -1933,10 +1933,11 @@ class CandidateWorkOut(BaseModel):
     #: the wall, and those lead to opposite actions.
     unresolved_reason: str | None
     #: `confirmed`, `unconfirmed` or `unknown` (`Confirmation`): whether a source
-    #: confirms the work exists. A proposed work is confirmed only on phase 1's
-    #: word that a search result names it; with no word it is `unknown`, never
-    #: confirmed. The card marks anything not confirmed *Not confirmed*, and the
-    #: review listing sorts unconfirmed works after confirmed ones.
+    #: confirms the work exists. A proposed work is confirmed only by a source that
+    #: names it by its artist: a search result, a gallery's page or a holder's
+    #: record. With nothing to check it against it is `unknown`, never confirmed.
+    #: The card marks an unconfirmed work *Not confirmed* and an unknown one
+    #: *Unchecked*, and the review listing sorts both after confirmed ones.
     confirmation: str
     #: Whether the curator asked to keep the work as they chose it.
     keep: bool = False
