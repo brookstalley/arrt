@@ -65,7 +65,7 @@ gets a page inside an existing section, never a section of its own; a new one ne
 > **What it replaced.** From 2026-09-30 the whole surface was laid out like the *arr apps, with the library as home;
 > before that (2026-08-11) it was three flat places with no drawer. Two rulings give way with it: *no new top-level
 > section* (ruling 9 of `ia-proposal.md`) and *home is the library* (ruling 1). *(The builder's reading of the mandate,
-> open to the owner's veto.)*
+> kept by the owner on 2026-12-28: `owner-rulings.md`.)*
 >
 > **Enforcement:** the Critic judges placement and naming, because neither can be
 > found with a grep. The browser suite holds the shape of both halves (the four
@@ -256,7 +256,7 @@ takes — and refuses one of five words or fewer that opens with "The ".
   rule would be a *smart theme* on a page. The field, its code names and the
   records keep their spellings.
 - **Your collection, the Library and Works** *(ruling 2 of 2026-11-19, amended 2026-12-23 and
-  2026-12-24 by `build-plan-art-first.md`, open to the owner's veto)*. What the household holds
+  2026-12-24 by `build-plan-art-first.md`, kept by the owner on 2026-12-28)*. What the household holds
   is **your collection** in every sentence at the front of the house: *In your collection*,
   *Already in your collection*, *It stays in your collection*. That goes for whatever a page of
   the front can open, a Get and a Review among them, and for the search. It read *your library*

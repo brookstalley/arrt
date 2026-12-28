@@ -47,13 +47,15 @@ this release:
 2. **Delete a `DISCOVERY_SEARCH_COST_USD=0.001` line, or raise it to 0.005**, the measured price and the new default. The
    old `.env.example` set 0.001 as a live line, and a deployment that copied it goes on quoting searches at a fifth of
    their cost.
-3. **Set `TIME_ZONE` (such as `Europe/London`) if any wall is to have dark hours.** They are refused until it is set.
-4. **Set `WIKIDATA_USER_AGENT` if it is not set.** Much of Today and Discover leads on from Wikidata, Wikipedia and
-   Wikimedia Commons, which this now covers. Without it only a first edition of finds is offered.
+3. **Choose the household's time zone in Settings › General if any wall is to have dark hours.** They are refused until
+   it is set. `TIME_ZONE` in the environment sets it too, and locks that control.
+4. **Set `WIKIDATA_USER_AGENT` if it is not set.** It covers Wikidata, Wikipedia and Wikimedia Commons, which Today and
+   Discover lead on from. Without it there are no finds, no topics, and nothing beyond the collection from any work.
 5. **The first start is busy, and calls no paid model for it.** It adds two tables (`asked_works`, `fact_lookups`) and
    nullable columns; the shape generation stays at 1, so no pre-migration copy is taken. In the background it re-keys
    candidate rows, sweeps the tile cache, links artists and works through Wikidata, reads each held work's palette, and
-   queues a fetch for each accepted work whose original or master file is missing.
+   queues a fetch for each accepted work whose original or master file is missing. It also asks museums, Wikidata and
+   Wikipedia for what each work's label lacks, two seconds apart, which can take an hour or more on a large library.
 6. **Pass `--build-arg ARRT_COMMIT=<commit>` when building the image** (`deploy/README.md`), or System › Status › About
    shows the commit as *Not recorded*.
 7. **Private source plugins load unchanged.** The interface goes from 1.8 to 1.12, each step additive. Build on the
@@ -66,11 +68,11 @@ Player does at 1.4.0), so no Player moves for this deploy.
 
 ## Rollback
 
-**v0.12.2's image alone is the way back.** Measured on 2026-12-28: v0.12.2's own code, run over
-`arrt/tests/fixtures/catalogues/v0.13.0.sql`, opened the file, left every new table and column in place, and the works,
-themes and walls were all there. Each new column is nullable, so what v0.12.2 writes is a row v0.13.0 can read. What it
-does not do is honour them: a wall's dark hours are not published, and notes, covers and waits are not shown, until
-v0.13.0 runs again. Rolling Heresay back below contract 1.9 still means moving Arrt back to client 0.8.0 first.
+**v0.12.2's image alone is the way back.** Measured by hand on 2026-12-28, over a copy of
+`arrt/tests/fixtures/catalogues/v0.13.0.sql` with every new column of its six widened tables filled: v0.12.2's own code
+opened it, then rewrote each work, theme, wall, proposed work, proposed scan and queued fetch in it (13 rows), and every
+new value was still there. The two new tables stayed, and were empty in that copy. What v0.12.2 does not do is honour
+them: a wall's dark hours are not published, and notes, covers and waits are not shown, until v0.13.0 runs again. Rolling Heresay back below contract 1.9 still means moving Arrt back to client 0.8.0 first.
 
 ## Evidence
 
