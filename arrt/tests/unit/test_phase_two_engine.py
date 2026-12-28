@@ -163,6 +163,48 @@ def test_a_matching_record_the_provider_could_not_size_reports_size_unknown():
     assert refused == {UnresolvedReason.SIZE_UNKNOWN}
 
 
+@pytest.mark.parametrize(
+    ("asked", "holds", "named"),
+    [
+        ("Grant Wood", "Grant Wood", True),
+        ("Grant Wood", "Wood Grant", True),
+        (None, "Grant Wood", True),
+        ("Grant Wood", None, False),
+        ("Grant Wood", "Elizabeth Layton", False),
+    ],
+    ids=["by-its-artist", "in-another-order", "a-work-with-no-artist", "record-names-nobody", "another-artist"],
+)
+@pytest.mark.parametrize("sized", [True, False], ids=["sized", "no-size"])
+def test_a_search_says_whether_a_record_named_the_work_whatever_became_of_its_image(asked, holds, named, sized):
+    """A record with no size is refused and becomes no row, so nothing later could tell it was there."""
+    size = {} if sized else {"width": None, "height": None}
+    record = an_instance("American Gothic", artist=holds, **size)
+    engine = PhaseTwoEngine(ImageSourcePool([StubSearch(record)]), profile=PROFILE)
+
+    found = engine.resolve(ImageQuery(title="American Gothic", artist=asked))
+
+    assert found.named is named
+    assert not (found.instances and not sized)
+
+
+@pytest.mark.parametrize("title", ["Untitled (1974)", "1953"], ids=["names-nothing", "a-number"])
+@pytest.mark.parametrize(("artist", "named"), [(None, False), ("Clyfford Still", True)], ids=["no-artist", "by-its-artist"])
+def test_a_title_some_holder_is_bound_to_have_names_a_work_only_with_its_artist(title, artist, named):
+    """As a search result does: an *Untitled* by somebody is no record of this one."""
+    engine = PhaseTwoEngine(ImageSourcePool([StubSearch(an_instance(title, artist="Clyfford Still"))]), profile=PROFILE)
+
+    found = engine.resolve(ImageQuery(title=title, artist=artist))
+
+    assert (len(found.instances), found.named) == (1, named)
+
+
+def test_a_search_that_names_the_work_once_says_so_whatever_the_next_record_is():
+    records = (an_instance("American Gothic", artist="Grant Wood"), an_instance("American Gothic"), an_instance("Nighthawks"))
+    engine = PhaseTwoEngine(ImageSourcePool([StubSearch(*records)]), profile=PROFILE)
+
+    assert engine.resolve(ImageQuery(title="American Gothic", artist="Grant Wood")).named is True
+
+
 def test_the_two_ways_a_result_can_fail_identity_are_reported_apart():
     """The distinction the whole column exists for, in one search.
 

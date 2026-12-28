@@ -962,14 +962,10 @@ class DiscoveryRunner:
             )
             return
         try:
+            self._discovery.record_search(run_id, strategy=produced.strategy, citations=produced.citations)
             proposed, suppressed, duplicates, listed = self._propose(run_id, produced)
             estimate = self._settings.phase2_estimate_usd(proposed)
-            self._discovery.finish_work_list(
-                run_id,
-                estimated_cost_usd=estimate,
-                strategy=produced.strategy,
-                citations=produced.citations,
-            )
+            self._discovery.finish_work_list(run_id, estimated_cost_usd=estimate)
         except ServiceError as exc:
             self._could_not_settle(run_id, exc)
             return
@@ -1037,10 +1033,21 @@ class DiscoveryRunner:
         **A listed work goes through the same two skips**, after every work the
         engine named, so a work both named and listed is proposed once, as the
         engine named it. The last count is how many listed works were proposed,
-        which the first count includes.
+        which the first count includes. **The gallery's page confirms it all the
+        same**: it was listed because the excerpt named none of its works, so the
+        excerpt alone would say no source names it.
+
+        **The galleries are asked once the engine's works are stored**, which a
+        slow gallery or a stopped server would otherwise lose, already paid for.
+
+        **A listed work its page credits to nobody is looked for with no artist
+        too**, in both skips. It is stored by the artist whose page it is, and the
+        same work may be stored with none: named so by the model, or listed by a
+        release up to v0.13.0, which gave such a work no artist.
         """
         counts = Counter[str]()
-        seen: set[str] = set()
+        #: Each work this run has met, by its key: its stored id, or `None` where it was skipped as suppressed.
+        seen: dict[str, str | None] = {}
         for work in produced.works:
             self._propose_one(
                 run_id,
@@ -1048,19 +1055,25 @@ class DiscoveryRunner:
                 artist=work.artist,
                 rationale=work.rationale,
                 source_confirmed=work.source_confirmed,
+                keys=(work_dedup_key(title=work.title, artist=work.artist),),
                 seen=seen,
                 counts=counts,
             )
         before = counts["proposed"]
-        for page, artist, found in self._listed(produced):
+        for page, title, artist, credited in self._listed(produced):
+            keys = tuple(work_dedup_key(title=title, artist=name) for name in ((artist,) if credited else (artist, None)))
+            for key in keys:
+                named = seen.get(key)
+                if named is not None:
+                    self._discovery.confirm_work(named)
             self._propose_one(
                 run_id,
-                title=found.title.strip(),
-                artist=(found.artist or "").strip() or None,
-                rationale=_listed_rationale(page, (found.artist or "").strip() or artist),
-                # The holder's own page lists it, by the holder's own title: the
-                # one confirmation that is not the model's word.
+                title=title,
+                artist=artist,
+                rationale=_listed_rationale(page, artist),
+                # The holder's own page lists it, by the holder's own title.
                 source_confirmed=True,
+                keys=keys,
                 seen=seen,
                 counts=counts,
             )
@@ -1074,33 +1087,37 @@ class DiscoveryRunner:
         artist: str | None,
         rationale: str,
         source_confirmed: bool | None,
-        seen: set[str],
+        keys: Sequence[str],
+        seen: dict[str, str | None],
         counts: Counter[str],
     ) -> None:
-        key = work_dedup_key(title=title, artist=artist)
-        if key in seen:
+        """Store a work unless this run has met it, or the curator turned it down, under any of `keys`: its own first."""
+        if any(key in seen for key in keys):
             counts["duplicate"] += 1
             log.info("skipping a work this run already proposed", extra={"event": "work.duplicate", "work_title": title})
             return
-        seen.add(key)
-        if self._discovery.is_work_suppressed(key):
+        seen[keys[0]] = None
+        if any(self._discovery.is_work_suppressed(key) for key in keys):
             counts["suppressed"] += 1
             log.info(
                 "skipping a work the curator has already rejected",
                 extra={"event": "work.suppressed", "work_title": title},
             )
             return
-        self._discovery.propose_work(
+        seen[keys[0]] = self._discovery.propose_work(
             run_id=run_id,
             proposed_title=title,
             rationale=rationale,
             proposed_artist=artist,
             source_confirmed=source_confirmed,
-        )
+        ).id
         counts["proposed"] += 1
 
-    def _listed(self, produced: WorkList) -> Iterator[tuple[str, str, FoundImage]]:
-        """Each work a gallery lists for an artist phase 1 named at it, with the page and the artist it was listed for.
+    def _listed(self, produced: WorkList) -> Iterator[tuple[str, str, str, bool]]:
+        """Each work a gallery lists for an artist phase 1 named at it: the page, its title, its artist, and whether credited.
+
+        The artist is the one the listing credits, or the one whose page it is
+        where it credits none.
 
         **Only a page the search cited is asked about.** `page_url` is the
         model's word for which citation it meant, and an address the model wrote
@@ -1156,7 +1173,8 @@ class DiscoveryRunner:
             )
             for found in listed[:LISTED_WORKS_PER_GALLERY]:
                 if found.title.strip():
-                    yield page, target.artist, found
+                    credited = (found.artist or "").strip()
+                    yield page, found.title.strip(), credited or target.artist, bool(credited)
 
     @staticmethod
     def _cited(target: GalleryTarget, cited: set[str]) -> bool:
@@ -1423,7 +1441,12 @@ class DiscoveryRunner:
             # raises for one that could not be asked, and that attempt's pages go
             # with it; a later search of the work records them.
             self._sightings.record(work.wikidata_qid, resolution.pages, work_title=work.proposed_title)
-        return self._settle_work(work, self._compared(work, resolution.instances, previews), refusals=resolution.refusals)
+        return self._settle_work(
+            work,
+            self._compared(work, resolution.instances, previews),
+            refusals=resolution.refusals,
+            named=resolution.named,
+        )
 
     def _kept_waiting(self, work: CandidateWork, failure: ImageSearchFailure, previews: PreviewCache) -> WorkOutcome:
         """What is recorded and told of a work some source could not be asked about, where somebody asked to keep it.
@@ -1449,7 +1472,12 @@ class DiscoveryRunner:
         return WorkOutcome.UNREACHABLE
 
     def _settle_work(
-        self, work: CandidateWork, seen: Iterable[_Seen], *, refusals: frozenset[UnresolvedReason] = frozenset()
+        self,
+        work: CandidateWork,
+        seen: Iterable[_Seen],
+        *,
+        refusals: frozenset[UnresolvedReason] = frozenset(),
+        named: bool = False,
     ) -> WorkOutcome:
         """Record the scans found of a work and what they settle, in one act.
 
@@ -1457,11 +1485,13 @@ class DiscoveryRunner:
 
         The refusals travel on because they cannot be recovered from the store:
         a result the search discarded never became a row, so which gate turned
-        it away is knowable only at the attempt that made the judgement.
+        it away is knowable only at the attempt that made the judgement. `named`
+        travels for the same reason: a record that named the work and had no size
+        is one of those.
         """
         with self._discovery.one_act():
             self._record(work, seen)
-            outcome = self._discovery.record_resolution(work.id, refusals=refusals)
+            outcome = self._discovery.record_resolution(work.id, refusals=refusals, named=named)
         if not outcome.applied:
             log.info(
                 "a resolution finished against a work the curator had already decided; reporting, not applying",

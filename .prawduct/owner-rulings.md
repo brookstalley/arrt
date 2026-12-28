@@ -4,6 +4,20 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-28: v0.13.0 is deployed without a Smithsonian key, and pull requests open without asking
+
+The builder put four numbered asks, each with a recommended yes, and the owner answered "Yes to all. Where do I get a
+Smithsonian key":
+
+1. Deploy v0.13.0 to the NAS though it has no `SMITHSONIAN_API_KEY`: yes. The Smithsonian source declines until a key is
+   set; the question says the owner means to get one.
+2. Open the pull request for #478: yes. It names two wrong confirmations left in on purpose ("de Kooning, Elaine" for a
+   work by Willem de Kooning, "Raphael Soyer" for one by Raphael), told to the owner in the same message as theirs to
+   overrule.
+3. Pull requests open without asking from now on: yes. `PR creation` in `project-preferences.md` is `automatic`. Deploys
+   and releases are still asked for each time.
+4. Dismiss Prawduct's advisory on the size of `.prawduct/project-state.yaml`: yes.
+
 ## 2026-12-28: v0.13.0 goes to the NAS, #478 is next, and there is a new Heresay client
 
 With v0.13.0 released, the builder asked two things and the owner answered "Yes to all. And there's a new heresay client

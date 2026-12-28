@@ -202,7 +202,7 @@ function doubtIn(kind, { work, shown, standing }) {
   if (kind === "doubtful_match" && standing > 1) return `${counted(standing, "scan")} were found, and none is certainly this work.`;
   if (kind === "all_turned_down") return "You have turned down every scan of it.";
   if (kind === "unconfirmed") return "Nothing that was found names this work by this artist, so it may not exist.";
-  if (kind === "unchecked") return "Nobody has checked that this work exists.";
+  if (kind === "unchecked") return "There was nothing to check this work against.";
   return NOT_KEPT_WORDS[kind] || "Arrt was not sure of it.";
 }
 

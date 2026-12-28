@@ -56,7 +56,9 @@ The NAS runs v0.12.2, deployed on 2026-12-01 and read back on 2026-12-28, so onl
    Wikipedia for what each work's label lacks, two seconds apart, which can take an hour or more on a large library.
 6. **Pass `--build-arg ARRT_COMMIT=<commit>` when building the image** (`deploy/README.md`), or System › Status › About
    shows the commit as *Not recorded*.
-7. **Private source plugins load unchanged.** The interface goes from 1.8 to 1.12, each step additive. Build on the
+7. **Private source plugins load unchanged, but the recipe that installs them changes** (found at the deploy, 2026-12-28:
+   this said only the first half). Arrt's image carries no `uv` any more, so a derived image's Dockerfile brings its own:
+   `deploy/README.md` § A private source plugin. The interface goes from 1.8 to 1.12, each step additive. Build on the
    plugins the NAS runs or a later commit, never older ones.
 8. **An agent or script that accepts proposals:** an acceptance that names no scan is refused where another scan is on
    offer than the one shown (`another_on_offer`), and a work's facets no longer list a `facet_id`. No route is removed.
@@ -81,4 +83,5 @@ them: a wall's dark hours are not published, and notes, covers and waits are not
 ## Deploy
 
 This merge deploys nothing by itself. The owner's go of 2026-12-28 was for the release and said a deploy is a separate
-yes; the NAS then moves to `main` by the homelab runbook.
+yes, which they gave the same day, without a `SMITHSONIAN_API_KEY` (`owner-rulings.md`). The NAS moves to `main` by the
+homelab runbook, whose *Last executed* line says when it did.

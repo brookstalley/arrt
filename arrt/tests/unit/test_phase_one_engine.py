@@ -34,6 +34,7 @@ def responding(
     cost: str = "0.00523535",
     inference: str = "0.00023535",
     cited: tuple[str, ...] = ("https://example.org/p",),
+    excerpt: str = "c",
 ):
     """A provider that returns `answer` with the measured cost decomposition, citing `cited` when it searched."""
 
@@ -41,7 +42,7 @@ def responding(
         message: dict = {"content": json.dumps(answer)}
         if searched:
             message["annotations"] = [
-                {"type": "url_citation", "url_citation": {"url": url, "title": "t", "content": "c"}} for url in cited
+                {"type": "url_citation", "url_citation": {"url": url, "title": "t", "content": excerpt}} for url in cited
             ]
         return httpx.Response(
             200,
@@ -767,7 +768,7 @@ def test_the_schema_asks_whether_a_source_confirms_each_work():
     [(True, True), (False, False), ("yes", None), (None, None)],
     ids=["found", "not-found", "not-a-boolean", "absent"],
 )
-def test_a_work_carries_the_models_word_on_its_source_and_no_word_is_none(said, read):
+def test_a_work_carries_the_models_word_on_its_source_to_be_counted_and_no_word_is_none(said, read):
     """Read only as a boolean: anything else is no word, never a verdict either way."""
     entry = {"title": "T", "artist": "A", "rationale": "r"}
     if said is not None:
@@ -775,7 +776,35 @@ def test_a_work_carries_the_models_word_on_its_source_and_no_word_is_none(said, 
 
     produced = engine_over(responding({"strategy": "s", "works": [entry]})).enumerate_works(asked())
 
-    assert produced.works[0].source_confirmed is read
+    assert produced.works[0].source_claimed is read
+
+
+def test_a_work_is_confirmed_by_the_pages_the_search_returned_whatever_the_model_says_of_them(caplog):
+    """The model's word is wrong both ways here, and is counted beside the pages' in the log, never carried as theirs."""
+    answer = {
+        "strategy": "s",
+        "works": [
+            {"title": "Whaam!", "artist": "Roy Lichtenstein", "rationale": "r", "source_found": False},
+            {"title": "Look Mickey", "artist": "Roy Lichtenstein", "rationale": "r", "source_found": True},
+            {"title": "Blam", "artist": "Roy Lichtenstein", "rationale": "r", "source_found": True},
+        ],
+    }
+    handler = responding(answer, excerpt="Roy Lichtenstein, Whaam!, 1963. Acrylic and oil on canvas.")
+
+    with caplog.at_level("INFO", logger="arrt.library.discovery.phase_one"):
+        produced = engine_over(handler).enumerate_works(asked())
+
+    assert {work.title: work.source_confirmed for work in produced.works} == {"Whaam!": True, "Look Mickey": False, "Blam": False}
+    [line] = [record for record in caplog.records if getattr(record, "event", None) == "engine.completed"]
+    assert (line.works_returned, line.works_named_by_a_source, line.works_claimed_sourced) == (3, 1, 2)
+
+
+def test_a_run_that_searched_nothing_confirms_nothing_and_denies_nothing():
+    answer = {"strategy": "s", "works": [{"title": "T", "artist": "A", "rationale": "r", "source_found": True}]}
+
+    produced = engine_over(responding(answer, searched=False)).enumerate_works(asked(allowance=0))
+
+    assert produced.works[0].source_confirmed is None
 
 
 # -- what the model is told -----------------------------------------------------

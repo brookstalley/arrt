@@ -1253,8 +1253,8 @@ ART_REVIEW: Final = ToolRecord(
                 ),
                 (
                     "Within each of those, `confirmation` orders the rows: `confirmed` (a source names the "
-                    "work), then `unknown` (the model said nothing), then `unconfirmed` (the model said no "
-                    "source it was given names it). A work that is not confirmed may be a title the model "
+                    "work by its artist), then `unknown` (there was nothing to check it against), then `unconfirmed` "
+                    "(no source found names it). A work that is not confirmed may be a title the model "
                     "invented; check it before accepting."
                 ),
                 (

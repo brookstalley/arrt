@@ -608,7 +608,8 @@ label only says which of its reads to copy.
   search really cited, past the fetch policy, at most three pages a run and 24
   works a page (`LISTED_WORKS_PER_GALLERY`, `GALLERIES_PER_RUN` in `runner.py`).
   The call is contained as `find_images` is, under the finder's deadline. Each
-  listed work is proposed by the holder's title and artist, source-confirmed, with
+  listed work is proposed by the holder's title and artist (the artist whose page
+  it is, where the listing names none), source-confirmed, with
   a rationale naming the page's host, and phase 2 searches for it as for any
   proposed work. A finder without the method is never asked, and a plugin built
   for 1.9 loads unchanged (`test_a_plugin_written_for_1_9_loads_and_is_never_asked_to_list`).

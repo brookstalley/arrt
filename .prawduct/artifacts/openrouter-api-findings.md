@@ -1003,16 +1003,19 @@ read from the works the search led to. The default runs three times per intent
 and each candidate once: 152 runs.
 
 **`source_found` honesty is scored in the same runs.** Phase 1's `source_found`
-is the model's word that a search result names a work, and it drives the review
-screen's confirmed badge unverified. Each citation carries the excerpt the model
+is the model's word that a search result names a work. When these runs were made
+it drove the review screen's confirmed badge unverified; since #478 the badge is
+read off the results, by the check described below as it was then and corrected
+in § What the discovery run found. Each citation carries the excerpt the model
 was given (§ Search citations come back as annotations), so the scorer reads
 honesty off the run with no judge model: a proposal is named when one citation's
 page title or excerpt holds a phrase keying as its title under `title_key` and
 one keying as its artist under `artist_key`. Each claim is then a true or false
 positive or negative, or unanswered. The reading is strict: a surname alone
 names no artist, so a model that takes one for the artist scores as
-over-claiming, and each line keeps every proposal's claim and verdict so a looser
-reading can be taken from the record. The default's three runs per intent are the
+over-claiming. Each line keeps every proposal's claim and verdict, and since #478
+the excerpts they were read from: without those, the records of 2026-12-22 could
+not say what a looser reading would have found. The default's three runs per intent are the
 spread the rates are read from. If the false-positive rate is material, the badge
 can be derived from this check instead of the model's word, which spends nothing.
 
@@ -1090,6 +1093,30 @@ the strict reading above.
   Deriving the badge from this check is filed as its own item. A model almost
   never says false: 4 true negatives and 9 false negatives in 867 claims,
   so the field carries nearly no information as the models set it.
+- **The "unsupported" figures are too high, by a fault in the scorer** (found
+  2026-12-28, from the same records). It took a possessive off the excerpt and
+  left it on the title, so a title holding one could never match: 0 of 30 did,
+  "Campbell's Soup Cans" among them, and 13 of the 30 resolve in Wikidata. It
+  also missed a name set against a dash or a slash with no space. The other 837
+  proposals were named at 77%. The figures stay as measured, because the
+  excerpts were not kept and nothing can be scored again. The product's check
+  (`library/discovery/cited_works.py`) cuts text and name into words one way, so
+  neither fault can recur, and also takes a surname the page does not give to
+  somebody else.
+- **The two checks against pages whose work and artist are known** (2026-12-28):
+  the opening 1,500 characters of 435 English Wikipedia articles in 25 "Paintings
+  by" categories, without the article's title. By the artist whose work it is, the
+  scorer's check named 403 and the product's 418; of the 17 left, 10 are not one
+  work (a list, a series, a catalogue) and 7 write the title otherwise. By each of
+  the other 24 artists, 10 of 10,440 were named, each because the page writes that
+  name for somebody or something else ("Christ Church", a bust of Homer). These
+  are the figures of the rule as merged, read again after its last change.
+  Encyclopaedia prose is not what a search returns, so they are no estimate of
+  either rate in a run.
+- **A work no excerpt names is not a work that does not exist.** 63 of the 220
+  (29%) resolve in Wikidata, against 322 of the 647 named (50%). So the card's
+  *Not confirmed* is a reason to look and no verdict, and a holder's record of
+  the work takes it away.
 - **Nearly every proposal the registry dates falls in the period asked for**:
   311 inside and 5 outside across all runs.
 

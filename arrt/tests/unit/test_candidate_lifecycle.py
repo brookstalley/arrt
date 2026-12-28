@@ -9,7 +9,8 @@ not, and what a work looks like on the far side of an acceptance.
 import pytest
 
 from arrt.library.discovery.dedup import work_dedup_key
-from arrt.persistence.discovery_records import ResolutionStatus, UnresolvedReason, Verdict
+from arrt.library.discovery.phase_two import CONFIDENT, REORDERED_NAME, TITLE_ONLY, UNATTRIBUTED_RECORD
+from arrt.persistence.discovery_records import Confirmation, ResolutionStatus, UnresolvedReason, Verdict
 from arrt.persistence.records import ArtworkStatus, RightsStatus
 from arrt.services.errors import ServiceError
 
@@ -313,6 +314,81 @@ def test_finding_an_instance_resolves_the_work_and_selects_it(discovery, propose
     assert outcome.resolution_status is ResolutionStatus.RESOLVED
     assert outcome.selected.id == found.id
     assert outcome.applied is True
+
+
+@pytest.mark.parametrize(
+    ("artist", "confidence", "turned_down", "confirmation"),
+    [
+        ("Hans Holbein", CONFIDENT, False, Confirmation.CONFIRMED),
+        ("Hans Holbein", CONFIDENT, True, Confirmation.CONFIRMED),
+        ("Hans Holbein", REORDERED_NAME, False, Confirmation.CONFIRMED),
+        (None, TITLE_ONLY, False, Confirmation.CONFIRMED),
+        ("Hans Holbein", UNATTRIBUTED_RECORD, False, Confirmation.UNCONFIRMED),
+    ],
+    ids=["title-and-artist", "and-the-scan-turned-down", "name-in-another-order", "a-work-with-no-artist", "record-names-nobody"],
+)
+def test_a_record_that_names_the_work_by_its_artist_confirms_one_no_source_named(
+    discovery, propose, add_image, artist, confidence, turned_down, confirmation
+):
+    """Else the card would say the work may not exist over a museum's own record of it."""
+    work = propose(proposed_artist=artist, source_confirmed=False)
+    found = add_image(work, confidence=confidence)
+    if turned_down:
+        discovery.reject_image(found.id)
+
+    discovery.record_resolution(work.id)
+
+    assert discovery.get_candidate_work(work.id).confirmation is confirmation
+
+
+def test_a_record_called_untitled_does_not_confirm_an_untitled_proposed_with_no_artist(discovery, propose, add_image):
+    work = propose("Untitled (1974)", source_confirmed=False)
+    add_image(work, confidence=TITLE_ONLY)
+
+    discovery.record_resolution(work.id)
+
+    assert discovery.get_candidate_work(work.id).confirmation is Confirmation.UNCONFIRMED
+
+
+@pytest.mark.parametrize(("named", "confirmation"), [(True, Confirmation.CONFIRMED), (False, Confirmation.UNCONFIRMED)])
+def test_a_record_with_no_size_leaves_no_row_and_confirms_the_work_where_it_names_it(discovery, propose, named, confirmation):
+    work = propose(source_confirmed=False)
+
+    discovery.record_resolution(work.id, refusals=frozenset({UnresolvedReason.SIZE_UNKNOWN}), named=named)
+
+    stored = discovery.get_candidate_work(work.id)
+    assert (stored.confirmation, stored.unresolved_reason) == (confirmation, UnresolvedReason.SIZE_UNKNOWN)
+
+
+def test_a_holders_record_says_nothing_of_a_work_no_model_named(discovery, run, add_image):
+    """An offered work is confirmed by where it came from, and `source_confirmed` stays null on it."""
+    discovery.finish_work_list(run.id)
+    work = discovery.offer_work(
+        run_id=run.id,
+        title="The Tree",
+        artist="Agnes Martin",
+        rationale="By an artist you asked for.",
+        offered_for_artist="Agnes Martin",
+        offered_artist_matched=1,
+        offered_by="artic",
+    )
+    add_image(work, confidence=0.95)
+
+    discovery.record_resolution(work.id, named=True)
+    discovery.confirm_work(work.id)
+
+    stored = discovery.get_candidate_work(work.id)
+    assert (stored.source_confirmed, stored.confirmation) == (None, Confirmation.CONFIRMED)
+
+
+def test_a_search_that_finds_nothing_leaves_a_work_as_its_sources_had_it(discovery, propose):
+    named, not_named = propose("Named", source_confirmed=True), propose("Not named", source_confirmed=False)
+
+    for work in (named, not_named):
+        discovery.record_resolution(work.id)
+
+    assert discovery.get_candidate_work(named.id).confirmation is Confirmation.CONFIRMED
+    assert discovery.get_candidate_work(not_named.id).confirmation is Confirmation.UNCONFIRMED
 
 
 def test_finding_nothing_is_an_outcome_rather_than_an_absent_row(discovery, propose):
