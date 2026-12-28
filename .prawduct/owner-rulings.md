@@ -4,6 +4,21 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-28: the redesign stands, v0.13.0 is released, and contract 1.4.0 is tagged
+
+The builder reported where the work stood and ended with five numbered asks. The owner answered each:
+
+1. Asked whether any of the redesign's changes needed reversing (home is *Today*; the *arr sections sit behind
+   *Manage*; "your library" reads "your collection"; search results are not grouped Held and Not held; a work's page
+   does not show it matted as on a wall): "all good, these are all improvements". So departures 1, 2, 4, 5 and 6 of
+   2026-12-23, below, are the owner's rulings now and no longer wait for a veto.
+2. Asked whether the builder may prepare and release v0.13.0, with a deploy to the NAS "a separate yes": "Yes please
+   do". It is not permission to deploy.
+3. Asked whether to tag `contract-v1.4.0` with it: "yes please do".
+4. Asked whether to add Prawduct's missing session-file entry to `.gitignore`: "tes", read as yes.
+5. Asked whether to remove the leftover worktrees, five of them records of deleted folders and two old sweeps to be
+   checked for unsaved work first: "yes". The two held nothing `develop` lacks, and all seven are gone.
+
 ## 2026-12-24: suites may run on cloud machines the pool rents
 
 The owner asked for `fly = true` in `.testament.toml`, so that testament may run a suite on a machine it rents at Fly or
@@ -22,7 +37,7 @@ chances! I'll be away a bit so don't wait for my approval, just go. Use 3tears w
 me!"
 
 Read by the builder as permission to depart from earlier rulings on the browser's layout where they stand in the way,
-each departure recorded and open to the owner's veto. It is not read as permission to spend on model calls, to deploy,
+each departure recorded and open to the owner's veto (ruled on 2026-12-28, above). It is not read as permission to spend on model calls, to deploy,
 to release, or to change the Player contract. What it departs from:
 
 1. **The browser laid out like the *arr apps** (2026-09-30, "more important to be familiar than to have our own thing").
