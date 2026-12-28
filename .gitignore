@@ -245,3 +245,6 @@ all.json.backup2
 # Prawduct session files
 .prawduct/**/*.prawduct.tmp
 .prawduct/.turn-anchor.json
+
+# Prawduct session files
+.prawduct/.session-learnings-base.json

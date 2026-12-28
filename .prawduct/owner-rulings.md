@@ -4,6 +4,21 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-28: the redesign stands, v0.13.0 is released, and contract 1.4.0 is tagged
+
+The builder reported where the work stood and ended with five numbered asks. The owner answered each:
+
+1. Asked whether any of the redesign's changes needed reversing (home is *Today*; the *arr sections sit behind
+   *Manage*; "your library" reads "your collection"; search results are not grouped Held and Not held; a work's page
+   does not show it matted as on a wall): "all good, these are all improvements". So departures 1, 2, 4, 5 and 6 of
+   2026-12-23, below, are the owner's rulings now and no longer wait for a veto.
+2. Asked whether the builder may prepare and release v0.13.0, with a deploy to the NAS "a separate yes": "Yes please
+   do". It is not permission to deploy.
+3. Asked whether to tag `contract-v1.4.0` with it: "yes please do".
+4. Asked whether to add Prawduct's missing session-file entry to `.gitignore`: "tes", read as yes.
+5. Asked whether to remove the leftover worktrees, five of them records of deleted folders and two old sweeps to be
+   checked for unsaved work first: "yes". The two held nothing `develop` lacks, and all seven are gone.
+
 ## 2026-12-24: suites may run on cloud machines the pool rents
 
 The owner asked for `fly = true` in `.testament.toml`, so that testament may run a suite on a machine it rents at Fly or
@@ -22,7 +37,7 @@ chances! I'll be away a bit so don't wait for my approval, just go. Use 3tears w
 me!"
 
 Read by the builder as permission to depart from earlier rulings on the browser's layout where they stand in the way,
-each departure recorded and open to the owner's veto. It is not read as permission to spend on model calls, to deploy,
+each departure recorded and open to the owner's veto (ruled on 2026-12-28, above). It is not read as permission to spend on model calls, to deploy,
 to release, or to change the Player contract. What it departs from:
 
 1. **The browser laid out like the *arr apps** (2026-09-30, "more important to be familiar than to have our own thing").
@@ -50,7 +65,7 @@ to release, or to change the Player contract. What it departs from:
    reason: somebody who half remembers a picture was shown a list to read. The dropdown under the search box keeps the
    two groups, headed *In your collection* and *Everywhere else*. A veto puts the headings back on the page.
 
-Where it landed: `.prawduct/artifacts/experience-vision.md` and `.prawduct/artifacts/build-plan-art-first.md`.
+Where it landed: `.prawduct/artifacts/experience-vision.md` and `.prawduct/artifacts/archive/build-plan-art-first.md`.
 
 ## 2026-12-22: the backlog program's seven asks, "Yes to all"
 
@@ -76,14 +91,14 @@ with the builder recommending computed from the image in a small fixed vocabular
 the free offline approach first, then see how it does". Read as: a free, deterministic rule over each work's
 presentation master, no model call and no spend; how it does on the owner's catalogue is judged after it ships, and a
 model-labelled palette stays open if it does badly. The vocabulary and the rule are the builder's, recorded in
-`.prawduct/artifacts/build-plan-artist-identity-and-facets.md` Chunk 03.
+`.prawduct/artifacts/archive/build-plan-artist-identity-and-facets.md` Chunk 03.
 
 ## 2026-12-14: #252 and #165 are next, built by subagents
 
 Shown a ranked list of server-side UX work, with #252 (new artists stay unlinked until the matcher is hand-run) first
 and #165 (the Artworks rail's artist and palette facets are always empty) second, the owner: "1. Yes we have to get
 that", "2. Also important", "Let's get those two using subagents". Where it landed:
-`.prawduct/artifacts/build-plan-artist-identity-and-facets.md`, whose Goals record the open questions the builder
+`.prawduct/artifacts/archive/build-plan-artist-identity-and-facets.md`, whose Goals record the open questions the builder
 answered by inference. Palette's vocabulary is asked separately.
 
 ## 2026-12-14: #475 is filed, and the small backlog items go in one branch
@@ -94,7 +109,7 @@ answered by inference. Palette's vocabulary is asked separately.
    open until #475 is picked up.
 2. Shown the backlog's ready items, the owner: "yes let's get all of the small ones in one go". Read as #145, #166 and
    #120 (effort S). #475 is left out because it needs a contract release. Where it landed:
-   `.prawduct/artifacts/build-plan-small-backlog-2026-12.md`.
+   `.prawduct/artifacts/archive/build-plan-small-backlog-2026-12.md`.
 
 ## 2026-12-01: v0.12.2 is released
 
