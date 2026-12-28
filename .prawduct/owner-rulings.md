@@ -65,7 +65,7 @@ to release, or to change the Player contract. What it departs from:
    reason: somebody who half remembers a picture was shown a list to read. The dropdown under the search box keeps the
    two groups, headed *In your collection* and *Everywhere else*. A veto puts the headings back on the page.
 
-Where it landed: `.prawduct/artifacts/experience-vision.md` and `.prawduct/artifacts/build-plan-art-first.md`.
+Where it landed: `.prawduct/artifacts/experience-vision.md` and `.prawduct/artifacts/archive/build-plan-art-first.md`.
 
 ## 2026-12-22: the backlog program's seven asks, "Yes to all"
 
@@ -91,14 +91,14 @@ with the builder recommending computed from the image in a small fixed vocabular
 the free offline approach first, then see how it does". Read as: a free, deterministic rule over each work's
 presentation master, no model call and no spend; how it does on the owner's catalogue is judged after it ships, and a
 model-labelled palette stays open if it does badly. The vocabulary and the rule are the builder's, recorded in
-`.prawduct/artifacts/build-plan-artist-identity-and-facets.md` Chunk 03.
+`.prawduct/artifacts/archive/build-plan-artist-identity-and-facets.md` Chunk 03.
 
 ## 2026-12-14: #252 and #165 are next, built by subagents
 
 Shown a ranked list of server-side UX work, with #252 (new artists stay unlinked until the matcher is hand-run) first
 and #165 (the Artworks rail's artist and palette facets are always empty) second, the owner: "1. Yes we have to get
 that", "2. Also important", "Let's get those two using subagents". Where it landed:
-`.prawduct/artifacts/build-plan-artist-identity-and-facets.md`, whose Goals record the open questions the builder
+`.prawduct/artifacts/archive/build-plan-artist-identity-and-facets.md`, whose Goals record the open questions the builder
 answered by inference. Palette's vocabulary is asked separately.
 
 ## 2026-12-14: #475 is filed, and the small backlog items go in one branch
@@ -109,7 +109,7 @@ answered by inference. Palette's vocabulary is asked separately.
    open until #475 is picked up.
 2. Shown the backlog's ready items, the owner: "yes let's get all of the small ones in one go". Read as #145, #166 and
    #120 (effort S). #475 is left out because it needs a contract release. Where it landed:
-   `.prawduct/artifacts/build-plan-small-backlog-2026-12.md`.
+   `.prawduct/artifacts/archive/build-plan-small-backlog-2026-12.md`.
 
 ## 2026-12-01: v0.12.2 is released
 

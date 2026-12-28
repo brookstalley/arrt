@@ -9,7 +9,13 @@ partition: serial, by one delegate in an isolated worktree. One pin and the one 
 depends_on:
   - artifact: architecture
 last_validated: null
+lifecycle: completed
+archived: 2026-12-28
+released_in: v0.13.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build Plan: Heresay's client 0.12.0, and what a `Retry-After` does to the sender
 

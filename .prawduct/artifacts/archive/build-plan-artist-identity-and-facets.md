@@ -10,7 +10,13 @@ depends_on:
   - artifact: data-model
   - artifact: project-preferences
 last_validated: null
+lifecycle: completed
+archived: 2026-12-28
+released_in: v0.13.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build Plan: artists linked by the server, and the Artworks rail's empty facets (#252, #165)
 

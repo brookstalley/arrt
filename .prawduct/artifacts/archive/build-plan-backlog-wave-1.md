@@ -52,7 +52,13 @@ governed_by:
       - "a drift probe red for a cause nobody has established is listed as known-blocked with an expiry within sixty days → conforms: 02 keeps the rows and the coordinator renews them from a fresh measurement, each with its issue and a new expiry inside sixty days"
       - "catch specific exceptions → conforms: no chunk adds a broad catch; 07's new failure kinds are assigned where each specific failure is already caught"
 partition: "delegated, one wave. Chunks 01-11 are eleven build delegates, each in its own isolated worktree reset to fix/backlog-wave-1. Opus-class, high effort, for 01 and 04-11, which carry design judgment; Sonnet-class, high effort, for 02 and 03, which are fully specified. Files are disjoint except four seams, each with one owner named in its chunk: `arrt/tests/conftest.py` (01 owns the fixture that installs the pinned sources; 04 edits only the helper that derives a dedup key), `arrt/tests/unit/test_acquisition_service.py` (07 owns it; 01 edits only the tests that read free disk space), `arrt/src/arrt/http/routes/` (08 owns the import moves; 04 and 07 edit only the lines their own service call sits on) and `arrt/src/arrt/services/container.py` (04 wires the spend service, 07 adds startup sweeps; both append). The coordinator integrates on fix/backlog-wave-1, merging 08 first because its import moves are the widest, and sends a builder back to merge the branch into its own when a merge conflicts. The coordinator runs the heavy suites on the merged head, the two free live drift probes by hand, and the Critic, and owns Chunk 12."
+lifecycle: completed
+archived: 2026-12-28
+released_in: v0.13.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build Plan: backlog wave 1, the fixes that depend on nothing else
 
