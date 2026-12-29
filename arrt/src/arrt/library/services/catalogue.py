@@ -65,6 +65,7 @@ from arrt.persistence.records import (
     RecordFacts,
     Rendition,
     RenditionKind,
+    ReplacedOriginal,
     RightsStatus,
     Source,
     SourceClass,
@@ -325,6 +326,21 @@ class NoteChanged(ServiceError):
         super().__init__("The note was changed somewhere else since it was read here. Nothing was replaced.")
         #: What is there now, or None where it was cleared.
         self.current = current
+
+
+def _replaced_by(held: Original, *, at: datetime) -> ReplacedOriginal:
+    """The image a work holds, as the one it held before."""
+    return ReplacedOriginal(
+        artwork_id=held.artwork_id,
+        source_id=held.source_id,
+        relative_path=held.relative_path,
+        width=held.width,
+        height=held.height,
+        byte_size=held.byte_size,
+        content_hash=held.content_hash,
+        fetch_status=held.fetch_status,
+        replaced_at=at,
+    )
 
 
 class CatalogueService:
@@ -710,6 +726,11 @@ class CatalogueService:
         """The master image this work holds, or None if none has been acquired."""
         self._require_artwork(artwork_id)
         return self._store.get_original(artwork_id)
+
+    def replaced_original(self, artwork_id: str) -> ReplacedOriginal | None:
+        """The image this work held before the one it holds now, kept so the replacement can be undone; None if there is none."""
+        self._require_artwork(artwork_id)
+        return self._store.get_replaced_original(artwork_id)
 
     def pictured(self, artwork_ids: Sequence[str]) -> str | None:
         """The first of these works that holds a master image, whose thumbnail can be made; None when none does.
@@ -1602,6 +1623,7 @@ class CatalogueService:
         byte_size: int,
         content_hash: str,
         fetch_status: FetchStatus | None,
+        keep_replaced: bool = False,
     ) -> Original:
         """Record the master image acquired for this work, replacing any held before.
 
@@ -1625,6 +1647,13 @@ class CatalogueService:
         completeness nothing recorded. Readers treat unrecorded as complete, so the
         seeded corpus is protected without anything having to assert a fact about
         it that nobody checked.
+
+        `keep_replaced` keeps the image replaced, so it can be gone back to
+        (`exchange_original`), in place of the one kept until now. `path` is then
+        a file of its own, never the held image's: the rows change hands in one
+        transaction, and no crash leaves one naming the other's bytes. Files are
+        the caller's: the one kept until now is no row's any more, and it is the
+        caller, who owns the disk, that removes it.
         """
         self._require_artwork(artwork_id)
         source = self._store.get_source(source_id)
@@ -1664,7 +1693,42 @@ class CatalogueService:
             if held is None:
                 store_write(self._store.add_original, original)
             else:
+                if keep_replaced:
+                    if held.relative_path == original.relative_path:
+                        raise ServiceError("An image kept beside the one that replaces it needs a file of its own.")
+                    store_write(self._store.set_replaced_original, _replaced_by(held, at=self._now()))
                 store_write(self._store.update_original, original)
+        self._announce(WorkChange.IMAGE_CHANGED, artwork_id)
+        return original
+
+    def exchange_original(self, artwork_id: str) -> Original:
+        """Hold again the image this work held before the one it holds now, keeping that one in its place.
+
+        Going back is itself undone by going back again: the two change hands,
+        rows only, and no file is touched. The source of the image held becomes
+        the primary one, as it does when an image is acquired. Whether the file
+        is there is the caller's to check, who can see the disk.
+        """
+        self._require_artwork(artwork_id)
+        with self._store.transaction():
+            held = self._store.get_original(artwork_id)
+            before = self._store.get_replaced_original(artwork_id)
+            if held is None or before is None:
+                raise ServiceError("This work has no earlier picture to go back to.")
+            original = Original(
+                id=held.id,
+                artwork_id=artwork_id,
+                source_id=before.source_id,
+                relative_path=before.relative_path,
+                width=before.width,
+                height=before.height,
+                byte_size=before.byte_size,
+                content_hash=before.content_hash,
+                fetch_status=before.fetch_status,
+            )
+            store_write(self._store.set_replaced_original, _replaced_by(held, at=self._now()))
+            store_write(self._store.update_original, original)
+            self.set_primary_source(before.source_id)
         self._announce(WorkChange.IMAGE_CHANGED, artwork_id)
         return original
 

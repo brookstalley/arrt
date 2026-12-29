@@ -56,12 +56,16 @@ def _now() -> datetime:
 #:
 #: `art_wander` joined as an addition, for the question no tool answered: what
 #: to look at today, and what a picture leads to (`tools.py`'s `ART_WANDER`).
+#:
+#: `art_scans` joined as an addition, for a bigger scan of a work already held:
+#: `art_catalogue`'s description was at its budget (`tools.py`'s `ART_SCANS`).
 FROZEN_TOOL_NAMES = {
     "art_catalogue",
     "art_discovery",
     "art_display",
     "art_players",
     "art_review",
+    "art_scans",
     "art_settings",
     "art_spend",
     "art_taste",
@@ -153,8 +157,9 @@ async def test_exactly_the_tools_that_leave_the_machine_declare_an_open_world(to
 
     # Reaches outside: discovery searches the web and queries museums; the
     # catalogue re-fetches images and asks a vision model for mat colours;
-    # wandering beyond the Library asks Wikidata what else there is.
-    assert open_world == {"art_discovery", "art_catalogue", "art_wander"}
+    # wandering beyond the Library asks Wikidata what else there is; a better scan
+    # is asked for at every museum and fetched from one.
+    assert open_world == {"art_discovery", "art_catalogue", "art_wander", "art_scans"}
     # Purely local: reviewing candidates, arranging themes, writing the manifest,
     # recording what the curator likes and changing the household's settings all
     # touch this machine's catalogue and its own filesystem.

@@ -718,6 +718,68 @@ class OriginalOut(BaseModel):
     content_hash: str
 
 
+class BetterScanOut(BaseModel):
+    """A bigger scan of a work already held, that can be taken in place of its picture.
+
+    `key` names its preview at `/api/works/{id}/better-scans/{key}/picture`. The
+    title and artist are what the source calls the work: untrusted text.
+    """
+
+    key: str
+    provider: str
+    #: Where it lives at its source. Shown as text, never fetched by the page.
+    url: str
+    title: str
+    artist: str | None
+    #: The scan's own size in pixels, as its source reported it.
+    width: int | None
+    height: int | None
+    #: Whether it shows the picture the work holds; null when Arrt could not tell.
+    same_picture: bool | None
+    #: Whether taking it is refused until the curator has compared the two.
+    needs_comparing: bool
+    #: `offered`, `coming` (taken, and on its way), `failed` (the queue gave up on it) or
+    #: `not_better` (it came back no bigger, or not whole, and nothing was replaced).
+    progress: str
+    #: Why it is waiting or failed, in the queue's words.
+    detail: str | None
+
+
+class EarlierImageOut(BaseModel):
+    """The picture a work held before its last replacement, kept to go back to."""
+
+    width: int
+    height: int
+    replaced_at: str
+
+
+class BetterScansOut(BaseModel):
+    """What is known of better scans of one held work."""
+
+    artwork_id: str
+    title: str
+    #: `not_looked`, `looking`, `looked`, `cannot` (`note` says why) or `broke` (ask again).
+    state: str
+    note: str | None
+    #: The size of the picture held now; null for a work with none.
+    width: int | None
+    height: int | None
+    #: Best first. Empty with `looked` is that nothing bigger was found.
+    scans: list[BetterScanOut]
+    #: How many bigger pictures were left out, for showing something else or having no preview.
+    left_out: int
+    #: The sources that had not answered when the search ended, by their ids.
+    silent: list[str]
+    looked_at: str | None
+    earlier: EarlierImageOut | None
+
+
+class TakeBetterScan(BaseModel):
+    """The press that takes a scan. `compared` says the curator has looked at it beside the picture held."""
+
+    compared: bool = False
+
+
 class RenditionOut(BaseModel):
     """A derived image, and whether it still matches the master it was made from."""
 

@@ -133,16 +133,20 @@ ignores them, and the catalogue's shape generation does not move.
 ### Chunk 04: a better scan of a work already held
 
 **Type:** code · **Critic mode:** final
-**Exposed API:** `art_catalogue` and `/api/works/{id}/better-scans`
+**Exposed API:** `art_scans` and `/api/works/{id}/better-scans`
 
 - **What:** ask the image sources about held works; judge what is found against the image held; take one through the acquisition
   queue; keep the replaced image, and go back to it.
 - **Deliverables:** new `arrt/src/arrt/library/services/better_scans.py`, `arrt/src/arrt/library/services/look.py`,
   `arrt/src/arrt/library/acquisition/service.py`, `arrt/src/arrt/library/acquisition/queue.py`,
   `arrt/src/arrt/library/services/catalogue.py`, `arrt/src/arrt/persistence/records.py`, `arrt/src/arrt/persistence/sqlite.py`,
-  `arrt/src/arrt/services/container.py`, `arrt/src/arrt/http/routes/works.py`, `arrt/src/arrt/http/models.py`,
+  `arrt/src/arrt/services/container.py`, new `arrt/src/arrt/http/routes/better_scans.py`, `arrt/src/arrt/http/models.py`,
   `arrt/src/arrt/mcp/tools.py`, `arrt/src/arrt/mcp/bindings.py`, `arrt/src/arrt/http/static/screens/work.js`,
+  new `arrt/src/arrt/http/static/core/better.js` and `core/addresses.js`,
   `.prawduct/artifacts/upgrades.md`, `.prawduct/artifacts/data-model.md`, `.prawduct/artifacts/api-contract.md`.
+- **Changed while building:** a tool of its own, `art_scans`, since four more actions took `art_catalogue`'s description past the
+  2,048 bytes a client reads. A held picture's address is made in one module (`core/addresses.js`), and changes when the picture
+  does: a browser went on showing the picture replaced.
 - **Tests:** a smaller, a partial and a different picture each leave the held image alone; a museum's match is taken on one press and
   a contributor's is refused without the comparison; going back restores the bytes; a failed fetch changes nothing; the mat stays.
 - **Done when:** the above pass, and the work page's browser tests.
@@ -152,7 +156,7 @@ ignores them, and the catalogue's shape generation does not move.
 **Type:** cumulative-final
 **Visual change:** yes
 
-- **What:** Ask can list works a wall has to enlarge, start the search for better scans and say what it found; its card shows progress
+- **What:** Ask can list the works too small to fill a wall (a Player never enlarges one, so it hangs small), start the search for better scans and say what it found; its card shows progress
   and each find, with the press or the comparison. The whole evaluation is run and recorded.
 - **Deliverables:** `arrt/src/arrt/ask/prompt.py`, `arrt/src/arrt/ask/agent.py`, `arrt/src/arrt/ask/cards.py`,
   `arrt/src/arrt/mcp/bindings.py`, `arrt/src/arrt/http/static/core/asking.js`, `arrt/tests/eval/ask.py`,

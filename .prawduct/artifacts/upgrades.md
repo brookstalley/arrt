@@ -1,6 +1,10 @@
 # Upgrades: finding and taking a better image of a work you hold
 
-> **Status: parked, 2026-10-02 — a research and planning spike.** The owner,
+> **Status: a small version is built, 2026-12-29** (§ What is built). The rest of
+> this artifact is the research of 2026-10-02 and stays parked: no scheduler, no
+> Wanted › Upgrades page, no blocklist, no history of a work's images.
+>
+> **Status before it: parked, 2026-10-02 — a research and planning spike.** The owner,
 > the same day: "I love this research but quality upgrades are not the most
 > important thing right now. Let's call it a research and planning spike, save
 > documentation and plans and backlog, then pivot to what's needed to really
@@ -27,6 +31,51 @@ for tracking and finding better quality." This pulls upgrades ahead of the NAS
 move (`re-architecture.md` wave 3) and out of wave 6+, where the
 re-architecture placed them. The quality profile's *presentation master* half
 stays in wave 4.
+
+## What is built
+
+*(2026-12-29, `build-plan-ask-arranges-and-improves.md` Chunk 04. The owner's
+answer that day, "yes please do", to the version proposed: a better scan is
+looked for when somebody asks, checked to be of the same picture, and the old
+file kept so it can be undone; a museum's own is taken on the curator's press,
+and any other is compared by the curator first.)*
+
+`BetterScanService` (`arrt/src/arrt/library/services/better_scans.py`) does the
+four acts, for the work page's *A better scan* part, the
+`/api/works/{id}/better-scans` routes and the `art_scans` tool alike:
+
+- **Look.** Every image source is asked about the held work as a look at an
+  unheld one asks it (`LookService.look(held_too=True)`), so the search is free
+  and its answers are the ones a Get would judge. It needs a Wikidata item and
+  the image held, and says which is missing. What it finds is kept in memory.
+- **Judge.** A find is worth offering when its long edge is at least **a fifth**
+  longer than the held image's, counted only up to the 7,680 px a master keeps.
+  Its preview is compared **with the image held** (`likeness.compare`), and one
+  that shows another picture is left out and counted.
+- **Take.** A museum's own scan of the same picture is taken on one press. Any
+  other is refused by the server until it is told the curator has compared the
+  two. "A museum's own" is a find whose holder's record named the work: a file
+  found through the work's Wikidata item, as every Wikimedia Commons one is, is
+  not, although its source's class is `institutional`. The fetch goes through the
+  acquisition queue as `better_only`: what comes back replaces the held image
+  only if it is whole and longer on its long edge, whatever its source said.
+- **Go back.** The image replaced is kept with its file, one deep
+  (`data-model.md` § ReplacedOriginal), and changes places with the held one on a
+  press. The mat stays through both.
+
+**What it takes from the design below, and what it does not.** The increment,
+constraint 16, the old image kept until the next replacement and the mat kept
+are as designed. The same-picture gate is the comparison Arrt already had for
+finds, not the geometry and fidelity measures below, which is why the curator's
+press is always there: ruling 2's automatic swap stays with the scheduler, and
+needs that gate first. The builder chose the fifth, on one measurement
+(2026-12-29, 21 of the owner's works asked: two had scans two and three times
+as large, two had scans 1.08 and 1.12 times as large, the rest none), and to
+leave out a find with no preview to compare.
+
+**While its new copy for the walls is made, a work is off them**, for the seconds
+that takes, as after any re-fetch (`stale_rendition`): it leaves each feed and
+joins again when the master is recorded.
 
 ## The owner's rulings, 2026-10-02
 

@@ -19,6 +19,7 @@
  * `screens/ask.js`. */
 
 import { attempt } from "./acting.js";
+import { thumbnailOf } from "./addresses.js";
 import { api, apiLines } from "./api.js";
 import { ORDERS } from "./arranging.js";
 import { counted } from "./counting.js";
@@ -467,7 +468,7 @@ function sized(url) {
 }
 
 function thumbnail(artworkId) {
-  return `/api/works/${encodeURIComponent(artworkId)}/thumbnail`;
+  return thumbnailOf(artworkId);
 }
 
 function firstPictured(works) {

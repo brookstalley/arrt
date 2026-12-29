@@ -339,6 +339,8 @@ class FakeAcquisition:
     service: object
     answers: list = field(default_factory=list)
     calls: list = field(default_factory=list)
+    #: Whether each call was for a better scan alone.
+    better: list = field(default_factory=list)
     gate: threading.Event | None = None
     in_flight: int = 0
     most_in_flight: int = 0
@@ -348,8 +350,9 @@ class FakeAcquisition:
     #: The files, relative to the art root, the stand-in says are not on disk; every other one is.
     missing: set = field(default_factory=set)
 
-    def acquire(self, artwork_id, *, source_id=None):
+    def acquire(self, artwork_id, *, source_id=None, better_only=False):
         self.calls.append((artwork_id, source_id))
+        self.better.append(better_only)
         self.in_flight += 1
         self.most_in_flight = max(self.most_in_flight, self.in_flight)
         try:
@@ -727,6 +730,69 @@ class TestFailuresAndRetries:
         assert store.get_queued_acquisition(artwork_id) is None
 
 
+class TestABetterScanOfAWorkHeld:
+    """A fetch that may only better the image held, and an image changed by the curator's own act."""
+
+    def test_it_is_still_for_a_better_scan_after_a_failed_try_and_a_restart(
+        self, store, service, preparer, clock, queue, ready_work, fetcher
+    ):
+        artwork_id = ready_work().id
+        source_id = service.list_sources(artwork_id)[0].id
+        fetcher.answers = [ServiceError("smk answered 503")]
+        queue.retry(artwork_id, source_id=source_id, better_only=True)
+        queue.run()
+
+        restarted = AcquisitionQueue(store, service, fetcher, preparer, clock=clock)
+        clock.now += timedelta(days=30)
+        restarted.run()
+
+        assert fetcher.calls == [(artwork_id, source_id)] * 2
+        assert fetcher.better == [True, True]
+
+    def test_the_next_retry_is_an_ordinary_one(self, queue, ready_work, service, fetcher):
+        artwork_id = ready_work().id
+        source_id = service.list_sources(artwork_id)[0].id
+        queue.retry(artwork_id, source_id=source_id, better_only=True)
+        queue.run()
+
+        queue.retry(artwork_id, source_id=source_id)
+        queue.run()
+
+        assert fetcher.better == [True, False]
+
+    def test_it_names_the_source(self, queue, ready_work):
+        with pytest.raises(ValueError, match="source"):
+            queue.retry(ready_work().id, better_only=True)
+
+    def test_an_image_gone_back_to_is_prepared_and_never_fetched(self, queue, ready_work, fetcher, preparer, store):
+        artwork_id = ready_work().id
+
+        queue.prepare_again(artwork_id)
+        queue.run()
+
+        assert (fetcher.calls, preparer.calls) == ([], [artwork_id])
+        assert store.get_queued_acquisition(artwork_id) is None
+
+    def test_one_gone_back_to_while_it_is_prepared_is_prepared_once_more(self, queue, ready_work, preparer, store):
+        """What is in hand may have read the image there was before."""
+        artwork_id = ready_work().id
+        prepare = preparer.prepare
+
+        def and_goes_back(work_id, *, force=False):
+            if not preparer.calls:
+                queue.prepare_again(work_id)
+            return prepare(work_id, force=force)
+
+        preparer.prepare = and_goes_back
+        queue.prepare_again(artwork_id)
+        queue.run()
+        assert store.get_queued_acquisition(artwork_id) is not None, "it is still owed one"
+        queue.run()
+
+        assert preparer.calls == [artwork_id, artwork_id]
+        assert store.get_queued_acquisition(artwork_id) is None
+
+
 class TestRetry:
     def test_retry_forgets_the_failures_and_the_next_pass_takes_it_first(self, queue, work, fetcher, store):
         older = work("Accepted first")
@@ -899,7 +965,7 @@ class TestThePause:
         connection = quiet_catalogue_file._connection
         acquire = fetcher.acquire
 
-        def refused(artwork_id, *, source_id=None):
+        def refused(artwork_id, *, source_id=None, better_only=False):
             connection.execute("PRAGMA query_only = ON")
             return acquire(artwork_id, source_id=source_id)
 
@@ -934,7 +1000,7 @@ class TestThePause:
         first, second = work("One"), work("Two")
         acquire = fetcher.acquire
 
-        def wrong(artwork_id, *, source_id=None):
+        def wrong(artwork_id, *, source_id=None, better_only=False):
             if artwork_id == first:
                 quiet_catalogue_file.select_rows("SELECT no_such_column FROM artworks")
             return acquire(artwork_id, source_id=source_id)
@@ -1000,7 +1066,7 @@ class TestThePause:
         binary.chmod(0o755)
 
         class _Tiled:
-            def acquire(self, artwork_id, *, source_id=None):
+            def acquire(self, artwork_id, *, source_id=None, better_only=False):
                 tile_fetch(
                     "https://museum.example.com/info.json",
                     destination=tmp_path / "out" / f"{artwork_id}.jpg",

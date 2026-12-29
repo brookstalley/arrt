@@ -62,6 +62,7 @@ from arrt.persistence.records import (
     QueuedAcquisition,
     Rendition,
     RenditionKind,
+    ReplacedOriginal,
     RightsStatus,
     Scene,
     SceneLifetime,
@@ -370,6 +371,22 @@ CREATE TABLE IF NOT EXISTS originals (
     fetch_status   TEXT
 );
 
+-- The image a work held before the one in `originals`: one a work, kept until the
+-- next replacement so that one can be undone. A row and its file go together, and
+-- its path is never the held one's. A table of its own, so `originals` still holds
+-- one row a work and an older release, which ignores this table, goes on reading it.
+CREATE TABLE IF NOT EXISTS replaced_originals (
+    artwork_id     TEXT PRIMARY KEY REFERENCES artworks(id),
+    source_id      TEXT NOT NULL REFERENCES sources(id),
+    relative_path  TEXT NOT NULL,
+    width          INTEGER NOT NULL,
+    height         INTEGER NOT NULL,
+    byte_size      INTEGER NOT NULL CHECK (byte_size > 0),
+    content_hash   TEXT NOT NULL,
+    fetch_status   TEXT,
+    replaced_at    TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS renditions (
     id                   TEXT PRIMARY KEY,
     artwork_id           TEXT NOT NULL REFERENCES artworks(id),
@@ -550,6 +567,9 @@ CREATE INDEX IF NOT EXISTS history_events_by_wall ON history_events(wall_id, occ
 -- failure was recorded, the one given up on included. `failure_kind`, widened the
 -- same way, is what kind of failure a scheduled one was: what Queue groups it by
 -- in place of its words, which carry per-work detail. No retry rule reads it.
+-- `better_only`, widened with a default, is whether the fetch from `source_id` may
+-- replace the held image only with a bigger one; a release from before it makes that
+-- fetch without the check.
 CREATE TABLE IF NOT EXISTS acquisition_queue (
     artwork_id   TEXT PRIMARY KEY REFERENCES artworks(id),
     failures     INTEGER NOT NULL DEFAULT 0 CHECK (failures >= 0),
@@ -560,7 +580,8 @@ CREATE TABLE IF NOT EXISTS acquisition_queue (
     plugin       TEXT,
     settled_qid  TEXT,
     failed_at    TEXT,
-    failure_kind TEXT
+    failure_kind TEXT,
+    better_only  INTEGER NOT NULL DEFAULT 0
 );
 
 -- What was last asked to fill a work's empty facts, or an artist's: the item the
@@ -1188,6 +1209,13 @@ class SqliteCatalogue(TableAdapter):
     def update_original(self, original: Original) -> None:
         self._update("originals", BY_ID, _original_row(original), subject=f"original for artwork {original.artwork_id!r}")
 
+    def get_replaced_original(self, artwork_id: str) -> ReplacedOriginal | None:
+        return self._get("replaced_originals", {"artwork_id": artwork_id}, _replaced)
+
+    def set_replaced_original(self, replaced: ReplacedOriginal) -> None:
+        # `update`: a work keeps one, and the next replacement is what drops it.
+        self._store.upsert("replaced_originals", _replaced_row(replaced), pk=_BY_ARTWORK, on_conflict="update")
+
     def original_sizes(self) -> Mapping[str, tuple[int, int]]:
         rows = self._store.select_rows('SELECT o."artwork_id" AS id, o."width" AS width, o."height" AS height FROM originals o')
         return {row["id"]: (int(row["width"]), int(row["height"])) for row in rows}
@@ -1241,7 +1269,7 @@ class SqliteCatalogue(TableAdapter):
         rows = self._store.select_rows(
             'SELECT a."id" AS work_id, a."wikidata_qid" AS work_qid, o."id" IS NOT NULL AS held, q."artwork_id" AS queued_id, '
             'q."failures", q."next_try_at", q."detail", q."source_id", '
-            'q."outcome", q."plugin", q."settled_qid", q."failed_at", q."failure_kind" '
+            'q."outcome", q."plugin", q."settled_qid", q."failed_at", q."failure_kind", q."better_only" '
             "FROM artworks a "
             'LEFT JOIN originals o ON o."artwork_id" = a."id" '
             'LEFT JOIN acquisition_queue q ON q."artwork_id" = a."id" '
@@ -1816,6 +1844,20 @@ def _original_row(original: Original) -> dict[str, Any]:
     }
 
 
+def _replaced_row(replaced: ReplacedOriginal) -> dict[str, Any]:
+    return {
+        "artwork_id": replaced.artwork_id,
+        "source_id": replaced.source_id,
+        "relative_path": replaced.relative_path,
+        "width": replaced.width,
+        "height": replaced.height,
+        "byte_size": replaced.byte_size,
+        "content_hash": replaced.content_hash,
+        "fetch_status": None if replaced.fetch_status is None else replaced.fetch_status.value,
+        "replaced_at": to_iso(replaced.replaced_at),
+    }
+
+
 def _queued_row(entry: QueuedAcquisition) -> dict[str, Any]:
     return {
         "artwork_id": entry.artwork_id,
@@ -1828,6 +1870,7 @@ def _queued_row(entry: QueuedAcquisition) -> dict[str, Any]:
         "settled_qid": entry.settled_qid,
         "failed_at": to_iso(entry.failed_at),
         "failure_kind": None if entry.failure_kind is None else str(entry.failure_kind),
+        "better_only": int(entry.better_only),
     }
 
 
@@ -2051,6 +2094,20 @@ def _original(row: Mapping[str, Any]) -> Original:
     )
 
 
+def _replaced(row: Mapping[str, Any]) -> ReplacedOriginal:
+    return ReplacedOriginal(
+        artwork_id=row["artwork_id"],
+        source_id=row["source_id"],
+        relative_path=row["relative_path"],
+        width=row["width"],
+        height=row["height"],
+        byte_size=row["byte_size"],
+        content_hash=row["content_hash"],
+        fetch_status=None if row["fetch_status"] is None else FetchStatus(row["fetch_status"]),
+        replaced_at=require_datetime(row["replaced_at"], "replaced_at"),
+    )
+
+
 def _queued(row: Mapping[str, Any]) -> QueuedAcquisition:
     return QueuedAcquisition(
         artwork_id=row["artwork_id"],
@@ -2064,6 +2121,7 @@ def _queued(row: Mapping[str, Any]) -> QueuedAcquisition:
         settled_qid=row.get("settled_qid"),
         failed_at=from_iso(row.get("failed_at")),
         failure_kind=FailureKind.read(row.get("failure_kind")),
+        better_only=bool(row.get("better_only")),
     )
 
 

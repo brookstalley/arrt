@@ -1350,6 +1350,7 @@ def test_the_watch_projections_agree_value_for_value():
 READ_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "/api/works": ("art_catalogue", "list"),
     "/api/works/{artwork_id}": ("art_catalogue", "get"),
+    "/api/works/{artwork_id}/better-scans": ("art_scans", "status"),
     "/api/acquisitions": ("art_catalogue", "queue"),
     "/api/acquisitions/causes": ("art_catalogue", "failures"),
     "/api/acquisitions/causes/works": ("art_catalogue", "failures"),
@@ -1421,6 +1422,7 @@ READS_NOT_FOR_AN_AGENT: dict[str, str] = {
     "/api/works/{artwork_id}/wall-preview": "image bytes for an <img>; art_display(action='preview') says what a wall would show",
     "/api/works/{artwork_id}/picture": "image bytes for an <img>; art_catalogue answers ids, not pictures",
     "/api/candidate-images/{image_id}/preview": "image bytes for an <img>; art_review inlines the picture as an image block",
+    "/api/works/{artwork_id}/better-scans/{key}/picture": "image bytes for an <img>; art_scans answers sizes and addresses",
     "/api/registry/works/{qid}/look/pictures/{key}": "image bytes for an <img>; art_discovery(action='look') inlines them",
     "/api/registry/works/{qid}/mat": "the colour a page stands a picture in; a held work's own mat is twinned",
     "/api/ask": "Ask is the browser's agent over this same surface; an agent asking it would ask itself",
@@ -1542,6 +1544,9 @@ def test_a_route_in_two_tables_is_refused():
 WRITE_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "POST /api/works/{artwork_id}/acquisition/retry": ("art_catalogue", "retry_acquisition"),
     "POST /api/acquisitions/causes/retry": ("art_catalogue", "retry_failures"),
+    "POST /api/works/{artwork_id}/better-scans": ("art_scans", "look"),
+    "POST /api/works/{artwork_id}/better-scans/{key}": ("art_scans", "take"),
+    "POST /api/works/{artwork_id}/earlier-image": ("art_scans", "go_back"),
     "POST /api/works/{artwork_id}/wikidata": ("art_catalogue", "set_work_qid"),
     "POST /api/works/{artwork_id}/commentary": ("art_catalogue", "set_commentary"),
     "POST /api/works/{artwork_id}/mat/candidates": ("art_catalogue", "mat_candidates"),

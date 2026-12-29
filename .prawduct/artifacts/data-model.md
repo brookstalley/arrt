@@ -747,6 +747,27 @@ source of it is one whose record was not read, or after 180 days.
 | `had` | JSON array of field names | required | The facts known to have held a value. One of them found empty was emptied by someone, and is never filled again. A fact typed and taken out between two passes is not known to have been there. |
 | `from_item` | JSON object, field name to value | nullable | What was learned through `wikidata_qid`, as it was written, so that it can be told from what a person wrote and taken back when the item is corrected (§ Artwork, Filled facts). Null ⇒ nothing. Added 2026-12-24. |
 
+### ReplacedOriginal
+
+> **Library-owned, in the catalogue file** (table `replaced_originals`, added
+> 2026-12-29 for `upgrades.md` § What is built). A new table, so no migration was
+> needed; a work replaced before it has no row.
+
+The image a work held before the one it holds now, so a replacement can be undone.
+**One a work, not a history**: the next replacement takes its place, and going back
+makes the two change places, so going back twice changes nothing.
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `artwork_id` | UUID | PK, FK → Artwork | One row per work. |
+| `source_id`, `relative_path`, `width`, `height`, `byte_size`, `content_hash`, `fetch_status` | | as in Original | The image as its Original recorded it. `relative_path` is never the held Original's: a file replaced in place could not be gone back to. |
+| `replaced_at` | datetime | required | When it stopped being the one held. |
+
+A row is written when a whole held image is replaced by one with other bytes. An
+image with missing tiles is not kept, nor one whose file is gone. **Its file goes
+when its row does**, but for a file acquisition did not name itself: one the 2024
+library brought may be the only copy there is, so it stays on the disk with no row.
+
 ### AcquisitionQueue
 
 > **Library-owned, in the catalogue file** (table `acquisition_queue`, added
@@ -777,6 +798,8 @@ prepared. So the table holds only the works still owing something:
 | `settled_qid` | string | nullable | The work's Wikidata item when an answer settled it (`none_held`, `link_gone`): the settled rule reads it against the work's item now. |
 | `failed_at` | datetime | nullable | When the last failure was recorded, the give-up included; cleared by a Retry; the row goes with a success. Null on a row written before the column, which the health model reads as "not recorded" and never guesses (`failed_fetches.age_unknown`). |
 | `failure_kind` | enum | nullable | *Widened onto an older file, shape generation unchanged.* What kind of failure the last one was (`FailureKind`, `arrt/src/arrt/persistence/records.py`: the source could not be reached, refused, had nothing there or failed (HTTP 4xx, 404/410, 5xx), the image was too large, empty or unreadable, its address was refused, it redirected in a way the transport does not follow, the bytes could not be written to this server's own folder, its tiles failed or timed out, no fetch path or source or primary, preparation failed, or something unexpected). A direct fetch's kind is named only by a match on what was raised and where (`direct.py`): a failure no rule names, a fault of this server's own code or wiring among them, is `unexpected`, never `unreachable`). Set only when `outcome` is null or `failed`, the failures the schedule retries: a classified outcome is its own group already. Activity › Queue groups such failures by kind and `plugin` (`KIND_CAUSES`, `queue.py`), so works whose words differ only in an address or a size are one cause. It never decides when a work is tried again; `outcome` does. Null on a row from before the column, or one a later release wrote a kind into that this one does not know: grouped by its words, as before. A release older than the column, run after a rollback, leaves the value of a failure it rewrites as it was, since its upsert names the columns it knows; the value is read only for grouping. |
+
+| `better_only` | boolean | required, default false | *Widened onto an older file, shape generation unchanged (2026-12-29).* The fetch `source_id` names was asked for as a better scan of the image held: it replaces that image only if it is whole and longer on its long edge (constraint 16). Set only with `source_id`, and cleared with it, so it holds over a failed try and a restart. |
 
 > **What counts as a failure.** A fetch that records one (`Source.last_fetch_status
 > = failed`), a refusal about the work itself (no source, or several and none
@@ -3370,7 +3393,11 @@ transaction that fails (`persistence/durable.py`).
     must not either. Without it `Original.fetch_status` and `Source.last_fetch_status`
     are written and displayed while no decision reads them, and the tool tip on
     `retry_acquisition` promising that a retry is safe is true only for the failure
-    case it happens to name.
+    case it happens to name. **A fetch asked for as a better scan** (`better_only`,
+    2026-12-29) **is held to more: it replaces nothing unless it is whole and longer
+    on its long edge than the image held**, partial or not. An ordinary re-fetch still
+    compares no sizes, since moving a work to another holder's smaller file is a
+    curator's choice.
 17. **A work carries a given (`kind`, `value`) facet at most once, enforced by the
     `work_facets_once_per_work` unique index.** *(Added 2026-08-12 with the
     entity.)* A work is Baroque once. **Load-bearing rather than tidy:** the number

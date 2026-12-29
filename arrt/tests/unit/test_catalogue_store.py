@@ -219,6 +219,22 @@ _EXPECTED_SCHEMA = {
         # Nullable, widened onto an older file at open; a release from before
         # it neither reads nor clears it (`data-model.md` § AcquisitionQueue).
         "failure_kind",
+        # Whether the fetch it names may only better the image held. Widened with a
+        # default, so an older file's rows read as an ordinary fetch, as they were.
+        "better_only",
+    },
+    # The image a work held before its last replacement. A new table, so a file
+    # from before it gains it on open and an older release ignores it.
+    "replaced_originals": {
+        "artwork_id",
+        "source_id",
+        "relative_path",
+        "width",
+        "height",
+        "byte_size",
+        "content_hash",
+        "fetch_status",
+        "replaced_at",
     },
     # The tables below were in the file before they were listed here; the check
     # is exact, not a subset. Each is an addition an

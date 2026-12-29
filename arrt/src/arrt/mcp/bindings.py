@@ -33,6 +33,7 @@ from arrt.library.reasons import Reason
 from arrt.library.registry import RegistryCreator
 from arrt.library.services import spend_history
 from arrt.library.services.artists import HeldArtist
+from arrt.library.services.better_scans import BetterScan, BetterScans, SearchState
 from arrt.library.services.catalogue import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, ArtworkDetail, ArtworkListing, FacetGroup
 from arrt.library.services.discovery import VerdictOutcome
 from arrt.library.services.get import Skipped
@@ -344,6 +345,82 @@ def _retry_acquisition(services: Services, arguments: Mapping[str, Any]) -> dict
     # `acquisition` and on the work's sources.
     state = services.acquisition_queue.retry(arguments["artwork_id"], source_id=arguments.get("source_id"))
     return ok(acquisition=_acquisition_fields(state), notice=_retry_notice(state))
+
+
+def _scans_status(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    artwork_id = arguments.get("artwork_id")
+    known = services.better_scans.searched() if artwork_id is None else [services.better_scans.of(artwork_id)]
+    return ok(works=[_better_scans_fields(each) for each in known], notice=_better_scans_notice(known) or None)
+
+
+def _look_for_scans(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    known = services.better_scans.look_for(arguments["artwork_ids"])
+    return ok(works=[_better_scans_fields(each) for each in known], notice=_better_scans_notice(known) or None)
+
+
+def _take_scan(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    known = services.better_scans.take(arguments["artwork_id"], arguments["key"], compared=arguments.get("compared") or False)
+    return ok(
+        work=_better_scans_fields(known),
+        notice=(
+            "It is first in line to be fetched, and replaces the picture held only if it comes back whole and bigger. "
+            "action='status' says how it went."
+        ),
+    )
+
+
+def _go_back_to_earlier(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    known = services.better_scans.go_back(arguments["artwork_id"])
+    return ok(
+        work=_better_scans_fields(known),
+        notice="The earlier picture is held again, and the one it replaces is kept. The walls get it once it is prepared.",
+    )
+
+
+def _better_scans_notice(known: Sequence[BetterScans]) -> str:
+    looking = sum(each.state is SearchState.LOOKING for each in known)
+    if not looking:
+        return "" if known else "No work has been searched for yet: action='look' starts."
+    return f"Still asking the museums about {counted(looking, 'work')}; call action='status' again soon."
+
+
+def _better_scans_fields(known: BetterScans) -> dict[str, Any]:
+    """As `GET /api/works/{id}/better-scans` carries it."""
+    held, before = known.held, known.before
+    return {
+        "artwork_id": known.artwork_id,
+        "title": known.title,
+        "state": str(known.state),
+        "note": known.note,
+        "width": None if held is None else held.width,
+        "height": None if held is None else held.height,
+        "scans": [_better_scan_fields(scan) for scan in known.scans],
+        "left_out": known.left_out,
+        "silent": list(known.silent),
+        "looked_at": None if known.looked_at is None else known.looked_at.isoformat(),
+        "earlier": (
+            None
+            if before is None
+            else {"width": before.width, "height": before.height, "replaced_at": before.replaced_at.isoformat()}
+        ),
+    }
+
+
+def _better_scan_fields(scan: BetterScan) -> dict[str, Any]:
+    found = scan.judged.found
+    return {
+        "key": scan.key,
+        "provider": found.provider,
+        "url": found.url,
+        "title": found.title,
+        "artist": found.artist,
+        "width": found.estimated_width,
+        "height": found.estimated_height,
+        "same_picture": scan.same_picture,
+        "needs_comparing": scan.needs_comparing,
+        "progress": str(scan.progress),
+        "detail": scan.detail,
+    }
 
 
 def _acquisition_fields(state: AcquisitionState | None) -> dict[str, Any] | None:
@@ -2667,6 +2744,10 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_catalogue", "archive"): _archive_artwork,
     ("art_catalogue", "restore"): _restore_artwork,
     ("art_catalogue", "retry_acquisition"): _retry_acquisition,
+    ("art_scans", "status"): _scans_status,
+    ("art_scans", "look"): _look_for_scans,
+    ("art_scans", "take"): _take_scan,
+    ("art_scans", "go_back"): _go_back_to_earlier,
     ("art_catalogue", "queue"): _queue,
     ("art_catalogue", "failures"): _failures,
     ("art_catalogue", "retry_failures"): _retry_failures,

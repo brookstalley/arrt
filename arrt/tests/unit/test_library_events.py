@@ -58,6 +58,26 @@ def _new_master(service, ready_work) -> str:
     return work.id
 
 
+def _went_back(service, ready_work) -> str:
+    work = ready_work()
+    held = service.get_original(work.id)
+    service.record_original(
+        artwork_id=work.id,
+        source_id=held.source_id,
+        path=f"raw/{work.id}-newer.jpg",
+        width=6000,
+        height=4000,
+        byte_size=90_000_000,
+        content_hash="a-later-acquisition",
+        fetch_status=FetchStatus.OK,
+        keep_replaced=True,
+    )
+    # Drawn from the newer one, so the last announcement before the going back is not its own.
+    service.set_commentary(work.id, "Swans, twice.")
+    service.exchange_original(work.id)
+    return work.id
+
+
 def _new_render(service, ready_work) -> str:
     work = ready_work(master=False)
     service.record_rendition(
@@ -104,6 +124,7 @@ _PRODUCERS: list[tuple[str, Callable[..., str], WorkChange]] = [
     ("restore_artwork", _restore, WorkChange.ACCEPTED),
     ("archive_artwork", _archive, WorkChange.ARCHIVED),
     ("record_original", _new_master, WorkChange.IMAGE_CHANGED),
+    ("exchange_original", _went_back, WorkChange.IMAGE_CHANGED),
     ("record_rendition", _new_render, WorkChange.IMAGE_CHANGED),
     ("record_mat_color", _new_mat, WorkChange.MAT_CHANGED),
     ("set_commentary", _new_commentary, WorkChange.LABEL_CHANGED),

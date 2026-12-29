@@ -439,15 +439,19 @@ class LookService:
 
     # -- the look ----------------------------------------------------------------
 
-    def look(self, qid: str, *, hold: float = 0.0) -> LookView:
+    def look(self, qid: str, *, hold: float = 0.0, held_too: bool = False) -> LookView:
         """What every image source holds of the work, starting or joining the asking.
 
         Answers at once with each source's state; `hold` waits up to that many
         seconds for every source to answer, as `art_discovery(action='status')`
         holds. A malformed QID is refused.
+
+        A work the library holds asks nothing, since its page is the library's
+        own, unless `held_too`: the search for a better scan of it is exactly that
+        question (`better_scans.py`).
         """
         known = self._works.known(qid)
-        if known.held:
+        if known.held and not held_too:
             return LookView(
                 qid=qid,
                 state=LookState.HELD,

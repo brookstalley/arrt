@@ -3,6 +3,7 @@
  * Lidarr's artist index is that app's library (ruling 4, `ia-proposal.md` § Artist), and
  * this is ours. One of them, `#artist/<id>`, is `screens/artist.js`. */
 
+import { thumbnailOf } from "../core/addresses.js";
 import { api } from "../core/api.js";
 import { absentImage, noPicture } from "../core/badges.js";
 import { counted } from "../core/counting.js";
@@ -76,7 +77,7 @@ function artistPosters(artists, count) {
       // and no request for a thumbnail the server would refuse.
       let shown = noPicture();
       if (pictured) {
-        shown = el("img", { src: `/api/works/${encodeURIComponent(pictured)}/thumbnail`, alt: "", loading: "lazy" });
+        shown = el("img", { src: thumbnailOf(pictured), alt: "", loading: "lazy" });
         shown.addEventListener("error", () => shown.replaceWith(absentImage("Its picture could not be loaded just now.")));
       }
       const picture = link(target, { class: "card-image", tabindex: "-1", "aria-hidden": true }, [shown]);

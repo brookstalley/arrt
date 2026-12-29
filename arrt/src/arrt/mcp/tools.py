@@ -2845,6 +2845,98 @@ _WATCH_SPENDS = (
     "review card said to, and say what you wrote."
 )
 
+ART_SCANS: Final = ToolRecord(
+    name="art_scans",
+    title="Better scans",
+    summary=(
+        "Find a bigger scan of a work already held, take it in place of the work's picture, and go back. As the work's "
+        "page does under Better scans."
+    ),
+    read_only=False,
+    # Nothing is lost: the picture replaced is kept, and `go_back` holds it again.
+    destructive=False,
+    # `look` asks every image source, and `take` fetches from one.
+    open_world=True,
+    actions=(
+        Action(
+            name="status",
+            description="Say what the search for bigger scans of works already held has found.",
+            example="art_scans(action='status', artwork_id='<an artwork_id>')",
+            params=(
+                Param(
+                    name="artwork_id",
+                    type="string",
+                    description="One work. Omit it for every work searched for since the server started.",
+                ),
+            ),
+            tips=(
+                (
+                    "Asks nothing of anybody. state is not_looked, looking (ask again soon), looked, cannot (note says "
+                    "why) or broke. looked with no scans means nothing bigger was found; silent names the sources that did "
+                    "not answer, and left_out counts bigger pictures that show something else."
+                ),
+                (
+                    "A scan is listed when its long edge is at least a fifth longer than the held picture's. progress is "
+                    "offered, coming, failed or not_better; not_better means what came back was no bigger, and nothing was "
+                    "replaced."
+                ),
+                "earlier is the picture the work held before its last replacement; action='go_back' holds it again.",
+            ),
+        ),
+        Action(
+            name="look",
+            description="Ask every museum for bigger scans of works already held. Free; returns at once.",
+            example="art_scans(action='look', artwork_ids=['<an artwork_id>'])",
+            params=(
+                Param(
+                    name="artwork_ids",
+                    type="array",
+                    items="string",
+                    description="The works to look for, at most 100.",
+                    required=True,
+                ),
+            ),
+            tips=(
+                "The asking goes on after the call, a minute or so a work: action='status' says how it stands.",
+                "A work needs its picture and a Wikidata item to be asked for; one without says so and stops no other.",
+                "Nothing is fetched or replaced: action='take' does that, one scan at a time.",
+            ),
+        ),
+        Action(
+            name="take",
+            description="Fetch one bigger scan in place of a work's picture. Returns at once.",
+            example="art_scans(action='take', artwork_id='<an artwork_id>', key='<a key from action=status>')",
+            params=(
+                _ARTWORK_ID,
+                Param(name="key", type="string", description="The scan's key, from action='status'.", required=True),
+                Param(
+                    name="compared",
+                    type="boolean",
+                    description=(
+                        "True only when the curator has looked at the two pictures together and says they are the same. "
+                        "Required when the scan's needs_comparing is true. Defaults to false."
+                    ),
+                ),
+            ),
+            tips=(
+                (
+                    "The curator compares them on the work's page, under Better scans; do not pass compared=true on your "
+                    "own judgement."
+                ),
+                "The picture is replaced only if what comes back is whole and bigger; the mat colour stays.",
+                "The picture replaced is kept until the next replacement: action='go_back' holds it again.",
+            ),
+        ),
+        Action(
+            name="go_back",
+            description="Hold again the picture a work held before its last replacement.",
+            example="art_scans(action='go_back', artwork_id='<an artwork_id>')",
+            params=(_ARTWORK_ID,),
+            tips=("The two change places, so calling it again brings the newer one back. Free, and the mat colour stays.",),
+        ),
+    ),
+)
+
 ART_WATCHES: Final = ToolRecord(
     name="art_watches",
     title="Art watches",
@@ -3067,6 +3159,7 @@ TOOLS: Final[tuple[ToolRecord, ...]] = (
     ART_TASTE,
     ART_SETTINGS,
     ART_WATCHES,
+    ART_SCANS,
     ART_SPEND,
     ART_WANDER,
 )

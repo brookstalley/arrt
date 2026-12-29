@@ -100,7 +100,10 @@ identifier.**
   while that work's kept look names it: another work's key, a refused find's (which
   has none), or an expired look's is a 404. The picture comes from the store,
   re-encoded as above. No route takes a URL from the client, and a source's `url`
-  reaches the page as text only.
+  reaches the page as text only. A better scan of a held work is the same
+  (`/api/works/{id}/better-scans/{key}/picture`, 2026-12-29), and so is taking one:
+  the request names a key, and the address fetched is the one the server's own last
+  search recorded, through the fetch policy every acquisition is under.
 
 **Retroactive:** yes. Every page the client has today already conforms, which
 the sink test confirms on the day it lands. The museum clients' text (titles,
