@@ -47,21 +47,40 @@ No Player moves for this deploy, and Heresay's contract stays at 1.9.
 
 ## Rollback
 
-**v0.13.0's image alone is the way back.** Measured by hand on 2026-12-29, over a copy of
-`arrt/tests/fixtures/catalogues/v0.14.0.sql` with every new column filled and a row in each new table: v0.13.0's own code
-opened it, then rewrote each theme, each theme's works and each queued fetch in it (12 rows), and every new value was still
-there. SQLite's integrity and foreign-key checks passed after it.
+**v0.13.0's image is the way back, after one step on the catalogue.** With v0.14.0 stopped, before v0.13.0 starts:
 
-What v0.13.0 does not do is honour them, and two of those can cost a picture. Both are read from its code, not measured:
+1. See which bigger scans were taken and have not come in:
 
-- **A bigger scan taken and not yet fetched is fetched with no check that it is whole and bigger**, and v0.13.0 keeps no
-  earlier picture. Let Activity finish, or give up, before going back.
-- **A work whose picture was replaced, fetched again under v0.13.0, may lose the earlier one kept for it**: v0.13.0 writes
-  to the file name the earlier picture has, and the row that describes it stays. After such a fetch, do not use *go back*
-  on that work.
+       SELECT artwork_id, outcome, failures FROM acquisition_queue WHERE better_only = 1 AND source_id IS NOT NULL;
 
-A theme that keeps itself in order stands as last written, and a new work does not join one that holds the collection,
-until v0.14.0 runs again.
+2. If there are any, put them aside. Each work keeps the picture it holds, and its scan can be looked for again later:
+
+       UPDATE acquisition_queue SET source_id = NULL, better_only = 0 WHERE better_only = 1 AND source_id IS NOT NULL;
+
+**Why:** v0.13.0 does not know `better_only`. It would fetch each of those with no check that it is bigger, and keeps no
+earlier picture (it does still refuse an incomplete scan in place of a complete one). Waiting for Activity to empty is no
+substitute: a fetch a plugin faulted on, or whose museum could not be asked, is never given up, and a paused queue
+does neither.
+
+Measured by hand on 2026-12-29, on copies of `arrt/tests/fixtures/catalogues/v0.14.0.sql` with every new column filled and
+a row added to the queue and to each new table:
+
+- v0.13.0's own code opened it, then rewrote each theme, each theme's works and each queued fetch (12 rows), and every new
+  value was still there. SQLite's integrity and foreign-key checks passed after it.
+- After the two statements above, v0.13.0's code read the waiting work as owing no fetch from a named source.
+
+What v0.13.0 does not do is honour the new state, until v0.14.0 runs again. Read from its code, not measured:
+
+- **Do not ask v0.13.0 to fetch again a work whose picture was replaced.** It writes to the file name the earlier picture
+  has, and the row describing that one stays. After such a fetch, *go back* on that work is wrong under v0.14.0 too.
+- A theme that keeps itself in order stands as last written, and a new work does not join one that holds the collection.
+- Edits made to such a theme under v0.13.0 do not last: a work taken out rejoins it, and an order set by hand is undone,
+  when v0.14.0 next puts it in order.
+
+**The catalogue's shape generation stays at 1, weighed and not overlooked.** The rule in
+`arrt/src/arrt/persistence/file.py` says to raise it for a column whose value changes what a row means, and `better_only`
+is one. Raising it makes v0.13.0 refuse the file, so the only way back would be the copy taken before the deploy, without
+anything done since. Two statements on the rows concerned cost less. The builder's call, for the owner to overrule.
 
 ## Evidence
 
