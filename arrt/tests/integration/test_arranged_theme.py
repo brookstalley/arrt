@@ -91,13 +91,21 @@ class TestMakingOne:
         assert [facet.value for facet in service.facets_for(work)] == []
         assert display.propose_arrangement("school").unplaced == (work,)
 
+    def test_a_work_archived_since_it_was_placed_is_only_left_out(self, display, service, made):
+        kept, gone = made("A", "1900"), made("B", "1901")
+        service.archive_artwork(gone)
+
+        theme = display.add_theme(name="Themes", arranged_by="subject", placings=[f"Night: {kept}, {gone}"])
+
+        assert order(display, theme) == [kept]
+
     @pytest.mark.parametrize(
         ("arguments", "said"),
         [
             ({"arranged_by": "colour"}, "arranged_by"),
             ({"placings": ["Night: x"]}, "need arranged_by"),
             ({"arranged_by": "year", "placings": ["Night: x"]}, "no groups"),
-            ({"arranged_by": "school", "placings": ["Night: x"]}, "No work in circulation has the id x"),
+            ({"arranged_by": "school", "placings": ["Night: x"]}, "The Library holds no work with the id x"),
         ],
     )
     def test_what_cannot_be_made_is_refused_and_leaves_no_theme(self, display, made, arguments, said):

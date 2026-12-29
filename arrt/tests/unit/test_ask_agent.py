@@ -25,7 +25,7 @@ from scripted_model import (
 from threetears.agent.tools.builtin.web_search import create_web_search_tool
 
 from arrt.app import _record_ask_cost
-from arrt.ask.agent import _SAID, TURNS_REMEMBERED, Ask, ReplyCost, Threads, said, surface_tools
+from arrt.ask.agent import _SAID, TURNS_REMEMBERED, Ask, ReplyCost, Threads, outside, said, surface_tools
 from arrt.ask.prompt import ASK_SCOPE, ASK_SYSTEM
 from arrt.library.services.spend import SpendTotal
 from arrt.persistence.discovery_records import CostStatus, SpendCategory
@@ -76,6 +76,52 @@ async def test_a_step_that_reported_no_cost_is_counted_rather_than_read_as_free(
     assert end["metadata"]["summary"] == SpendTotal(cost_usd=PER_CALL, unknown_calls=1).words
     assert end["metadata"]["summary"].startswith("at least $")
     assert end["metadata"]["summary"].endswith(", and 1 call whose cost is unknown")
+
+
+async def test_a_reply_carries_the_last_arrangement_it_proposed_of_each_order():
+    """A proposal with works left to place is a draft of the one that places them; one of another order is another offer."""
+
+    def proposing(_name, arguments):
+        if arguments.get("arranged_by") == "hand":
+            return {"success": False, "error": "By hand is the order a curator gives."}
+        return {"success": True, "proposal": {"arranged_by": arguments["arranged_by"], "placings": arguments.get("placings", [])}}
+
+    placed = ["Pop art: a, b"]
+    ask = Ask(
+        proposing,
+        ScriptedModel(
+            replies=[
+                calls(("art_theme", {"action": "propose", "arranged_by": "school"})),
+                calls(("art_theme", {"action": "propose", "arranged_by": "year"})),
+                calls(("art_theme", {"action": "propose", "arranged_by": "school", "placings": placed})),
+                calls(("art_theme", {"action": "propose", "arranged_by": "hand"})),
+                says("It runs from Impressionism to Pop art."),
+            ]
+        ),
+        step_limit=5,
+        record_cost=unrecorded,
+    )
+
+    events = await events_of(ask)
+
+    assert events[-1]["metadata"]["proposals"] == [
+        {"arranged_by": "year", "placings": []},
+        {"arranged_by": "school", "placings": placed},
+    ]
+    said = [event["arguments_summary"] for event in events if event["type"] == "tool_call_start"]
+    assert said[0] == "Arranging your collection by school"
+
+
+@pytest.mark.parametrize("action", ["create", "update", "delete", "add", "make_default"])
+def test_ask_may_propose_a_theme_and_never_write_one(action):
+    assert outside(ASK_SCOPE, "art_theme", "propose") is None
+    assert "not available here" in outside(ASK_SCOPE, "art_theme", action)["error"]
+
+
+async def test_a_reply_that_proposes_nothing_offers_nothing_to_make():
+    ask = Ask(answered, ScriptedModel(replies=[says("Hello.")]), step_limit=2, record_cost=unrecorded)
+
+    assert (await events_of(ask))[-1]["metadata"]["proposals"] == []
 
 
 async def test_a_thread_is_replying_until_its_stream_is_read_to_the_end():

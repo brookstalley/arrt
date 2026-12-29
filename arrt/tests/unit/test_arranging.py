@@ -136,6 +136,7 @@ class TestPlacings:
             (["Night a"], "places no work"),
             ([": a"], "placings"),
             (["Night: a", "Day: a"], "placed in both 'Night' and 'Day'"),
+            ([f"{'n' * 61}: a"], "at most 60 characters"),
         ],
     )
     def test_a_line_that_says_nothing_clear_is_refused(self, lines, said):

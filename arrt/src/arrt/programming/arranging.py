@@ -39,6 +39,11 @@ IN_WORDS: Final[Mapping[ArrangedBy, str]] = {
 }
 
 
+#: The longest name a group Ask places works in may have: a heading, not a sentence. Its
+#: names are a model's words, shown wherever the theme is.
+GROUP_NAME_CHARS: Final[int] = 60
+
+
 @dataclass(frozen=True, slots=True)
 class Group:
     """Some works that stand together, in order."""
@@ -109,6 +114,10 @@ def parse_placings(placings: Sequence[str]) -> dict[str, str]:
         if not colon:
             raise ServiceError(f"{line!r} places no work: write the group, a colon, then the ids, as 'Night: <id>, <id>'.")
         group = require_text(name, field="placings")
+        if len(group) > GROUP_NAME_CHARS:
+            raise ServiceError(
+                f"A group's name has at most {GROUP_NAME_CHARS} characters, and {group[:GROUP_NAME_CHARS]!r}… has more."
+            )
         for work_id in (each.strip() for each in ids.split(",")):
             if not work_id:
                 continue

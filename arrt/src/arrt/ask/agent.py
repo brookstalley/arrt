@@ -39,7 +39,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from threetears.langgraph.streaming import CANCELLED_ERROR_CODE, DEFAULT_ERROR_CODE, StreamingResponse
 
 from arrt import clock as ambient
-from arrt.ask.cards import cards_for
+from arrt.ask.cards import cards_for, proposals_in
 from arrt.ask.prompt import ASK_SCOPE, ask_system
 from arrt.library.discovery.openrouter import budget_spent, names_the_key_limit
 from arrt.library.services.spend import SpendTotal
@@ -270,6 +270,7 @@ class Ask:
                     "summary": tally.spend.words,
                     "steps": tally.steps,
                     "cards": cards_for(answer, tally.payloads),
+                    "proposals": proposals_in(tally.payloads),
                 }
             )
         except ModelCallLimitExceededError as exc:
@@ -595,6 +596,8 @@ _SAID: Final[Mapping[tuple[str, str], str]] = {
     ("art_catalogue", "get"): "Reading a work in your collection",
     ("art_catalogue", "topics"): "Looking at your collection's topics",
     ("art_catalogue", "topic"): "Looking at a topic in your collection",
+    ("art_theme", "list"): "Looking at your themes",
+    ("art_theme", "propose"): "Arranging your collection by {arranged_by}",
     ("art_taste", "list"): "Reading your taste",
     ("art_taste", "set"): "Recording your taste: {sentiment} “{value}”",
 }
@@ -616,6 +619,7 @@ def said(tool: str, arguments: object) -> str:
         q=arguments.get("q", ""),
         sentiment=arguments.get("sentiment", ""),
         value=arguments.get("value", ""),
+        arranged_by=arguments.get("arranged_by", ""),
     )
 
 

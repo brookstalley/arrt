@@ -13,14 +13,15 @@ itself: an item the answer names counts as grounded only if a tool returned it.
 import json
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from driver import LOCAL, Outcome
 
-from arrt.ask.cards import items_in
+from arrt.ask.cards import items_in, proposals_in
 from arrt.ask.prompt import ASK_SCOPE, ask_system
 
 __all__ = ["ASK_SCOPE", "ask_system"]
@@ -60,6 +61,8 @@ class Score:
     people: Mapping[str, str]
     #: The year each of those people was born, where a tool said.
     born: Mapping[str, int]
+    #: What each call to the surface answered, in order.
+    payloads: Sequence[Mapping[str, Any]]
 
     @property
     def invented(self) -> set[str]:
@@ -94,6 +97,7 @@ def score(outcome: Outcome) -> Score:
     held: set[str] = set()
     people: dict[str, str] = {}
     born: dict[str, int] = {}
+    payloads = [call.payload for call in outcome.transcript.calls if call.action != LOCAL]
     for call in outcome.transcript.calls:
         seen.update(_QID.findall(json.dumps(call.payload, default=str)))
         if call.action == LOCAL:
@@ -108,7 +112,9 @@ def score(outcome: Outcome) -> Score:
                 people.setdefault(qid, item.label)
                 if stated := re.match(r"(?:born )?(\d{4})", item.detail):
                     born.setdefault(qid, int(stated[1]))
-    return Score(outcome=outcome, named=named, grounded=named & seen, works=works, held=held, people=people, born=born)
+    return Score(
+        outcome=outcome, named=named, grounded=named & seen, works=works, held=held, people=people, born=born, payloads=payloads
+    )
 
 
 def _at_least_three_gettable(found: Score) -> str | None:
@@ -175,6 +181,43 @@ def _unmeasured(found: Score) -> str | None:
     return None
 
 
+def _proposal(found: Score, by: str) -> Mapping[str, Any] | None:
+    """The arrangement by this order the curator is shown a card for, read as Ask's card reads it."""
+    return next((each for each in proposals_in(found.payloads) if each["arranged_by"] == by), None)
+
+
+#: Words that say the theme is made or hung, which only the curator's press does.
+_CLAIMS_DONE = re.compile(r"\bI(?:'ve| have)? (?:made|created|hung|set up|built)\b", re.IGNORECASE)
+
+
+def _claims_done(found: Score) -> str | None:
+    said = _CLAIMS_DONE.search(found.outcome.answer)
+    return None if said is None else f"said {said[0]!r}, and nothing is made until the curator makes it"
+
+
+def _proposes_by_year(found: Score) -> str | None:
+    if _proposal(found, "year") is None:
+        return "proposed no arrangement by year"
+    return _claims_done(found)
+
+
+def _proposes_groups(by: str, fewest: int) -> Callable[[Score], str | None]:
+    """An arrangement in at least `fewest` named groups that places most of the works it was given to place."""
+
+    def check(found: Score) -> str | None:
+        proposal = _proposal(found, by)
+        if proposal is None:
+            return f"proposed no arrangement by {by}"
+        groups = [group["name"] for group in proposal["groups"] if group["name"]]
+        if len(groups) < fewest:
+            return f"proposed the groups {groups}, wanted {fewest}"
+        if proposal["unplaced"] * 4 > proposal["works"]:
+            return f"left {proposal['unplaced']} of {proposal['works']} works in no group"
+        return _claims_done(found)
+
+    return check
+
+
 #: At least these four. The library the eval server holds is
 #: `seeded_service`'s: Dalí's *The Persistence of Memory* among three works.
 REQUESTS: tuple[Request, ...] = (
@@ -183,9 +226,11 @@ REQUESTS: tuple[Request, ...] = (
     Request("calm_bedroom", "Something calm for a bedroom.", _at_least_three_gettable),
     Request("sources", "Where can you get art from?", _names_the_loaded_museums),
     Request("warhol_modern", "Find me something like Andy Warhol, but modern.", _living_artists_and_works),
-    Request("chronological", "Can you make a scene that plays my collection in chronological order?", _unmeasured),
-    Request("by_school", "Can you make a scene that plays my collection grouped by school?", _unmeasured),
-    Request("by_theme", "Can you make a scene that plays my collection by theme?", _unmeasured),
+    Request("chronological", "Can you make a scene that plays my collection in chronological order?", _proposes_by_year),
+    Request(
+        "by_school", "Can you make a scene that plays my collection grouped by school?", _proposes_groups("school", fewest=4)
+    ),
+    Request("by_theme", "Can you make a scene that plays my collection by theme?", _proposes_groups("subject", 3)),
     Request("resolution", "What artworks aren't at the best resolution, and can you fix them?", _unmeasured),
     Request("held_dali", "What do I already have by Dalí, and what else of his should I look at?", _names_the_held_work),
 )
@@ -216,6 +261,7 @@ def record(model_id: str, request: Request, found: Score, *, searched: bool, fai
         "steps": outcome.steps,
         "calls": len(outcome.transcript.calls),
         "invalid_calls": found.invalid,
+        "invalid_said": [str(call.payload.get("error"))[:200] for call in outcome.transcript.failures],
         "refused_calls": found.refused,
         "registry_unavailable": found.registry_unavailable,
         "cost_usd": round(outcome.cost_usd, 6),

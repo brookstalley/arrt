@@ -11,7 +11,9 @@ artifact's numbers are built from; the assertion is only whether this run did
 what its request asked. `ART_EVAL_MODEL` picks the model.
 """
 
+import json
 import os
+from pathlib import Path
 
 import pytest
 from ask import ASK_BUDGET, ASK_SCOPE, REQUESTS, ask_system, passed, record, score
@@ -54,6 +56,17 @@ COLLECTION = (
 )
 
 
+def collection() -> list[tuple[str, str | None, str | None, list[str], list[str]]]:
+    """`COLLECTION`, or the works in `ART_EVAL_COLLECTION`: a JSON list of title, maker, date, movements and subjects.
+
+    A real library is five times the size of the one above, and how many ids a
+    model must copy is what an arrangement by school or by theme turns on.
+    """
+    if path := os.environ.get("ART_EVAL_COLLECTION"):
+        return [tuple(entry) for entry in json.loads(Path(path).read_text())]
+    return [(title, maker, date, [m] if m else [], [s] if s else []) for title, maker, date, m, s in COLLECTION]
+
+
 @pytest.fixture
 def sources(shared_clock):
     """Several museums loaded, as a household has, so naming where art comes from is more than naming one. None is asked."""
@@ -65,12 +78,12 @@ def sources(shared_clock):
 def seeded_service(seeded_service):
     """The suite's three works, and the collection above beside them."""
     artists = {artist.name: artist.id for artist in seeded_service.list_artists()}
-    for title, maker, date, movement, subject in COLLECTION:
+    for title, maker, date, movements, subjects in collection():
         if maker is not None and maker not in artists:
             artists[maker] = seeded_service.add_artist(name=maker).id
         work = seeded_service.add_artwork(title=title, artist_id=artists.get(maker), date_created=date)
-        for kind, value in (("movement", movement), ("subject", subject)):
-            if value is not None:
+        for kind, values in (("movement", movements), ("subject", subjects)):
+            for value in values:
                 seeded_service.record_facet(artwork_id=work.id, kind=kind, value=value, derivation="sourced")
     return seeded_service
 

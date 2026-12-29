@@ -302,9 +302,12 @@ class Themes:
                 "An order by year has no groups to place a work in. Leave placings out, or order by school or subject."
             )
         facts = self._library.ordering_facts(self._library.accepted_work_ids())
-        if strangers := [work_id for work_id in placed if work_id not in facts]:
+        # A work archived since it was placed is only not there to place; an id nobody has was copied wrongly.
+        missing = [work_id for work_id in placed if work_id not in facts]
+        held = self._library.ordering_facts(missing) if missing else {}
+        if strangers := [work_id for work_id in missing if work_id not in held]:
             raise ServiceError(
-                f"No work in circulation has the id {', '.join(strangers[:NAMED_AT_MOST])}"
+                f"The Library holds no work with the id {', '.join(strangers[:NAMED_AT_MOST])}"
                 f"{f' (and {more} more)' if (more := len(strangers) - NAMED_AT_MOST) > 0 else ''}. Copy ids exactly."
             )
         return arranged(facts, by, placed), placed
