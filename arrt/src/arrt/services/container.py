@@ -753,6 +753,7 @@ class Services:
                 pictures=pictures,
                 queue=acquisition_queue,
                 art_root=thumbnails.art_root,
+                max_side=acquisition_service.max_side,
                 now=now,
             ),
             topics=topic_service,

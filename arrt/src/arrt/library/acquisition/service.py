@@ -243,6 +243,24 @@ class AcquisitionResult:
         return self.outcome in (AcquisitionOutcome.ACQUIRED, AcquisitionOutcome.PARTIAL)
 
 
+def size_held(offered: tuple[int, int], method: AcquisitionMethod, *, ceiling: int) -> tuple[int, int]:
+    """The size a scan offered at this one is held at, under the `ceiling` a side (`tile_max_pixels`).
+
+    A tiled image is kept at sizes that halve, and the fetch assembles the largest that
+    fits: 9,043 px came back at 4,521 (Chicago's *Silver Sun*, 2026-12-29). Any other is
+    fetched whole and reduced to the ceiling itself.
+    """
+    width, height = offered
+    longest = max(width, height)
+    if longest <= ceiling:
+        return offered
+    if method is AcquisitionMethod.DEZOOMIFY:
+        while max(width, height) > ceiling:
+            width, height = width // 2, height // 2
+        return width, height
+    return round(width * ceiling / longest), round(height * ceiling / longest)
+
+
 @dataclass(frozen=True, slots=True)
 class AcquisitionSettings:
     """Where acquisition writes, what it may spend, and what it refuses.
@@ -325,6 +343,11 @@ class AcquisitionService:
         #: the host would fetch, so neither path can run a fetch inside a plugin
         #: author's tests whatever the private methods here are called.
         self._fetch_tiles = fetch_tiles
+
+    @property
+    def max_side(self) -> int:
+        """The most pixels a side an image is held at (`size_held`)."""
+        return self._settings.tile_max_pixels
 
     def on_disk(self, relative_path: str) -> bool:
         """Whether a file a row records, relative to the art root, is there: what a restore without its images lacks."""

@@ -10,7 +10,8 @@ machine's.
 **Better is bigger, by a fifth, up to what a wall is ever given.** A scan's long
 edge counts only as far as the presentation master keeps it
 (`PRESENTATION_MASTER_LONG_EDGE_PX`), since the rest is thrown away when that is
-made. A fifth is where the measured gains parted: of 21 of the owner's works on
+made, and it is measured by the size it would be held at, not the size its source has
+(`size_held`). A fifth is where the measured gains parted: of 21 of the owner's works on
 2026-12-29, two could be had at two and three times their size and two at 1.08 and
 1.12 times, which no eye would find on a wall.
 
@@ -49,6 +50,7 @@ from typing import Final
 
 from arrt import clock as ambient
 from arrt.library.acquisition.queue import AcquisitionPhase, AcquisitionQueue
+from arrt.library.acquisition.service import size_held
 from arrt.library.discovery.phase_two import JudgedImage
 from arrt.library.forms import WorkForm
 from arrt.library.services.catalogue import CatalogueService
@@ -121,6 +123,9 @@ class BetterScan:
     #: The picture store's key for its preview, which names it to every surface.
     key: str
     judged: JudgedImage
+    #: The size it would be held at, which can be less than its source has (`size_held`).
+    width: int
+    height: int
     #: Whether it shows the picture the image held does; `None` where nobody could say.
     same_picture: bool | None
     progress: ScanProgress = ScanProgress.OFFERED
@@ -200,6 +205,7 @@ class BetterScanService:
         pictures: PictureStore,
         queue: AcquisitionQueue,
         art_root: Path,
+        max_side: int,
         now: Callable[[], datetime] = ambient.now,
         spawn: Callable[[Callable[[], None]], None] = _daemon_thread,
         search_seconds: float = SEARCH_SECONDS,
@@ -210,6 +216,7 @@ class BetterScanService:
         self._pictures = pictures
         self._queue = queue
         self._art_root = art_root
+        self._max_side = max_side
         self._now = now
         self._spawn = spawn
         self._search_seconds = search_seconds
@@ -474,7 +481,16 @@ class BetterScanService:
         )
         if said is not None and said.shows is False:
             return None
-        return BetterScan(key=picture.key, judged=picture.judged, same_picture=None if said is None else said.shows)
+        width, height = self._held_at(picture.judged)
+        return BetterScan(
+            key=picture.key, judged=picture.judged, width=width, height=height, same_picture=None if said is None else said.shows
+        )
+
+    def _held_at(self, judged: JudgedImage) -> tuple[int, int]:
+        """The size this scan would be held at, so what is offered is what comes."""
+        found = judged.found
+        offered = (found.estimated_width or 0, found.estimated_height or 0)
+        return size_held(offered, found.acquisition_method, ceiling=self._max_side)
 
     def _betters(self, judged: JudgedImage, held: Original) -> bool:
         """Whether this scan would better the image held: a fifth longer, as far as a wall is ever given it.
@@ -484,7 +500,7 @@ class BetterScanService:
         library recorded is, since that fetch may have asked for less.
         """
         found = judged.found
-        claimed = min(max(found.estimated_width or 0, found.estimated_height or 0), PRESENTATION_MASTER_LONG_EDGE_PX)
+        claimed = min(max(self._held_at(judged)), PRESENTATION_MASTER_LONG_EDGE_PX)
         if claimed < WORTH_TAKING * max(held.width, held.height):
             return False
         if held.fetch_status is not FetchStatus.OK:

@@ -215,7 +215,9 @@ export function betterScans({ work, changed }) {
     const answered = known.state !== "not_looked" && (known.state !== "cannot" || asked);
     const appearing = part.parentNode !== node && (answered || Boolean(known.earlier));
     if (appearing) fill(node, part);
-    const words = [arrived || (replaced ? became.get(artworkId) : ""), answered ? statusWords(known) : ""].filter(Boolean).join(" ");
+    const news = arrived || (replaced ? became.get(artworkId) : "");
+    // Beside a picture that has just come, only what is still there to take is worth saying.
+    const words = [news, answered && (!news || known.scans.length) ? statusWords(known) : ""].filter(Boolean).join(" ");
     // Kept until there is something new to say, or a poll would wipe out what just came.
     const now = JSON.stringify([answered, known.state, known.scans, known.earlier, known.left_out, known.silent, known.width]);
     if (now !== drawn) {

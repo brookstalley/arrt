@@ -50,6 +50,10 @@ four acts, for the work page's *A better scan* part, the
   the image held, and says which is missing. What it finds is kept in memory.
 - **Judge.** A find is worth offering when its long edge is at least **a fifth**
   longer than the held image's, counted only up to the 7,680 px a master keeps.
+  It is offered and judged at **the size it would be held at**, not the size its
+  source has: past the 8,192 px a side Arrt holds, tiles come at the next size
+  down (Chicago's *Silver Sun*, offered at 9,043 px, came at 4,521), and a file is
+  reduced (`size_held`).
   Its preview is compared **with the image held** (`likeness.compare`), and one
   that shows another picture is left out and counted.
 - **Take.** A museum's own scan of the same picture is taken on one press. Any

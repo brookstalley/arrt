@@ -142,9 +142,7 @@ def test_a_museums_scan_is_taken_on_one_press_and_followed_to_its_end(ui, open_i
     assert museums.sent == [(f"better-scans/{scan['key']}", {"compared": False})]
 
     museums.says = better_scans(swans, width=9000, height=6750, earlier=(1000, 750))
-    expect(part(ui).get_by_role("status")).to_have_text(
-        "Its new picture is here, 9,000 × 6,750 px. No scan much bigger than yours was found. Yours is 9,000 × 6,750 px."
-    )
+    expect(part(ui).get_by_role("status")).to_have_text("Its new picture is here, 9,000 × 6,750 px.")
     expect(part(ui).get_by_role("button", name="Go back to the picture it had before, 1,000 × 750 px")).to_be_visible()
 
 

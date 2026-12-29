@@ -234,6 +234,30 @@ async def test_a_scan_not_a_fifth_bigger_is_not_offered_and_one_just_over_is(ser
     assert said["left_out"] == 0
 
 
+@pytest.mark.parametrize(
+    ("method", "size"),
+    [(AcquisitionMethod.DEZOOMIFY, (4521, 3391)), (AcquisitionMethod.DIRECT_HTTP, (8192, 6144))],
+    ids=["tiles halve", "a file is reduced"],
+)
+async def test_a_scan_past_the_ceiling_is_offered_at_the_size_it_would_come_at(server_url, held, smk, method, size):
+    smk.holds.append(replace(smk.offer(9043), acquisition_method=method))
+    smk.holds.pop(0)
+
+    (scan,) = (await _looked(server_url, held))["scans"]
+
+    assert (scan["width"], scan["height"]) == size
+
+
+async def test_a_scan_is_worth_taking_by_the_size_it_would_come_at(server_url, services, settings, smk):
+    """9,043 px of tiles come at 4,521: a fifth more than 3,700, and not than 3,800."""
+    smk.holds.append(replace(smk.offer(9043), acquisition_method=AcquisitionMethod.DEZOOMIFY))
+    smk.holds.pop(0)
+
+    offered = {width: (await _looked(server_url, hold(services, settings, width=width)))["scans"] for width in (3700, 3800)}
+
+    assert [len(offered[3700]), len(offered[3800])] == [1, 0]
+
+
 async def test_a_bigger_picture_of_something_else_is_left_out_and_counted(server_url, held, smk):
     smk.offer(5000, preview=as_jpeg(a_detail(PICTURE)), name="a-detail")
     smk.offer(4000, preview=as_jpeg(a_painting("another picture", width=1200, height=900)), name="another")
