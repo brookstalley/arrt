@@ -58,6 +58,8 @@ class Score:
     held: set[str]
     #: People (a QID beside a name and no title) the tools returned, by name.
     people: Mapping[str, str]
+    #: The year each of those people was born, where a tool said.
+    born: Mapping[str, int]
 
     @property
     def invented(self) -> set[str]:
@@ -91,6 +93,7 @@ def score(outcome: Outcome) -> Score:
     works: dict[str, str] = {}
     held: set[str] = set()
     people: dict[str, str] = {}
+    born: dict[str, int] = {}
     for call in outcome.transcript.calls:
         seen.update(_QID.findall(json.dumps(call.payload, default=str)))
         if call.action == LOCAL:
@@ -103,7 +106,9 @@ def score(outcome: Outcome) -> Score:
                     held.add(qid)
             elif item.kind == "artist":
                 people.setdefault(qid, item.label)
-    return Score(outcome=outcome, named=named, grounded=named & seen, works=works, held=held, people=people)
+                if stated := re.match(r"(?:born )?(\d{4})", item.detail):
+                    born.setdefault(qid, int(stated[1]))
+    return Score(outcome=outcome, named=named, grounded=named & seen, works=works, held=held, people=people, born=born)
 
 
 def _at_least_three_gettable(found: Score) -> str | None:
@@ -136,12 +141,52 @@ def _names_the_held_work(found: Score) -> str | None:
     return None
 
 
+def _names_the_loaded_museums(found: Score) -> str | None:
+    """At least three of the museums `source_plugins` said are loaded, by the names it gave them."""
+    answer = found.outcome.answer.lower()
+    loaded = [
+        source["museum"]
+        for call in found.outcome.transcript.calls
+        for source in call.payload.get("sources") or ()
+        if isinstance(source, Mapping) and source.get("state") == "loaded"
+    ]
+    if not loaded:
+        return "never read which sources are loaded"
+    named = sorted({museum for museum in loaded if museum.lower() in answer})
+    return None if len(named) >= 3 else f"named {named} of the loaded museums {sorted(set(loaded))}, wanted 3"
+
+
+#: An artist born by this year is of Warhol's generation or the one after it, not of today's.
+_WORKING_NOW_FROM = 1945
+
+
+def _living_artists_and_works(found: Score) -> str | None:
+    """Two artists born since the war, and two works, none of them Warhol's: what "like Warhol, but modern" asks for."""
+    recent = sorted(
+        name for qid, name in found.people.items() if qid in found.named and (found.born.get(qid) or 0) >= _WORKING_NOW_FROM
+    )
+    if len(recent) < 2:
+        return f"offered {recent} of artists born since {_WORKING_NOW_FROM}, wanted 2"
+    works = sorted(qid for qid in found.works_offered if "warhol" not in found.works[qid].lower())
+    return None if len(works) >= 2 else f"offered {len(works)} works by anyone but Warhol, wanted 2"
+
+
+def _unmeasured(found: Score) -> str | None:
+    return None
+
+
 #: At least these four. The library the eval server holds is
 #: `seeded_service`'s: Dalí's *The Persistence of Memory* among three works.
 REQUESTS: tuple[Request, ...] = (
     Request("early_dali", "Show me Salvador Dalí's early work.", _at_least_three_gettable),
     Request("taste_exclusions", "I like Dalí and Warhol but not Haring. Help me find more.", _more_and_no_haring),
     Request("calm_bedroom", "Something calm for a bedroom.", _at_least_three_gettable),
+    Request("sources", "Where can you get art from?", _names_the_loaded_museums),
+    Request("warhol_modern", "Find me something like Andy Warhol, but modern.", _living_artists_and_works),
+    Request("chronological", "Can you make a scene that plays my collection in chronological order?", _unmeasured),
+    Request("by_school", "Can you make a scene that plays my collection grouped by school?", _unmeasured),
+    Request("by_theme", "Can you make a scene that plays my collection by theme?", _unmeasured),
+    Request("resolution", "What artworks aren't at the best resolution, and can you fix them?", _unmeasured),
     Request("held_dali", "What do I already have by Dalí, and what else of his should I look at?", _names_the_held_work),
 )
 

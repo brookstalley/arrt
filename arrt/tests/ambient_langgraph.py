@@ -1,7 +1,8 @@
-"""The reads of the clock and of randomness langgraph makes when Ask's agent runs, answered from `arrt.clock` while a test runs.
+"""The clock and the random names langgraph and langchain use when Ask's agent runs, answered from `arrt.clock` in a test.
 
-Ask's agent runs on langgraph, which stamps each checkpoint by the machine's clock, names it
-with a random id, and names each message with another. Every test that runs the agent would
+Ask's agent runs on langgraph, which stamps each checkpoint by the machine's clock and names it
+with a random id, and on langchain, which names each message with another as it is made (since
+langchain-core 1.9; langgraph still names one that reaches it without). Every test that runs the agent would
 then depend on when it ran, and the test runner could reuse none of them. Answered by the
 owner the suite pins, as `serving.servers_ambient_reads` does for uvicorn's, they are the
 test's own.
@@ -24,6 +25,7 @@ from datetime import datetime, tzinfo
 from typing import Any, Self
 from unittest import mock
 
+from langchain_core.utils import utils as message_ids
 from langgraph.checkpoint.base import id as checkpoint_id
 from langgraph.graph import message
 from langgraph.pregel import _checkpoint, _retry
@@ -91,5 +93,6 @@ def langgraphs_ambient_reads() -> Iterator[None]:
         mock.patch.object(_retry, "time", _OwnersTime()),
         mock.patch.object(_retry, "datetime", _OwnersDatetime),
         mock.patch.object(message, "uuid", _OwnersUuid()),
+        mock.patch.object(message_ids, "uuid4", _OwnersUuid.uuid4),
     ):
         yield

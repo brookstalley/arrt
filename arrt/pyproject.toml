@@ -49,18 +49,19 @@ dependencies = [
     # Ask's agent (`arrt/ask/`). Pinned exactly: 3tears is alpha, its README
     # says the public API can shift between minor versions, and its packages
     # release in lockstep (each pins its siblings to the same minor). Verified
-    # 2026-10-08 against 0.65.0 from PyPI in a clean interpreter:
-    # `create_chat_model(model_id, api_key=, provider=)` returns a binding that
+    # 2026-12-29 against 0.102.0 from PyPI, by Ask's own suites and the model
+    # evaluation: `create_chat_model(model_id, api_key=, provider=)` returns a
+    # binding that
     # LangChain's `create_agent` accepts. models gives the OpenRouter binding,
     # langgraph the stream events Ask's reply is written in, agent-tools the web
     # search over SearXNG. agent-tools declares agent-memory (pgvector), audit
     # and a NATS client; the tools Ask uses touch none of them at runtime, and
     # `test_ask_needs_no_infrastructure.py` fails by name the day one does.
     # **The reply's cost is OpenRouter's own `response_metadata["cost"]`**:
-    # 3tears' `UsageTracker` records `cost_usd=None` for these models at 0.65.
-    "3tears-models==0.65.0",
-    "3tears-langgraph==0.65.0",
-    "3tears-agent-tools==0.65.0",
+    # what 3tears' `UsageTracker` totals is its own estimate, from list prices.
+    "3tears-models==0.102.0",
+    "3tears-langgraph==0.102.0",
+    "3tears-agent-tools==0.102.0",
     # Imported by name: `create_agent` and its call-limit middleware, and the
     # message and tool types. Both arrive through 3tears too; declared because
     # this code imports them, and unpinned because 3tears' own pins decide them.
@@ -69,8 +70,8 @@ dependencies = [
     # What Arrt tells Heresay (`library/heresay/`). The queue builds each payload
     # with the client's own `wire()`, so what `python -m arrt heresay --show`
     # prints is what the sender will send. Arrt follows Heresay's current
-    # release, which states the contract minor production serves; a client older
-    # than that is refused at connect. Pinned to one commit, as Heresay asks of
+    # release, which states the contract minor production serves; a client that
+    # states a newer one refuses the service at connect. Pinned to one commit, as Heresay asks of
     # its consumers, and as GitHub's archive of it rather than `git+https`,
     # because the image's stages install no git and uv fetches an archive over
     # HTTPS and hashes it in `uv.lock`. Where it comes from is

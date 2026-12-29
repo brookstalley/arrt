@@ -338,10 +338,10 @@ DEFAULT_MAT_MAX_OUTPUT_TOKENS: Final[int] = 8_000
 DEFAULT_ASK_MODEL: Final[str] = "anthropic/claude-haiku-5.5"
 
 #: How many times Ask's agent may ask its model in one reply before it is
-#: stopped. Set from the measured maxima, 3 for the default model and 7 for the
-#: slowest reliable one, with headroom for a harder request. A per-reply bound,
+#: stopped. Set from the measured maximum of the default model, 7 for "like Warhol,
+#: but modern" (2026-12-29), with headroom for a harder request. A per-reply bound,
 #: not the spending ceiling: that is the provider key's limit.
-DEFAULT_ASK_STEP_LIMIT: Final[int] = 8
+DEFAULT_ASK_STEP_LIMIT: Final[int] = 12
 
 #: The longest edge, in pixels, of the copy of the artwork the mat model sees.
 #: Images bill inside `prompt_tokens`, so this is the one dial on what a mat call

@@ -590,6 +590,7 @@ _SAID: Final[Mapping[tuple[str, str], str]] = {
     ("art_discovery", "similar_artists"): "Finding artists like them",
     ("art_discovery", "work"): "Reading a work's entry on Wikidata",
     ("art_discovery", "topic"): "Reading a topic's works and artists",
+    ("art_discovery", "source_plugins"): "Checking which museums art can come from",
     ("art_catalogue", "list"): "Looking through your collection",
     ("art_catalogue", "get"): "Reading a work in your collection",
     ("art_catalogue", "topics"): "Looking at your collection's topics",

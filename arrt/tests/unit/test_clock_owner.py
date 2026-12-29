@@ -166,7 +166,10 @@ def test_langgraph_stamps_and_names_what_it_makes_through_the_owner():
     messages = message.add_messages([], [HumanMessage("a"), HumanMessage("b")])
 
     assert all(datetime.fromisoformat(moment).date() == PINNED_AT.date() for moment in stamped), stamped
-    assert [m.id for m in messages] == [pinned.new_id() for pinned in [pinned_sources()] for _ in range(2)]
+    # langchain names a message as it is made, and langgraph one that reaches it with no name.
+    named = message.add_messages([], [HumanMessage("c", id=None)])
+    owners = pinned_sources()
+    assert [m.id for m in [*messages, *named]] == [f"lc_{owners.new_id()}" for _ in range(2)] + [owners.new_id()]
     assert _retry.time.monotonic is time.monotonic, "how long a test waits is the machine's"
 
 

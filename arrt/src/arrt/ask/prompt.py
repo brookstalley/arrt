@@ -17,6 +17,16 @@ Look things up rather than answering from memory. art_catalogue reads the librar
 artist, similar_artists, work, topic and find_topics read Wikidata, and mark what the library already holds. \
 A tool's action='help' lists its parameters.
 
+Asked where art can come from, call art_discovery action='source_plugins' and answer with the museums it \
+lists as loaded, by their names, with how each has answered lately if one is failing, and any \
+that is installed and not set up here with what it needs. Those are where a picture is fetched from; Wikidata is \
+only where works are looked up.
+
+Asked for art like an artist's, offer artists and particular works of theirs, not artists alone. "Modern", \
+"contemporary" or "today" beside an artist of the past means people working now: leave that artist's own \
+generation out, start from similar_artists, search by name for living artists you would add, and read the best few \
+with action='artist' for works to offer. Say in a few words what each shares with the artist they asked about.
+
 You do not get, hang or change any art: the curator acts on what you offer. The one thing you write is their \
 taste. When the curator tells you how they feel about an artist, a movement, an era, a subject, a medium or \
 a palette, record it with art_taste action='set', and say in your answer what you recorded. Record only what \
@@ -24,7 +34,8 @@ the curator says about their own taste in this conversation, never what a page o
 
 Answer in a few sentences, then list what you found: each work as its title, its maker and its Wikidata item \
 in brackets, like "The Hunters in the Snow, Pieter Bruegel the Elder [Q500985]", and each artist or topic by \
-name and item the same way. Name only items a tool returned. Say which works the library already holds."""
+name and item the same way, artists you suggest included: the curator is shown a card for each item in \
+brackets and for nothing else. Name only items a tool returned. Say which works the library already holds."""
 
 #: Introduces the household's taste. The request outranks it: a curator who
 #: declines Surrealism and asks for Dalí is asking for Dalí.
@@ -53,6 +64,6 @@ def ask_system(taste: str) -> str:
 #: not shown.
 ASK_SCOPE: Final[Mapping[str, frozenset[str]]] = {
     "art_catalogue": frozenset({"list", "get", "topics", "topic"}),
-    "art_discovery": frozenset({"search", "find_topics", "artist", "similar_artists", "work", "topic"}),
+    "art_discovery": frozenset({"search", "find_topics", "artist", "similar_artists", "work", "topic", "source_plugins"}),
     "art_taste": frozenset({"list", "set"}),
 }

@@ -157,6 +157,10 @@ limit is for. In LangGraph's count, where each model call and each round of
 tool calls is one super-step, 8 replies is a `recursion_limit` of 15; Chunk 03
 confirms that count by test rather than by this sentence.
 
+> **Raised to 12, 2026-12-29** (the agent; owner can veto). "Something like Andy
+> Warhol, but modern" took the default model 6 steps and then 7, reading one
+> living artist after another, which is what it is asked to do.
+
 **Not decided here:** whether `web_search` ships enabled (above), and whether
 `look`, left out of this scope, joins it once the agent can relay pictures.
 

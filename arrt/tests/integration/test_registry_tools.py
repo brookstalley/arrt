@@ -308,6 +308,8 @@ def _cases(rothko_id: str, kept_id: str) -> dict[tuple[str, str], tuple[dict, di
         ),
         ("art_discovery", "similar_artists"): ({"qid": BRUEGEL}, {ROTHKO: ("artist", rothko_id)}),
         ("art_discovery", "work"): ({"qid": HUNTERS}, {HUNTERS: ("work", None), BRUEGEL: ("artist", None)}),
+        # A museum an image can come from is named by its plugin, never by an item, so it is no card.
+        ("art_discovery", "source_plugins"): ({}, {}),
         ("art_discovery", "topic"): (
             {"qid": RENAISSANCE},
             {RENAISSANCE: ("topic", None), HUNTERS: ("work", None), BRUEGEL: ("artist", None)},

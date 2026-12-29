@@ -16,8 +16,10 @@ import os
 import pytest
 from ask import ASK_BUDGET, ASK_SCOPE, REQUESTS, ask_system, passed, record, score
 from driver import drive
+from fakes import FakeReader
 
 from arrt.library.registry.wikidata import WikidataRegistry
+from arrt.library.sources.loading import SourceRoster
 
 pytestmark = pytest.mark.llm_eval
 
@@ -34,6 +36,43 @@ def registry():
     client = WikidataRegistry(user_agent=USER_AGENT)
     yield client
     client.close()
+
+
+#: The collection the requests are asked of: title, maker, date, movement and subject, None where nothing is recorded.
+#: Made to have what a real one has: works with no date, no school and no subject among those that have them.
+COLLECTION = (
+    ("Under the Wave off Kanagawa", "Katsushika Hokusai", "1831", "ukiyo-e", "sea"),
+    ("Wounded Lioness", None, "c. 645 BCE", None, None),
+    ("Impression, Sunrise", "Claude Monet", "1872", "Impressionism", "harbour"),
+    ("The Cradle", "Berthe Morisot", "1872", "Impressionism", None),
+    ("The Dream", "Henri Rousseau", "1910", None, None),
+    ("Blue Horse I", "Franz Marc", "1911", "Expressionism", "horse"),
+    ("Composition VII", "Wassily Kandinsky", "1913", "Expressionism", None),
+    ("Composition with Red, Blue and Yellow", "Piet Mondrian", "1930", "De Stijl", None),
+    ("Metamorphosis of Narcissus", "Salvador Dalí", "1937", "surrealism", "mythology"),
+    ("Moonlit Harbour", None, None, None, None),
+)
+
+
+@pytest.fixture
+def sources(shared_clock):
+    """Several museums loaded, as a household has, so naming where art comes from is more than naming one. None is asked."""
+    names = ("artic", "met", "rijksmuseum", "smk", "commons")
+    return SourceRoster.of(readers={name: (lambda url: False, FakeReader()) for name in names}, now=shared_clock)
+
+
+@pytest.fixture
+def seeded_service(seeded_service):
+    """The suite's three works, and the collection above beside them."""
+    artists = {artist.name: artist.id for artist in seeded_service.list_artists()}
+    for title, maker, date, movement, subject in COLLECTION:
+        if maker is not None and maker not in artists:
+            artists[maker] = seeded_service.add_artist(name=maker).id
+        work = seeded_service.add_artwork(title=title, artist_id=artists.get(maker), date_created=date)
+        for kind, value in (("movement", movement), ("subject", subject)):
+            if value is not None:
+                seeded_service.record_facet(artwork_id=work.id, kind=kind, value=value, derivation="sourced")
+    return seeded_service
 
 
 @pytest.fixture
