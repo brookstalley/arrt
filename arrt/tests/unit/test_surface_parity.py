@@ -50,6 +50,7 @@ from arrt.http.routes.walls import _last_shown, _wall
 from arrt.http.routes.watches import _watch
 from arrt.library.discovery.images import FoundPage
 from arrt.library.discovery.phase_two import JudgedImage
+from arrt.library.facade import OrderingFacts
 from arrt.library.services.discovery import VerdictOutcome, WantedWork
 from arrt.library.services.look import LookPicture, LookState, LookView, SourceLook, SourceState
 from arrt.library.services.quality import Fit
@@ -67,7 +68,8 @@ from arrt.persistence.discovery_records import (
     UnresolvedReason,
     Verdict,
 )
-from arrt.persistence.records import Artist, Artwork, BackupReading, Theme
+from arrt.persistence.records import ArrangedBy, Artist, Artwork, BackupReading, Theme
+from arrt.programming.arranging import arranged
 from arrt.programming.manifest.heartbeat import HeartbeatReading
 from arrt.programming.themes import ThemeCount
 from arrt.services.health import HeresayReading, PicturesReading, SourceHealth
@@ -126,6 +128,14 @@ def test_the_theme_projections_carry_the_same_field_names():
     theme = Theme(id="thm_1", name="Quiet", created_at=WHEN)
 
     check_parity("Theme", set(bindings._theme_fields(theme)), _fields(http_models.ThemeOut))
+
+
+def test_an_arrangement_carries_the_same_field_names_and_so_do_its_groups():
+    arrangement = arranged({"a": OrderingFacts(title="A", schools=("Cubism",))}, ArrangedBy.SCHOOL, {})
+    fields = bindings._arrangement_fields(arrangement)
+
+    check_parity("Arrangement", set(fields), _fields(http_models.ArrangementOut))
+    check_parity("ArrangementGroup", set(fields["groups"][0]), _fields(http_models.ArrangementGroupOut))
 
 
 def test_the_theme_options_carry_the_same_field_names():
@@ -1340,6 +1350,8 @@ def test_the_watch_projections_agree_value_for_value():
 READ_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "/api/works": ("art_catalogue", "list"),
     "/api/works/{artwork_id}": ("art_catalogue", "get"),
+    "/api/better-scans": ("art_scans", "status"),
+    "/api/works/{artwork_id}/better-scans": ("art_scans", "status"),
     "/api/acquisitions": ("art_catalogue", "queue"),
     "/api/acquisitions/causes": ("art_catalogue", "failures"),
     "/api/acquisitions/causes/works": ("art_catalogue", "failures"),
@@ -1411,6 +1423,7 @@ READS_NOT_FOR_AN_AGENT: dict[str, str] = {
     "/api/works/{artwork_id}/wall-preview": "image bytes for an <img>; art_display(action='preview') says what a wall would show",
     "/api/works/{artwork_id}/picture": "image bytes for an <img>; art_catalogue answers ids, not pictures",
     "/api/candidate-images/{image_id}/preview": "image bytes for an <img>; art_review inlines the picture as an image block",
+    "/api/works/{artwork_id}/better-scans/{key}/picture": "image bytes for an <img>; art_scans answers sizes and addresses",
     "/api/registry/works/{qid}/look/pictures/{key}": "image bytes for an <img>; art_discovery(action='look') inlines them",
     "/api/registry/works/{qid}/mat": "the colour a page stands a picture in; a held work's own mat is twinned",
     "/api/ask": "Ask is the browser's agent over this same surface; an agent asking it would ask itself",
@@ -1532,6 +1545,9 @@ def test_a_route_in_two_tables_is_refused():
 WRITE_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "POST /api/works/{artwork_id}/acquisition/retry": ("art_catalogue", "retry_acquisition"),
     "POST /api/acquisitions/causes/retry": ("art_catalogue", "retry_failures"),
+    "POST /api/works/{artwork_id}/better-scans": ("art_scans", "look"),
+    "POST /api/works/{artwork_id}/better-scans/{key}": ("art_scans", "take"),
+    "POST /api/works/{artwork_id}/earlier-image": ("art_scans", "go_back"),
     "POST /api/works/{artwork_id}/wikidata": ("art_catalogue", "set_work_qid"),
     "POST /api/works/{artwork_id}/commentary": ("art_catalogue", "set_commentary"),
     "POST /api/works/{artwork_id}/mat/candidates": ("art_catalogue", "mat_candidates"),

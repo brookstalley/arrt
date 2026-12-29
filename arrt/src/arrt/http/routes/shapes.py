@@ -9,6 +9,8 @@ from datetime import datetime
 
 from arrt.http.models import (
     AcquisitionStateOut,
+    ArrangementGroupOut,
+    ArrangementOut,
     ArtistCandidateOut,
     ArtistOut,
     ArtistRegistryOut,
@@ -55,6 +57,7 @@ from arrt.library.services.survey import WorkSurvey
 from arrt.library.services.twins import InReview
 from arrt.persistence.discovery_records import CandidateWork
 from arrt.persistence.records import Artist, Display, IdentitySetBy, Theme
+from arrt.programming.arranging import Arrangement
 from arrt.programming.clients import DisplayFault, PlacementSurvey
 from arrt.programming.display import ThemePlacement
 from arrt.programming.display_state import DisplayState
@@ -123,6 +126,25 @@ def theme_out(theme: Theme) -> ThemeOut:
         is_default=theme.is_default,
         hidden=theme.hidden,
         cover_work_id=theme.cover_work_id,
+        arranged_by=None if theme.arranged_by is None else theme.arranged_by.value,
+        holds_all=theme.holds_all,
+    )
+
+
+def arrangement_out(arrangement: Arrangement) -> ArrangementOut:
+    return ArrangementOut(
+        arranged_by=arrangement.arranged_by.value,
+        groups=[
+            ArrangementGroupOut(
+                name=group.name,
+                work_ids=list(group.work_ids),
+                placed=[work_id for work_id in group.work_ids if work_id in group.placed],
+                first_year=group.first_year,
+                last_year=group.last_year,
+            )
+            for group in arrangement.groups
+        ],
+        undated=list(arrangement.undated),
     )
 
 

@@ -43,6 +43,77 @@ def _middle(ui, title, across=0.5):
     return at["x"] + at["width"] * across, at["y"] + at["height"] / 3
 
 
+# -- keeping itself in order ---------------------------------------------------
+
+
+@pytest.fixture
+def dated(services, service):
+    """A theme of three dated works, two in a movement, standing in no order of year. The suite's own three have none."""
+    theme = services.display.add_theme(name="Winter")
+    for title, date, movement in (("Late", "1950", "Pop art"), ("Early", "1890", "Impressionism"), ("Middle", "1920", None)):
+        work = service.add_artwork(title=title, date_created=date)
+        if movement:
+            service.record_facet(
+                artwork_id=work.id, kind="movement", value=movement, derivation="sourced", source_note="Wikidata"
+            )
+        services.display.add_to_theme(theme_id=theme.id, artwork_id=work.id)
+    return theme
+
+
+def test_an_order_is_chosen_and_nothing_moves_by_hand_until_by_hand_is(ui, dated):
+    open_arrange(ui, dated.id)
+    expect_table(ui, ["Late", "Early", "Middle"])
+
+    order = ui.page.get_by_label("Order", exact=True)
+    order.select_option(label="By year")
+
+    expect_table(ui, ["Early", "Middle", "Late"])
+    expect(ui.page.locator("#view .arrange-order [role='status']")).to_have_text("It keeps itself in this order.")
+
+    # The keyboard, the buttons and the mouse: three ways to move a work, none of which does.
+    box(ui, "Late").check()
+    expect(ui.page.locator("#view .tray-one")).to_be_visible()
+    for name in ("Move Late earlier", "Move Late later"):
+        expect(ui.page.get_by_role("button", name=name)).to_have_count(0)
+    box(ui, "Late").press("Shift+Home")
+    expect(said(ui)).to_have_text("Winter keeps itself in order. Choose By hand to move a work.")
+    ui.page.mouse.move(*_middle(ui, "Late"))
+    ui.page.mouse.down()
+    ui.page.mouse.move(*_middle(ui, "Early", 0.1), steps=6)
+    expect(ui.page.locator(".table-ghost")).to_have_count(0)
+    ui.page.mouse.up()
+    assert ui.requests_matching("/position") == []
+    expect_table(ui, ["Early", "Middle", "Late"])
+
+    order.select_option(label="By hand")
+    expect(ui.page.locator("#view .arrange-order [role='status']")).to_have_text("This is the order of the show.")
+    box(ui, "Late").press("Shift+Home")
+    expect(said(ui)).to_have_text("Late, now first of three.")
+    expect_table(ui, ["Late", "Early", "Middle"])
+
+
+def test_an_order_the_server_refuses_leaves_the_one_there_was(ui, dated):
+    open_arrange(ui, dated.id)
+    ui.page.route(f"**/api/themes/{dated.id}", lambda route: route.fulfill(status=500, json={"error": "the disk is full"}))
+
+    ui.page.get_by_label("Order", exact=True).select_option(label="By year")
+
+    expect(ui.page.get_by_label("Order", exact=True)).to_have_value("")
+    expect_table(ui, ["Late", "Early", "Middle"])
+
+
+def test_a_show_by_school_says_so_and_which_school_each_work_stands_in(ui, services, dated):
+    middle = next(entry.artwork.id for entry in services.catalogue.list_artworks().entries if entry.artwork.title == "Middle")
+    theme = services.display.add_theme(name="Schools", arranged_by="school", placings=[f"Cubism: {middle}"])
+
+    open_show(ui, theme.id)
+
+    expect(ui.page.locator("#view .theme-facts")).to_have_text("6 works · In order by school · Works you keep join it")
+    expect(ui.page.locator("#view .show-works .hang-why")).to_have_text(
+        ["Impressionism", "Cubism, placed by Ask", "Pop art"], use_inner_text=True
+    )
+
+
 # -- by keyboard ---------------------------------------------------------------
 
 

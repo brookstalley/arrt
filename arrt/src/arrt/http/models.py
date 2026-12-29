@@ -718,6 +718,76 @@ class OriginalOut(BaseModel):
     content_hash: str
 
 
+class BetterScanOut(BaseModel):
+    """A bigger scan of a work already held, that can be taken in place of its picture.
+
+    `key` names its preview at `/api/works/{id}/better-scans/{key}/picture`. The
+    title and artist are what the source calls the work: untrusted text.
+    """
+
+    key: str
+    provider: str
+    #: Where it lives at its source. Shown as text, never fetched by the page.
+    url: str
+    title: str
+    artist: str | None
+    #: The size it would be held at, which can be less than its source has.
+    width: int
+    height: int
+    #: Whether it shows the picture the work holds; null when Arrt could not tell.
+    same_picture: bool | None
+    #: Whether taking it is refused until the curator has compared the two.
+    needs_comparing: bool
+    #: `offered`, `coming` (taken, and on its way), `failed` (the queue gave up on it) or
+    #: `not_better` (it came back no bigger, or not whole, and nothing was replaced).
+    progress: str
+    #: Why it is waiting or failed, in the queue's words.
+    detail: str | None
+
+
+class EarlierImageOut(BaseModel):
+    """The picture a work held before its last replacement, kept to go back to."""
+
+    width: int
+    height: int
+    replaced_at: str
+
+
+class BetterScansOut(BaseModel):
+    """What is known of better scans of one held work."""
+
+    artwork_id: str
+    title: str
+    #: `not_looked`, `looking`, `looked`, `cannot` (`note` says why) or `broke` (ask again).
+    state: str
+    note: str | None
+    #: The size of the picture held now; null for a work with none.
+    width: int | None
+    height: int | None
+    #: Which picture that is, as `OriginalOut` names it: two can be of one size.
+    content_hash: str | None
+    #: Best first. Empty with `looked` is that nothing bigger was found.
+    scans: list[BetterScanOut]
+    #: How many bigger pictures were left out, for showing something else or having no preview.
+    left_out: int
+    #: The sources that had not answered when the search ended, by their ids.
+    silent: list[str]
+    looked_at: str | None
+    earlier: EarlierImageOut | None
+
+
+class BetterScansListOut(BaseModel):
+    """What is known of better scans of several held works, in the order they were named."""
+
+    works: list[BetterScansOut]
+
+
+class TakeBetterScan(BaseModel):
+    """The press that takes a scan. `compared` says the curator has looked at it beside the picture held."""
+
+    compared: bool = False
+
+
 class RenditionOut(BaseModel):
     """A derived image, and whether it still matches the master it was made from."""
 
@@ -963,6 +1033,11 @@ class ThemeOut(BaseModel):
     hidden: bool
     #: The work that stands for the theme, or null.
     cover_work_id: str | None
+    #: What the theme keeps itself in order by (`year`, `school`, `subject`), or
+    #: null for one in the order a curator gave it.
+    arranged_by: str | None
+    #: Whether every work accepted from now on joins it, beside the theme it is sent to.
+    holds_all: bool
 
 
 class WallRefOut(BaseModel):
@@ -1398,11 +1473,35 @@ class WallListOut(BaseModel):
     walls: list[WallOut]
 
 
+class ArrangementGroupOut(BaseModel):
+    """Some of a theme's works that stand together, in order."""
+
+    #: What they share; null for the works no group takes, and for the one group an order by year has.
+    name: str | None
+    work_ids: list[str]
+    #: Those of them Ask placed here, whose own record does not say so.
+    placed: list[str]
+    #: The first and last years its works state, negative before the common era; null where none states one.
+    first_year: int | None
+    last_year: int | None
+
+
+class ArrangementOut(BaseModel):
+    """How a theme that keeps itself in order came to it."""
+
+    arranged_by: str
+    groups: list[ArrangementGroupOut]
+    #: The works that state no year, which stand last in their group.
+    undated: list[str]
+
+
 class ThemeDetailOut(BaseModel):
     """A theme and the works it holds, in curated order."""
 
     theme: ThemeOut
     works: list[WorkOut]
+    #: Null for a theme in the order a curator gave it.
+    arrangement: ArrangementOut | None = None
     #: For each work too small for a wall hanging this theme, those walls'
     #: names (Programming's judgement from each wall's reported screen). A work
     #: absent here was judged fine, or there was nothing to judge it against.
@@ -2532,10 +2631,17 @@ class SelectImage(BaseModel):
 
 
 class CreateTheme(BaseModel):
-    """Everything needed to record a theme."""
+    """Everything needed to record a theme.
+
+    With `arranged_by` it is the whole collection, kept in that order.
+    """
 
     name: str
     description: str | None = None
+    #: `year`, `school` or `subject`; absent or null makes an empty theme for a curator to fill.
+    arranged_by: str | None = None
+    #: The group each work Ask judged is placed in, a line a group: `Night: <artwork_id>, <artwork_id>`.
+    placings: list[str] = []
 
 
 class EditTheme(BaseModel):
@@ -2555,6 +2661,9 @@ class EditTheme(BaseModel):
     #: A work in the theme. Read only when the key is present, as `description`
     #: is; null or "" clears it.
     cover_work_id: str | None = None
+    #: What it keeps itself in order by. Read only when the key is present; null
+    #: is by hand.
+    arranged_by: str | None = None
 
 
 class CreateWall(BaseModel):

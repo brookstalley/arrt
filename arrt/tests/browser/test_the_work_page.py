@@ -161,7 +161,7 @@ def test_hang_is_the_one_filled_act_and_archive_is_behind_more(ui, hangable):
     expect(ui.page.locator("#view button:has-text('Archive')")).to_have_count(0)
     ui.page.click(MORE)
     expect(ui.page.locator(".toolbar-menu [role='menuitem']")).to_have_text(
-        ["Edit…", "Change the mat…", "Match on Wikidata…", "Archive…"], use_inner_text=True
+        ["Edit…", "Change the mat…", "Look for a better scan", "Match on Wikidata…", "Archive…"], use_inner_text=True
     )
 
 
@@ -595,8 +595,9 @@ def test_enter_on_an_item_runs_its_act(ui, hangable):
     open_work(ui, work)
     ui.page.focus(MORE)
     ui.page.keyboard.press("Enter")
-    ui.page.keyboard.press("ArrowDown")
-    ui.page.keyboard.press("ArrowDown")
+    # Past *Change the mat…* and *Look for a better scan*.
+    for _ in range(3):
+        ui.page.keyboard.press("ArrowDown")
     ui.page.keyboard.press("Enter")
 
     ui.page.wait_for_selector("dialog.panel-dialog[open] .identity")

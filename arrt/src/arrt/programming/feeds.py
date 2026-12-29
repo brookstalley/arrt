@@ -522,7 +522,8 @@ class FeedPublisher:
             exclusions=exclusions,
             rotation_interval_seconds=interval,
             shuffle=shuffle,
-            arranged=self._store.is_arranged(theme.id),
+            # One that keeps itself in order was written in it, so its rows alone would say nobody arranged it.
+            arranged=theme.arranged_by is not None or self._store.is_arranged(theme.id),
         )
 
     def sync(self, wall_id: str) -> ManifestBuild:
@@ -766,6 +767,22 @@ class FeedPublisher:
         """Whether the wall's feed, read as published, carries a theme other than this one."""
         feed = self.published(wall_id)
         return feed is not None and feed.playlist_id != theme_id
+
+    def reordered(self, theme_id: str, *, own: bool, cause: str) -> None:
+        """Publish a theme's new order to each wall that plays it in order, keeping the work on the wall now.
+
+        A wall that shuffles is left alone: its feed is no different, and a sync
+        would deal its slots to come again for nothing. `own` is whether nobody
+        asked for this, so a feed over the bound passes its wall over
+        (`_passed_over_if_too_large`) rather than refusing the Library's news.
+        """
+        with self.publishing():
+            for assignment in self._store.list_assignments():
+                if assignment.theme_id != theme_id or self.pace(self._lookups.get_wall(assignment.wall_id))[1]:
+                    continue
+                with self._passed_over_if_too_large(own=own):
+                    build = self.sync(assignment.wall_id)
+                    log.info("Wall %r: published %r in its new order (after %s).", build.wall.name, build.theme.name, cause)
 
     def _publish_additions(
         self, wall_id: str, theme_id: str, work_ids: Iterable[str], *, cause: str, whole: bool = False

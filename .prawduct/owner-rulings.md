@@ -4,6 +4,26 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-29: Ask answers where art comes from, arranges the collection, and finds better scans
+
+The owner asked for the chat to handle four things: "where can you get art from"; "find me something like Andy Warhol, it
+modern"; "can you make a scene that plays my collection in chronological order / by theme / grouped by school"; and "what
+artworks aren't at the best resolution, and can you fix them". The builder put three numbered asks, each with a recommended
+answer, and the owner answered "1 yes keep ip to date", "2 yes please do", "3. Yes please":
+
+1. **An arranged show keeps itself up to date**: a work that comes in later takes its place by year or school.
+2. **Image upgrades are built, in the small version** the builder recommended: a bigger scan is looked for when somebody
+   asks, checked to show the same picture, and the old file is kept so it can be undone. A museum's own scan is taken on the
+   curator's press; from any other source the two are compared by the curator first. The question offered "a small version, or
+   all of #177" and recommended small; "yes please do" is read as the recommendation. It takes #177 out of its parking of
+   2026-10-02 for that much; its scheduler (#178) stays parked.
+3. **Up to $2 of OpenRouter credit** to measure these questions on Ask's real model. A ceiling for this work, not a
+   standing allowance.
+
+Told to the owner as the builder's own choices, and not objected to: Ask proposes and the curator presses; works with no
+recorded school or subject are placed by Ask in that show only, marked as its placing; "it modern" is read as "but
+contemporary"; 3tears moves to its current release first.
+
 ## 2026-12-28: v0.13.0 is deployed without a Smithsonian key, and pull requests open without asking
 
 The builder put four numbered asks, each with a recommended yes, and the owner answered "Yes to all. Where do I get a

@@ -105,6 +105,14 @@ class ProgrammingStore(Protocol):
         """Take a work out of a theme. Removing an absent entry is not an error."""
         ...
 
+    def record_removal(self, theme_id: str, artwork_id: str, removed_at: datetime) -> None:
+        """Remember that a curator took this work out of a theme that holds the whole collection. Forgotten with the theme."""
+        ...
+
+    def removed_work_ids(self, theme_id: str) -> set[str]:
+        """Every work a curator took out of this theme, among those `record_removal` was told of."""
+        ...
+
     def list_memberships(self, theme_id: str) -> Sequence[ThemeMembership]:
         """Return a theme's entries in curated order, unordered entries last."""
         ...

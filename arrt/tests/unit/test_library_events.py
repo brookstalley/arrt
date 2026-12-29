@@ -12,9 +12,9 @@ from collections.abc import Callable
 import pytest
 
 from arrt.library.events import LibraryEvents, WorkChange, WorkChanged
-from arrt.library.services.catalogue import CatalogueService
+from arrt.library.services.catalogue import CatalogueService, FacetClaim
 from arrt.persistence.catalogue import CatalogueStore
-from arrt.persistence.records import FetchStatus, MatMethod, RenditionKind
+from arrt.persistence.records import FacetDerivation, FetchStatus, MatMethod, RenditionKind, VocabularyKind
 from arrt.services.errors import ServiceError
 
 
@@ -58,6 +58,26 @@ def _new_master(service, ready_work) -> str:
     return work.id
 
 
+def _went_back(service, ready_work) -> str:
+    work = ready_work()
+    held = service.get_original(work.id)
+    service.record_original(
+        artwork_id=work.id,
+        source_id=held.source_id,
+        path=f"raw/{work.id}-newer.jpg",
+        width=6000,
+        height=4000,
+        byte_size=90_000_000,
+        content_hash="a-later-acquisition",
+        fetch_status=FetchStatus.OK,
+        keep_replaced=True,
+    )
+    # Drawn from the newer one, so the last announcement before the going back is not its own.
+    service.set_commentary(work.id, "Swans, twice.")
+    service.exchange_original(work.id)
+    return work.id
+
+
 def _new_render(service, ready_work) -> str:
     work = ready_work(master=False)
     service.record_rendition(
@@ -78,6 +98,25 @@ def _new_commentary(service, ready_work) -> str:
     return work.id
 
 
+def _new_movement(service, ready_work) -> str:
+    work = ready_work()
+    service.record_facet(artwork_id=work.id, kind=VocabularyKind.MOVEMENT, value="Cubism", derivation=FacetDerivation.INFERRED)
+    return work.id
+
+
+def _movement_withdrawn(service, ready_work) -> str:
+    work_id = _new_movement(service, ready_work)
+    [facet] = service.facets_for(work_id)
+    service.remove_facet(artwork_id=work_id, facet_id=facet.id)
+    return work_id
+
+
+def _new_answer(service, ready_work, value="Cubism") -> str:
+    work = ready_work()
+    service.replace_sourced_facets(work.id, source_note="Wikidata", claims=[FacetClaim(VocabularyKind.SUBJECT, value)])
+    return work.id
+
+
 #: Each operation that changes a work, and what it must announce last. Keyed so
 #: that every `WorkChange` has at least one producer below.
 _PRODUCERS: list[tuple[str, Callable[..., str], WorkChange]] = [
@@ -85,9 +124,13 @@ _PRODUCERS: list[tuple[str, Callable[..., str], WorkChange]] = [
     ("restore_artwork", _restore, WorkChange.ACCEPTED),
     ("archive_artwork", _archive, WorkChange.ARCHIVED),
     ("record_original", _new_master, WorkChange.IMAGE_CHANGED),
+    ("exchange_original", _went_back, WorkChange.IMAGE_CHANGED),
     ("record_rendition", _new_render, WorkChange.IMAGE_CHANGED),
     ("record_mat_color", _new_mat, WorkChange.MAT_CHANGED),
     ("set_commentary", _new_commentary, WorkChange.LABEL_CHANGED),
+    ("record_facet", _new_movement, WorkChange.FACTS_CHANGED),
+    ("remove_facet", _movement_withdrawn, WorkChange.FACTS_CHANGED),
+    ("replace_sourced_facets", _new_answer, WorkChange.FACTS_CHANGED),
 ]
 
 
@@ -100,6 +143,25 @@ def test_each_operation_announces_its_change(service, ready_work, heard, operati
     work_id = make(service, ready_work)
 
     assert heard[-1] == WorkChanged(change=change, work_ids=(work_id,))
+
+
+def test_a_source_s_same_answer_again_is_not_a_change(service, ready_work, heard):
+    """The topic sweep withdraws and writes again what it wrote last time, for every work, at every pass."""
+    work_id = _new_answer(service, ready_work)
+    heard.clear()
+
+    service.replace_sourced_facets(work_id, source_note="Wikidata", claims=[FacetClaim(VocabularyKind.SUBJECT, "Cubism")])
+
+    assert heard == []
+
+
+def test_a_colour_read_from_the_picture_changes_nothing_a_work_is_ordered_by(service, ready_work, heard):
+    work = ready_work()
+    heard.clear()
+
+    service.record_facet(artwork_id=work.id, kind=VocabularyKind.PALETTE, value="blue", derivation=FacetDerivation.INFERRED)
+
+    assert heard == []
 
 
 def test_an_announcement_waits_for_the_outermost_commit(service, store, heard):

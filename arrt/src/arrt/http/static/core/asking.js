@@ -11,13 +11,25 @@
  * owner, 2026-10-08). This module remembers which thread is open while the
  * app is, and a thread the server has forgotten is replaced by a new one.
  *
+ * **What the agent proposes, the curator makes.** An arrangement of the collection
+ * comes as a card with a name to write over and one press; the press makes the
+ * theme it shows, and the card then offers the walls to hang it on. The works it looked for
+ * bigger scans of come as what the museums have of each, filling in as they answer, each
+ * find with the press that takes it (`core/better.js`).
+ *
  * In `core/` because a screen never imports another, and Ask's screen is
  * `screens/ask.js`. */
 
 import { attempt } from "./acting.js";
+import { thumbnailOf } from "./addresses.js";
 import { api, apiLines } from "./api.js";
+import { ORDERS } from "./arranging.js";
+import { scansOf } from "./better.js";
+import { counted } from "./counting.js";
 import { getOne } from "./getting.js";
 import { GLYPHS } from "./glyphs.js";
+import { hang } from "./hangsheet.js";
+import { hungPlace } from "./hung.js";
 import { asShown } from "./met.js";
 import { standsForIt } from "./picture.js";
 import { captioned, el, fill } from "./render.js";
@@ -25,6 +37,7 @@ import { personLink, topicKinds, topicName, workLink } from "./registry.js";
 import { prose } from "./reviewing.js";
 import { link, refresh } from "./router.js";
 import { CARD_REACTIONS, reactionRow } from "./taste.js";
+import { hasScreen, wallsToHangOn } from "./wallsheet.js";
 
 /* What an empty Ask offers to start from: an artist's neighbours, a mood for a
  * room, a period and a subject. Pressing one fills the box and sends nothing,
@@ -253,6 +266,8 @@ function turnView(asked, events) {
   const answer = el("div", { class: "ask-answer" });
   const steps = el("ul", { class: "ask-steps", "aria-label": "What Ask looked at" });
   const offered = el("ul", { class: "grid ask-cards", "aria-label": "What this reply offers" });
+  const proposed = el("div", { class: "ask-proposals" });
+  const scans = el("div", { class: "ask-scans" });
   const ending = el("p", { class: "ask-ending" });
   let text = "";
   let ended = null;
@@ -279,6 +294,8 @@ function turnView(asked, events) {
       ended = event;
       fill(answer, ...paragraphs(event.content));
       fill(offered, ...(event.metadata.cards || []).map(card));
+      fill(proposed, ...(event.metadata.proposals || []).map(proposal));
+      fill(scans, event.metadata.scans && event.metadata.scans.length ? scansOf(event.metadata.scans) : null);
       fill(ending, costSentence(event.metadata));
     } else if (event.type === "stream_error") {
       ended = event;
@@ -289,7 +306,7 @@ function turnView(asked, events) {
 
   const node = el("div", { class: "ask-turn" }, [
     el("p", { class: "ask-asked" }, [el("strong", { text: "You: " }), asked]),
-    el("div", { class: "ask-reply" }, [steps, answer, offered, ending]),
+    el("div", { class: "ask-reply" }, [steps, answer, proposed, scans, offered, ending]),
   ]);
   return {
     node,
@@ -332,6 +349,119 @@ export function paragraphs(text) {
   return blocks;
 }
 
+/* A span of years as a heading says it, with those before the common era in words. */
+function years({ first_year: first, last_year: last }) {
+  if (first === null) return null;
+  const said = (year) => (year < 0 ? `${-year} BCE` : String(year));
+  return first === last ? said(first) : `${said(first)}–${said(last)}`;
+}
+
+/* The themes made from proposals while the app is open, by the proposal: a page returned to
+ * draws its replies again, and one already made says so instead of offering it twice. */
+const made = new Map();
+
+let proposals = 0;
+
+/* An arrangement of the collection, as the agent proposed it: how it runs, a name to write
+ * over, and the press that makes it. The server works the order out again as it is made, by
+ * the same rule, so a work kept since is in it. */
+function proposal(offer) {
+  proposals += 1;
+  const by = ORDERS[offer.arranged_by].toLowerCase();
+  const nameId = `ask-proposal-${proposals}`;
+  const key = JSON.stringify(offer);
+  const name = el("input", { type: "text", id: nameId, autocomplete: "off" });
+  name.value = offer.name || `My collection ${by}`;
+  const named = offer.groups.filter((group) => group.name);
+  const facts = [counted(offer.works, "work"), `in order ${by}`];
+  if (!named.length && offer.groups.length) facts.push(years(offer.groups[0]));
+  const last = [
+    offer.unplaced ? `${counted(offer.unplaced, "work")} in no group ${offer.unplaced === 1 ? "comes" : "come"} last.` : null,
+    offer.undated ? `${counted(offer.undated, "work")} with no known date ${offer.undated === 1 ? "stands" : "stand"} last${named.length ? (offer.undated === 1 ? " in its group" : " in their groups") : ""}.` : null,
+    "It keeps itself in order, and works you keep join it.",
+  ];
+  const body = el("div", { class: "ask-proposal-act" });
+  const node = el("section", { class: "ask-proposal", "aria-label": `A theme of your collection, ${by}` }, [
+    el("p", { class: "ask-proposal-facts", text: facts.filter(Boolean).join(" · ") }),
+    named.length
+      ? el(
+          "ol",
+          { class: "ask-proposal-groups" },
+          named.map((group) =>
+            el("li", {}, [
+              el("span", { class: "ask-proposal-group", text: group.name }),
+              el("span", {
+                class: "muted",
+                text: [years(group), counted(group.works, "work"), group.placed ? `${group.placed === group.works ? "all" : group.placed} placed by Ask` : null].filter(Boolean).join(" · "),
+              }),
+            ]),
+          ),
+        )
+      : null,
+    el("p", { class: "muted", text: last.filter(Boolean).join(" ") }),
+    body,
+  ]);
+  const settled = (theme, { arrived = false } = {}) => {
+    const opened = link({ view: "theme", id: theme.theme_id }, { class: "link", text: theme.name });
+    fill(body, el("p", { role: "status" }, ["Made: ", opened]), wallsFor(theme));
+    // The button pressed has gone, so the keyboard goes on from what took its place.
+    if (arrived) opened.focus({ preventScroll: true });
+  };
+  if (made.has(key)) {
+    settled(made.get(key));
+    return node;
+  }
+  const make = el("button", {
+    class: "action",
+    type: "button",
+    text: "Make this theme",
+    onclick: () => {
+      const wanted = name.value.trim();
+      return attempt(
+        make,
+        wanted ? `make ${wanted}` : "make the theme",
+        () => api("/api/themes", { method: "POST", body: JSON.stringify({ name: wanted, arranged_by: offer.arranged_by, placings: offer.placings }) }),
+        {
+          then: (theme) => {
+            made.set(key, theme);
+            settled(theme, { arrived: true });
+          },
+        },
+      );
+    },
+  });
+  fill(body, el("div", { class: "field" }, [el("label", { for: nameId, text: "Name" }), name]), make);
+  return node;
+}
+
+/* The walls a theme just made can hang on, each a press, filled in once they are read; with
+ * no wall a Player shows there is nothing to offer, and the theme is there all the same. */
+function wallsFor(theme) {
+  const place = el("div", { class: "ask-proposal-walls" });
+  wallsToHangOn().then(
+    (walls) => {
+      const shown = walls.filter(hasScreen);
+      if (!shown.length) return;
+      const choice = { theme_id: theme.theme_id, title: theme.name };
+      const hanging = hungPlace({
+        before: () =>
+          shown.map((wall) =>
+            el("button", {
+              class: "action quiet",
+              type: "button",
+              text: `Hang it on ${wall.name}`,
+              onclick: (event) => hang({ control: event.currentTarget, wall, choice, then: hanging.tell }),
+            }),
+          ),
+      });
+      fill(place, hanging.said, hanging.acts);
+    },
+    // The theme is made, and its own page hangs it.
+    (failure) => console.warn(`The walls could not be read: ${failure.message}`),
+  );
+  return place;
+}
+
 /* The Commons rendering a card's picture is asked at. Commons serves fixed
  * widths only and answers any other with the next one up; 330 stays sharp on a
  * poster at the grid's narrowest on a 3x screen (`app.css`, `.ask-cards`). */
@@ -343,7 +473,7 @@ function sized(url) {
 }
 
 function thumbnail(artworkId) {
-  return `/api/works/${encodeURIComponent(artworkId)}/thumbnail`;
+  return thumbnailOf(artworkId);
 }
 
 function firstPictured(works) {

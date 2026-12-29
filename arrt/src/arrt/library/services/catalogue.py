@@ -38,6 +38,7 @@ from PIL import Image, UnidentifiedImageError
 from arrt import clock as ambient
 from arrt.library.acquisition.color import parse_hex, rgb_to_lab
 from arrt.library.acquisition.mat import MAT_LIGHTNESS_FLOOR
+from arrt.library.dates import StatedDate, stated_date
 from arrt.library.events import LibraryEvents, WorkChange, WorkChanged, WorkChangedHandler
 from arrt.library.ordering import STORED, WorkSort, in_order
 from arrt.library.repeats import work_name
@@ -64,6 +65,7 @@ from arrt.persistence.records import (
     RecordFacts,
     Rendition,
     RenditionKind,
+    ReplacedOriginal,
     RightsStatus,
     Source,
     SourceClass,
@@ -178,6 +180,16 @@ class CardFacts:
     mat_hex: str | None
     #: Its colours in words, the most present first.
     palette: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class KnownOf:
+    """What a work can be ordered or grouped by: its title, the year its date states, and what it is said to be."""
+
+    title: str
+    date: StatedDate | None
+    movements: tuple[str, ...]
+    subjects: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,6 +328,21 @@ class NoteChanged(ServiceError):
         self.current = current
 
 
+def _replaced_by(held: Original, *, at: datetime) -> ReplacedOriginal:
+    """The image a work holds, as the one it held before."""
+    return ReplacedOriginal(
+        artwork_id=held.artwork_id,
+        source_id=held.source_id,
+        relative_path=held.relative_path,
+        width=held.width,
+        height=held.height,
+        byte_size=held.byte_size,
+        content_hash=held.content_hash,
+        fetch_status=held.fetch_status,
+        replaced_at=at,
+    )
+
+
 class CatalogueService:
     """Read and write the catalogue, and announce what changed."""
 
@@ -352,7 +379,7 @@ class CatalogueService:
         #: without a content hash and serves none.
         self._art_root = art_root
         #: The works a bulk act has changed so far, by how, announced together
-        #: when its transaction commits (`_announcing_together`). Seen only by
+        #: when its transaction commits (`announcing_together`). Seen only by
         #: the act that opened it.
         self._gathered: ActState[dict[WorkChange, list[str]]] = ActState(store)
 
@@ -373,7 +400,7 @@ class CatalogueService:
         self._store.after_commit(lambda: self._events.publish(event))
 
     @contextmanager
-    def _announcing_together(self) -> Iterator[None]:
+    def announcing_together(self) -> Iterator[None]:
         """One transaction whose works are announced as one event per kind of change, once it commits.
 
         A bulk act's fifty archives are one `work.archived` of fifty ids, so a
@@ -572,7 +599,7 @@ class CatalogueService:
         archived: list[str] = []
         # Announced as one: every wall is reconciled once for the act, not once
         # per work on the request's thread (`events.py`).
-        with self._announcing_together():
+        with self.announcing_together():
             for artwork_id in dict.fromkeys(artwork_ids):
                 if self._require_artwork(artwork_id).status is ArtworkStatus.ARCHIVED:
                     continue
@@ -700,6 +727,11 @@ class CatalogueService:
         self._require_artwork(artwork_id)
         return self._store.get_original(artwork_id)
 
+    def replaced_original(self, artwork_id: str) -> ReplacedOriginal | None:
+        """The image this work held before the one it holds now, kept so the replacement can be undone; None if there is none."""
+        self._require_artwork(artwork_id)
+        return self._store.get_replaced_original(artwork_id)
+
     def pictured(self, artwork_ids: Sequence[str]) -> str | None:
         """The first of these works that holds a master image, whose thumbnail can be made; None when none does.
 
@@ -821,6 +853,21 @@ class CatalogueService:
                 palette=tuple(value for _kind, value in palettes.get(artwork_id, ())),
             )
             for artwork_id in artwork_ids
+        }
+
+    def known_of(self, artwork_ids: Collection[str]) -> Mapping[str, KnownOf]:
+        """What each of these works is known by, for the ones held: two reads, however many works."""
+        with self._store.reading():
+            artworks = self._store.get_artworks(artwork_ids)
+            said = self._store.facet_values_of(artworks.keys(), [VocabularyKind.MOVEMENT, VocabularyKind.SUBJECT])
+        return {
+            work_id: KnownOf(
+                title=artwork.title,
+                date=stated_date(artwork.date_created),
+                movements=tuple(value for kind, value in said.get(work_id, ()) if kind is VocabularyKind.MOVEMENT),
+                subjects=tuple(value for kind, value in said.get(work_id, ()) if kind is VocabularyKind.SUBJECT),
+            )
+            for work_id, artwork in artworks.items()
         }
 
     # -- writes: artists and works --------------------------------------------
@@ -1180,7 +1227,7 @@ class CatalogueService:
         theirs = self._store.list_artworks(
             WorkQuery(artist_id=artist_id, status=ArtworkStatus.ACCEPTED), limit=_EVERY_WORK, offset=0
         )
-        with self._announcing_together():
+        with self.announcing_together():
             for artwork in theirs.artworks:
                 self._announce(WorkChange.LABEL_CHANGED, artwork.id)
 
@@ -1338,15 +1385,33 @@ class CatalogueService:
         its artist at every read and never written (`data-model.md` § WorkFacet).
         """
         self._require_artwork(artwork_id)
-        return self._record_facet(
-            artwork_id=artwork_id,
-            kind=kind,
-            value=value,
-            derivation=derivation,
-            source_note=source_note,
-            value_qid=value_qid,
-            at=self._now(),
-        )
+        with self._saying_what_it_is_changed(artwork_id):
+            return self._record_facet(
+                artwork_id=artwork_id,
+                kind=kind,
+                value=value,
+                derivation=derivation,
+                source_note=source_note,
+                value_qid=value_qid,
+                at=self._now(),
+            )
+
+    @contextmanager
+    def _saying_what_it_is_changed(self, artwork_id: str) -> Iterator[None]:
+        """One transaction, announced as `FACTS_CHANGED` if the work's movements or subjects differ after it.
+
+        Compared rather than announced with each write, because a sweep withdraws
+        and writes again what it wrote last week, and a palette is written here too.
+        """
+        with self._store.transaction():
+            before = self._known_as(artwork_id)
+            yield
+            if self._known_as(artwork_id) != before:
+                self._announce(WorkChange.FACTS_CHANGED, artwork_id)
+
+    def _known_as(self, artwork_id: str) -> frozenset[tuple[VocabularyKind, str]]:
+        kinds = [VocabularyKind.MOVEMENT, VocabularyKind.SUBJECT]
+        return frozenset(self._store.facet_values_of([artwork_id], kinds).get(artwork_id, ()))
 
     def _record_facet(
         self,
@@ -1426,7 +1491,7 @@ class CatalogueService:
         self._require_artwork(artwork_id)
         # One replacement is one act: every claim it writes carries one instant.
         at = self._now()
-        with self._store.transaction():
+        with self._saying_what_it_is_changed(artwork_id):
             withdrawn = [facet for facet in self._store.list_facet_rows(artwork_id) if _from(facet, source_note, derivation)]
             for facet in withdrawn:
                 store_write(self._store.remove_facet, facet.id)
@@ -1460,7 +1525,8 @@ class CatalogueService:
             raise ServiceError(ARTIST_FACET_REFUSAL)
         if held is None:
             raise NotFound(f"Artwork {artwork_id!r} has no facet with id {facet_id!r}.")
-        store_write(self._store.remove_facet, facet_id)
+        with self._saying_what_it_is_changed(artwork_id):
+            store_write(self._store.remove_facet, facet_id)
 
     # -- writes: sources ------------------------------------------------------
 
@@ -1557,6 +1623,7 @@ class CatalogueService:
         byte_size: int,
         content_hash: str,
         fetch_status: FetchStatus | None,
+        keep_replaced: bool = False,
     ) -> Original:
         """Record the master image acquired for this work, replacing any held before.
 
@@ -1580,6 +1647,13 @@ class CatalogueService:
         completeness nothing recorded. Readers treat unrecorded as complete, so the
         seeded corpus is protected without anything having to assert a fact about
         it that nobody checked.
+
+        `keep_replaced` keeps the image replaced, so it can be gone back to
+        (`exchange_original`), in place of the one kept until now. `path` is then
+        a file of its own, never the held image's: the rows change hands in one
+        transaction, and no crash leaves one naming the other's bytes. Files are
+        the caller's: the one kept until now is no row's any more, and it is the
+        caller, who owns the disk, that removes it.
         """
         self._require_artwork(artwork_id)
         source = self._store.get_source(source_id)
@@ -1619,7 +1693,42 @@ class CatalogueService:
             if held is None:
                 store_write(self._store.add_original, original)
             else:
+                if keep_replaced:
+                    if held.relative_path == original.relative_path:
+                        raise ServiceError("An image kept beside the one that replaces it needs a file of its own.")
+                    store_write(self._store.set_replaced_original, _replaced_by(held, at=self._now()))
                 store_write(self._store.update_original, original)
+        self._announce(WorkChange.IMAGE_CHANGED, artwork_id)
+        return original
+
+    def exchange_original(self, artwork_id: str) -> Original:
+        """Hold again the image this work held before the one it holds now, keeping that one in its place.
+
+        Going back is itself undone by going back again: the two change hands,
+        rows only, and no file is touched. The source of the image held becomes
+        the primary one, as it does when an image is acquired. Whether the file
+        is there is the caller's to check, who can see the disk.
+        """
+        self._require_artwork(artwork_id)
+        with self._store.transaction():
+            held = self._store.get_original(artwork_id)
+            before = self._store.get_replaced_original(artwork_id)
+            if held is None or before is None:
+                raise ServiceError("This work has no earlier picture to go back to.")
+            original = Original(
+                id=held.id,
+                artwork_id=artwork_id,
+                source_id=before.source_id,
+                relative_path=before.relative_path,
+                width=before.width,
+                height=before.height,
+                byte_size=before.byte_size,
+                content_hash=before.content_hash,
+                fetch_status=before.fetch_status,
+            )
+            store_write(self._store.set_replaced_original, _replaced_by(held, at=self._now()))
+            store_write(self._store.update_original, original)
+            self.set_primary_source(before.source_id)
         self._announce(WorkChange.IMAGE_CHANGED, artwork_id)
         return original
 

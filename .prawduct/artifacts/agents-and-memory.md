@@ -108,6 +108,13 @@ veto/override]`
 - **`api-contract.md`.** Ask's scope was read actions only, and `art_taste`'s `set`
   refuses `observed`. Ask gains a `stated` write (ruling 1), and review becomes the
   path that writes `observed` (item 2).
+- **Ask's scope, 2026-12-29** (`build-plan-ask-arranges-and-improves.md`). It reads
+  which museums are loaded, proposes an arrangement of the collection
+  (`art_theme` `propose`, which writes nothing), and lists the works too small for a
+  wall and asks the museums for bigger scans (`art_scans` `small`, `look`,
+  `status`, which spend nothing). **Its one write is still taste**: making a
+  theme, hanging it and taking a scan are the curator's presses, on the cards
+  under its answer.
 - **`nonfunctional-requirements.md`'s spend norm.** The monthly cap stays the
   ceiling. Unattended work needs its own allowance under it (ruling 5).
 - **`re-architecture.md` § Order of work, wave 6+.** Watches are the first

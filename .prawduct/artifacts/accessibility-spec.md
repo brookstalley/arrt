@@ -1196,7 +1196,9 @@ convenient".
   was.** A facet or a theme in Works' rail repaints the rail; the control
   carries `data-focus-key` and the router focuses its successor in the new
   paint, rather than the view's top (`core/router.js`, `focusKey`). *(2026-10-07,
-  #280.)*
+  #280.)* **A page that draws itself again unasked does the same** *(2026-12-29)*, as
+  a work's does when a new picture of it arrives: whoever is writing its note goes on
+  writing, with the caret where it was (`core/render.js`, `keyboard`).
 - **A picture is one Tab stop to its work, whatever way of seeing it is hung in**
   *(2026-12-24)*. Hung, True scale, By year and By colour make the picture and its
   caption one link; List's is the title. On a card (an artist's poster, a topic's list,

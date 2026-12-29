@@ -39,9 +39,9 @@ Developer preferences for how code is written in this project. Captured during d
     at once, the fourth recurrence for a Python-version claim specifically. What
     holds it today (**since 2026-10-08**): Ask's agent put `3tears-models`,
     `3tears-langgraph` and `3tears-agent-tools` in the default install
-    (`build-plan-ask-agent.md`), and every 3tears package at the pinned 0.65.0
-    declares `Requires-Python: >=3.14` (read from the installed metadata,
-    twelve packages). So a default dependency holds the floor again, and
+    (`build-plan-ask-agent.md`), and every 3tears package at the pinned release
+    declares `Requires-Python: >=3.14` (read from the installed metadata, of
+    0.102.0 on 2026-12-29). So a default dependency holds the floor again, and
     lowering it would mean dropping 3tears. Between 2026-08-02 and that date
     nothing in the default install required 3.14, and lowering it was an
     available decision. The split's other two legs (hardware-pinned display

@@ -39,6 +39,15 @@ def calls(*requests: tuple[str, dict[str, Any]]) -> AIMessage:
     )
 
 
+def garbles(name: str, raw: str) -> AIMessage:
+    """A reply whose one call has arguments nothing can read as an object.
+
+    LangChain mends JSON that is cut short or wrong in the middle by keeping what comes
+    before, so `raw` must not open as an object: `["propose"` is one it sets aside.
+    """
+    return AIMessage(content="", invalid_tool_calls=[{"name": name, "args": raw, "id": "call-garbled", "error": None}])
+
+
 def says(text: str) -> AIMessage:
     """A reply that answers."""
     return AIMessage(content=text)
@@ -112,6 +121,10 @@ class ScriptedModel(BaseChatModel):
                 tool_call_chunks=[
                     {"name": call["name"], "args": json.dumps(call["args"]), "id": call["id"], "index": index}
                     for index, call in enumerate(reply.tool_calls)
+                ]
+                + [
+                    {"name": call["name"], "args": call["args"], "id": call["id"], "index": len(reply.tool_calls) + index}
+                    for index, call in enumerate(reply.invalid_tool_calls)
                 ],
                 response_metadata=_metadata(reply),
                 usage_metadata=_usage(reply),

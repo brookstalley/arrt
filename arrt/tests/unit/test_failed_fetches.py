@@ -54,7 +54,7 @@ class Failing:
 
     calls: list = field(default_factory=list)
 
-    def acquire(self, artwork_id, *, source_id=None):
+    def acquire(self, artwork_id, *, source_id=None, better_only=False):
         self.calls.append(artwork_id)
         return AcquisitionResult(artwork_id=artwork_id, source_id=None, outcome=AcquisitionOutcome.FAILED, detail="a 404")
 
@@ -248,7 +248,7 @@ class Saying:
     otherwise: FetchOutcome = FetchOutcome.FAILED
     others: list = field(default_factory=list)
 
-    def acquire(self, artwork_id, *, source_id=None):
+    def acquire(self, artwork_id, *, source_id=None, better_only=False):
         if artwork_id not in self.outcomes:
             self.others.append(artwork_id)
             self.outcomes[artwork_id] = self.otherwise

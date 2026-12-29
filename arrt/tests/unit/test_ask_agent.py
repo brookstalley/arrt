@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from scripted_model import (
     ANSWERED_BY,
     COST_PER_REPLY,
@@ -18,6 +18,7 @@ from scripted_model import (
     ScriptedModel,
     answered_by,
     calls,
+    garbles,
     says,
     unpriced,
     unreported,
@@ -25,7 +26,7 @@ from scripted_model import (
 from threetears.agent.tools.builtin.web_search import create_web_search_tool
 
 from arrt.app import _record_ask_cost
-from arrt.ask.agent import _SAID, TURNS_REMEMBERED, Ask, ReplyCost, Threads, said, surface_tools
+from arrt.ask.agent import _SAID, TURNS_REMEMBERED, Ask, ReplyCost, Thread, Threads, outside, said, surface_tools
 from arrt.ask.prompt import ASK_SCOPE, ASK_SYSTEM
 from arrt.library.services.spend import SpendTotal
 from arrt.persistence.discovery_records import CostStatus, SpendCategory
@@ -46,8 +47,8 @@ def unrecorded(_cost: ReplyCost) -> None:
 PER_CALL = Decimal(str(COST_PER_REPLY))
 
 
-async def events_of(ask: Ask, words: str = "Bruegel") -> list[dict]:
-    thread = ask.threads.open()
+async def events_of(ask: Ask, words: str = "Bruegel", *, thread: Thread | None = None) -> list[dict]:
+    thread = thread or ask.threads.open()
     return [json.loads(line) async for line in ask.reply(thread, words)]
 
 
@@ -60,6 +61,100 @@ async def test_the_step_limit_it_is_given_is_the_one_that_binds():
     assert events[-1]["code"] == "STEP_LIMIT"
     assert "stopped after 3 steps" in events[-1]["message"]
     assert len(model.seen) == 3
+
+
+@pytest.mark.parametrize(
+    "nothing",
+    [garbles("art_theme", '["propose"'), says("")],
+    ids=["a garbled call", "nothing at all"],
+)
+async def test_a_reply_with_nothing_readable_in_it_is_asked_for_again(nothing):
+    """The loop ends at a message with no call in it, and the curator was left with a blank answer."""
+    model = ScriptedModel(replies=[calls(SEARCH), nothing, says("Here it is.")])
+    ask = Ask(answered, model, step_limit=8, record_cost=unrecorded)
+
+    events = await events_of(ask)
+
+    assert (events[-1]["type"], events[-1]["content"]) == ("stream_end", "Here it is.")
+    assert events[-1]["metadata"]["steps"] == 3
+    # No empty message is sent back, which a provider may refuse.
+    assert all(
+        message.content or getattr(message, "tool_calls", None) or getattr(message, "invalid_tool_calls", None)
+        for message in model.seen[-1]
+    )
+
+
+async def test_a_model_told_its_call_could_not_be_read_is_told_which():
+    model = ScriptedModel(replies=[garbles("art_theme", '["propose"'), says("Here it is.")])
+    ask = Ask(answered, model, step_limit=8, record_cost=unrecorded)
+
+    await events_of(ask)
+
+    assert model.seen[-1][-1].tool_call_id == "call-garbled"
+    assert model.seen[-1][-1].status == "error"
+
+
+def _beside_a_call(words: str) -> AIMessage:
+    return calls(SEARCH).model_copy(update={"content": words})
+
+
+async def test_words_beside_a_call_are_the_whole_reply_when_twice_nothing_follows_them():
+    """Asked again and again, it would be billed until the step limit, and end in that error with its answer given."""
+    model = ScriptedModel(replies=[_beside_a_call("You have three by Bille."), says(""), says(""), says("Anything else?")])
+    ask = Ask(answered, model, step_limit=8, record_cost=unrecorded)
+    thread = ask.threads.open()
+
+    events = await events_of(ask, thread=thread)
+
+    assert (events[-1]["type"], events[-1]["content"]) == ("stream_end", "You have three by Bille.")
+    assert len(model.seen) == 3
+
+    # What the thread keeps of it holds no empty message, which a provider may refuse.
+    await events_of(ask, thread=thread)
+    assert any("three by Bille" in str(message.content) for message in model.seen[-1])
+    assert all(message.content or getattr(message, "tool_calls", None) for message in model.seen[-1])
+
+
+async def test_saying_what_it_is_about_to_do_is_no_answer():
+    """Each place it stops is its own: an empty message after the next call is asked about once more too."""
+    first, second = _beside_a_call("I'll check your library first. "), calls(SEARCH)
+    model = ScriptedModel(replies=[first, says(""), second, says(""), says("You have three by Bille.")])
+    ask = Ask(answered, model, step_limit=8, record_cost=unrecorded)
+
+    events = await events_of(ask)
+
+    assert (events[-1]["type"], events[-1]["content"]) == (
+        "stream_end",
+        "I'll check your library first. You have three by Bille.",
+    )
+
+
+async def test_an_earlier_reply_s_words_are_not_this_one_s():
+    model = ScriptedModel(replies=[says("Hello."), says(""), says("Here it is.")])
+    ask = Ask(answered, model, step_limit=8, record_cost=unrecorded)
+    thread = ask.threads.open()
+    await events_of(ask, thread=thread)
+
+    events = await events_of(ask, thread=thread)
+
+    assert events[-1]["content"] == "Here it is."
+
+
+async def test_asking_again_stops_at_the_step_limit():
+    model = ScriptedModel(replies=[garbles("art_theme", '["propose"') for _ in range(9)])
+    ask = Ask(answered, model, step_limit=3, record_cost=unrecorded)
+
+    events = await events_of(ask)
+
+    assert (events[-1]["type"], events[-1]["code"]) == ("stream_error", "STEP_LIMIT")
+    assert len(model.seen) == 3
+
+
+def test_the_instruction_lists_every_action_open_to_ask_and_no_other():
+    told = ASK_SYSTEM.rpartition("The only actions open to you")[2]
+
+    for tool, actions in ASK_SCOPE.items():
+        assert f"{tool} {', '.join(sorted(actions))}" in told
 
 
 async def test_a_step_that_reported_no_cost_is_counted_rather_than_read_as_free():
@@ -76,6 +171,94 @@ async def test_a_step_that_reported_no_cost_is_counted_rather_than_read_as_free(
     assert end["metadata"]["summary"] == SpendTotal(cost_usd=PER_CALL, unknown_calls=1).words
     assert end["metadata"]["summary"].startswith("at least $")
     assert end["metadata"]["summary"].endswith(", and 1 call whose cost is unknown")
+
+
+async def test_a_reply_carries_the_last_arrangement_it_proposed_of_each_order():
+    """A proposal with works left to place is a draft of the one that places them; one of another order is another offer."""
+
+    def proposing(_name, arguments):
+        if arguments.get("arranged_by") == "hand":
+            return {"success": False, "error": "By hand is the order a curator gives."}
+        return {"success": True, "proposal": {"arranged_by": arguments["arranged_by"], "placings": arguments.get("placings", [])}}
+
+    placed = ["Pop art: a, b"]
+    ask = Ask(
+        proposing,
+        ScriptedModel(
+            replies=[
+                calls(("art_theme", {"action": "propose", "arranged_by": "school"})),
+                calls(("art_theme", {"action": "propose", "arranged_by": "year"})),
+                calls(("art_theme", {"action": "propose", "arranged_by": "school", "placings": placed})),
+                calls(("art_theme", {"action": "propose", "arranged_by": "hand"})),
+                says("It runs from Impressionism to Pop art."),
+            ]
+        ),
+        step_limit=5,
+        record_cost=unrecorded,
+    )
+
+    events = await events_of(ask)
+
+    assert events[-1]["metadata"]["proposals"] == [
+        {"arranged_by": "year", "placings": []},
+        {"arranged_by": "school", "placings": placed},
+    ]
+    said = [event["arguments_summary"] for event in events if event["type"] == "tool_call_start"]
+    assert said[0] == "Arranging your collection by school"
+
+
+@pytest.mark.parametrize("action", ["create", "update", "delete", "add", "make_default"])
+def test_ask_may_propose_a_theme_and_never_write_one(action):
+    assert outside(ASK_SCOPE, "art_theme", "propose") is None
+    assert "not available here" in outside(ASK_SCOPE, "art_theme", action)["error"]
+
+
+async def test_a_reply_carries_each_work_it_looked_for_bigger_scans_of_once():
+    """Which works, and not what was found: the search outlives the reply, and the page asks how it stands."""
+    waves = {"artwork_id": "w-1", "title": "Waves", "state": "looking", "scans": []}
+    swans = {"artwork_id": "w-2", "title": "Swans", "state": "cannot", "scans": []}
+
+    def looking(_name, arguments):
+        if arguments["action"] == "small":
+            return {"success": True, "works": [{"artwork_id": "w-3", "title": "Only listed"}]}
+        return {"success": True, "better_scans": [waves, swans] if arguments["action"] == "look" else [swans]}
+
+    ask = Ask(
+        looking,
+        ScriptedModel(
+            replies=[
+                calls(("art_scans", {"action": "small"})),
+                calls(("art_scans", {"action": "look", "artwork_ids": ["w-1", "w-2"]})),
+                calls(("art_scans", {"action": "status", "artwork_ids": ["w-2"]})),
+                says("Two are small, and the museums are being asked."),
+            ]
+        ),
+        step_limit=5,
+        record_cost=unrecorded,
+    )
+
+    events = await events_of(ask)
+
+    assert events[-1]["metadata"]["scans"] == [{"artwork_id": "w-1", "title": "Waves"}, {"artwork_id": "w-2", "title": "Swans"}]
+    said = [event["arguments_summary"] for event in events if event["type"] == "tool_call_start"]
+    assert said == [
+        "Finding the works too small for your walls",
+        "Asking the museums for bigger scans",
+        "Reading what bigger scans were found",
+    ]
+
+
+@pytest.mark.parametrize("action", ["take", "go_back"])
+def test_ask_may_look_for_a_bigger_scan_and_never_take_one(action):
+    assert outside(ASK_SCOPE, "art_scans", "look") is None
+    assert "not available here" in outside(ASK_SCOPE, "art_scans", action)["error"]
+
+
+async def test_a_reply_that_proposes_nothing_offers_nothing_to_make():
+    ask = Ask(answered, ScriptedModel(replies=[says("Hello.")]), step_limit=2, record_cost=unrecorded)
+
+    ended = (await events_of(ask))[-1]["metadata"]
+    assert (ended["proposals"], ended["scans"]) == ([], [])
 
 
 async def test_a_thread_is_replying_until_its_stream_is_read_to_the_end():

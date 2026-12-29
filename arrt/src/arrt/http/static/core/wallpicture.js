@@ -13,6 +13,7 @@
  * density in inches draws a mat of so many inches, and no report carries that,
  * so the page draws the contract's share of the screen instead. */
 
+import { thumbnailOf } from "./addresses.js";
 import { absentImage } from "./badges.js";
 import { calledOf } from "./label.js";
 import { isMatColour, matLayout, smallOn } from "./mat.js";
@@ -84,7 +85,7 @@ export function pencilled(screen, children) {
 /* A work small, beside words that name it, so it has no name of its own. One that
  * does not come keeps its space and shows nothing. */
 export function smallPicture(workId, attrs = {}) {
-  const image = el("img", { src: `/api/works/${encodeURIComponent(workId)}/thumbnail`, alt: "", decoding: "async", ...attrs });
+  const image = el("img", { src: thumbnailOf(workId), alt: "", decoding: "async", ...attrs });
   image.addEventListener("error", () => image.classList.add("small-picture-gone"));
   return image;
 }
@@ -128,7 +129,7 @@ export function framedWork(work, wall, screen, { opens = true, small = false, at
   const image = el("img", {
     // The large copy: a frame is drawn up to a thousand pixels wide, where the
     // tile's 480 are soft. The bare work, since its mat is drawn round it here.
-    src: `/api/works/${encodeURIComponent(work.artwork_id)}/thumbnail${small ? "" : "?size=large"}`,
+    src: thumbnailOf(work.artwork_id, { large: !small }),
     alt: opens ? called : `${called}, on ${wall.name}`,
     decoding: "async",
     ...attrs,
@@ -153,7 +154,7 @@ export function framedWork(work, wall, screen, { opens = true, small = false, at
   // A file can go away between the wall's report and this fetch, and a blank
   // frame would read as a wall with nothing on it.
   const shows = el("span", { class: "wall-now-picture" }, [board, image]);
-  holdsTo(image, [`/api/works/${encodeURIComponent(work.artwork_id)}/thumbnail`], shows, {
+  holdsTo(image, [thumbnailOf(work.artwork_id)], shows, {
     gone: () => {
       board.hidden = true;
       fill(shows, board, absentImage("Its image could not be loaded just now."));

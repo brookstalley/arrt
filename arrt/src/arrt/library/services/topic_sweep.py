@@ -53,6 +53,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from itertools import batched
 from typing import Final
 
 from arrt import periodic
@@ -77,6 +78,10 @@ SOURCE_NOTE: Final[str] = "Wikidata"
 #: about a painting change rarely, and what changes in the library (an
 #: acceptance, a QID set by hand) wakes the sweep at once.
 INTERVAL_SECONDS: Final[float] = 86_400.0
+
+#: How many works' topics are written in one transaction and announced at once: a
+#: subscriber then acts once for the lot, and no other writer waits long for it.
+WRITTEN_TOGETHER: Final[int] = 200
 
 #: What the sweep's thread is called, in `journalctl` and in a stack dump, and
 #: what a test looks for to say it was or was not started.
@@ -229,13 +234,16 @@ class TopicSweep:
                 )
                 return TopicSweepResult(due=len(due), asked=len(identified), unavailable=True, identity=matched)
             withdrawn = written = 0
-            for work, artist_qid in due:
-                replaced = self._catalogue.replace_sourced_facets(
-                    work.id, source_note=SOURCE_NOTE, claims=claims_for(answer, work, artist_qid)
-                )
-                withdrawn += replaced.withdrawn
-                written += replaced.written
-                self._asked[work.id] = _Asked(work_qid=work.wikidata_qid, artist_qid=artist_qid, at=now)
+            for some in batched(due, WRITTEN_TOGETHER, strict=False):
+                with self._catalogue.announcing_together():
+                    for work, artist_qid in some:
+                        replaced = self._catalogue.replace_sourced_facets(
+                            work.id, source_note=SOURCE_NOTE, claims=claims_for(answer, work, artist_qid)
+                        )
+                        withdrawn += replaced.withdrawn
+                        written += replaced.written
+                for work, artist_qid in some:
+                    self._asked[work.id] = _Asked(work_qid=work.wikidata_qid, artist_qid=artist_qid, at=now)
             result = TopicSweepResult(due=len(due), asked=len(identified), withdrawn=withdrawn, written=written, identity=matched)
         # At INFO on every pass, including one with nothing due: a periodic job
         # that logs only when it acts cannot be told from one that died.

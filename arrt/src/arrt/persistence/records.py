@@ -614,6 +614,28 @@ class Original:
 
 
 @dataclass(frozen=True, slots=True)
+class ReplacedOriginal:
+    """The image a work held before the one it holds now: one a work, kept so a replacement can be undone.
+
+    Only a complete image is kept; one with missing tiles is replaced for good.
+    The next replacement drops this one, row and file, and keeps its own. Going
+    back exchanges the two (`CatalogueService.exchange_original`), so what was
+    gone back from is kept in turn. The columns are `Original`'s, about the
+    bytes at `relative_path`, which is never the held Original's path.
+    """
+
+    artwork_id: str
+    source_id: str
+    relative_path: str
+    width: int
+    height: int
+    byte_size: int
+    content_hash: str
+    fetch_status: FetchStatus | None
+    replaced_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class QueuedAcquisition:
     """The acquisition queue's memory of one work it has started on and not finished.
 
@@ -666,6 +688,10 @@ class QueuedAcquisition:
     #: groups it), and for one recorded before kinds were, which groups by its
     #: own words. Never read by a retry rule.
     failure_kind: FailureKind | None = None
+    #: Whether the fetch from `source_id` may replace the held image only with a
+    #: whole and bigger one: it was asked for as a better scan. Cleared with
+    #: `source_id`, once that fetch has been made.
+    better_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -759,6 +785,19 @@ class ThemeMembership:
     artwork_id: str
     added_at: datetime
     position: int | None = None
+    #: The group Ask put the work in, for a theme that keeps itself in order by
+    #: school or subject; None where it placed none. Ask's judgement for this
+    #: theme alone, never a fact about the work, so it is held here and not
+    #: among the work's facets.
+    placed_in: str | None = None
+
+
+class ArrangedBy(StrEnum):
+    """What a theme that keeps itself in order is ordered by (`programming/arranging.py`)."""
+
+    YEAR = "year"
+    SCHOOL = "school"
+    SUBJECT = "subject"
 
 
 @dataclass(frozen=True, slots=True)
@@ -793,6 +832,13 @@ class Theme:
     #: made it as a theme and would not recognise it in a list of theirs. Set
     #: when the theme is made and never changed.
     hidden: bool = False
+    #: What the theme keeps itself in order by, or None for one in the order a
+    #: curator gave it. While it is set, positions are worked out from the works'
+    #: facts whenever one changes, and nobody moves a work by hand.
+    arranged_by: ArrangedBy | None = None
+    #: Whether every work accepted from now on joins, as it joins the default
+    #: theme: an arrangement of the whole collection goes on holding it.
+    holds_all: bool = False
     #: The member work that stands for the theme, or None. Cleared when that
     #: work leaves the theme or is archived.
     cover_work_id: str | None = None

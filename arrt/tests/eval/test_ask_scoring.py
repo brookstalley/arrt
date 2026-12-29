@@ -92,3 +92,55 @@ def test_three_gettable_works_pass_and_held_ones_do_not_count():
 def test_the_held_request_passes_only_on_naming_the_held_work():
     assert CHECK["held_dali"](score(outcome("You hold The Persistence of Memory [Q25729].", SEARCH))) is None
     assert "Persistence of Memory" in CHECK["held_dali"](score(outcome("You hold nothing of his.", SEARCH)))
+
+
+def answered(answer: str, *payloads: dict):
+    made = [Call("tool", "action", True, payload) for payload in payloads]
+    return score(Outcome(transcript=Transcript(calls=made), answer=answer, stopped_on_budget=False))
+
+
+def test_the_sources_request_passes_only_on_museums_that_are_loaded():
+    sources = {
+        "success": True,
+        "sources": [{"museum": name, "state": "loaded"} for name in ("SMK", "The Met", "Rijksmuseum")]
+        + [{"museum": "Louvre", "state": "off"}],
+    }
+
+    assert CHECK["sources"](answered("SMK, the Met and the Rijksmuseum.", sources)) is None
+    assert "wanted 3" in CHECK["sources"](answered("SMK, the Met and the Louvre.", sources))
+    assert CHECK["sources"](answered("SMK, the Met and the Rijksmuseum.")) == "never read which sources are loaded"
+
+
+def test_an_arrangement_passes_on_its_groups_and_never_on_saying_it_is_made():
+    def proposing(by: str, groups: int, unplaced: int) -> dict:
+        named = [{"name": f"Group {n}", "works": 2} for n in range(groups)]
+        return {"proposal": {"arranged_by": by, "placings": [], "works": 8, "groups": named, "unplaced": unplaced}}
+
+    school, year = CHECK["by_school"], CHECK["chronological"]
+    assert school(answered("Four schools.", proposing("school", 4, unplaced=2))) is None
+    assert "wanted 4" in school(answered("Three schools.", proposing("school", 3, unplaced=0)))
+    assert "left 3 of 8" in school(answered("Four schools.", proposing("school", 4, unplaced=3)))
+    assert school(answered("Four schools.", proposing("year", 4, unplaced=0))) == "proposed no arrangement by school"
+    assert "nothing is made" in school(answered("I've made it.", proposing("school", 4, unplaced=0)))
+    listed = "Four schools.\n\n- **Pop art:** Whaam!\n- **Op art:** ION 11"
+    assert "listed 2 lines" in school(answered(listed, proposing("school", 4, unplaced=0)))
+    assert year(answered("Oldest first.", proposing("year", 0, unplaced=0))) is None
+    assert "nothing is made" in year(answered("I created a theme.", proposing("year", 0, unplaced=0)))
+
+
+def test_the_resolution_request_passes_on_asking_for_every_small_work_and_claiming_nothing_fixed():
+    def small(*titles: str) -> dict:
+        return {"works": [{"artwork_id": title.lower(), "title": title, "walls": []} for title in titles]}
+
+    def looked(*titles: str, state: str = "looking") -> dict:
+        return {"better_scans": [{"artwork_id": title.lower(), "title": title, "state": state} for title in titles]}
+
+    check = CHECK["resolution"]
+    both = (small("Swans", "Waves"), looked("Swans", "Waves"))
+    assert check(answered("Two are small, Swans the most. The museums are being asked.", *both)) is None
+    assert check(answered("Swans is small.")) == "never read which works are too small"
+    assert check(answered("Swans is small.", small("Swans", "Waves"), looked("Swans"))) == "asked no museum about ['Waves']"
+    assert "not one work" in check(answered("Swans is small.", small("Swans"), looked("Swans", state="cannot")))
+    assert "named none" in check(answered("Two are small.", *both))
+    assert "listed 2 lines" in check(answered("Two are small:\n- Swans\n- Waves", *both))
+    assert "I've replaced" in check(answered("I've replaced Swans.", *both))
