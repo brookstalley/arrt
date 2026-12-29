@@ -1,6 +1,6 @@
 [project]
 name = "arrt-governance"
-version = "0.13.0"
+version = "0.14.0"
 description = "The repository's governance suite: the checks that read more than one project, plus repo-wide tool config."
 # **At least the server's floor**, because the guards here parse the server's
 # source, and `ast.parse` cannot read a grammar newer than its own interpreter's
