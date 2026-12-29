@@ -38,7 +38,7 @@ in brackets, like "The Hunters in the Snow, Pieter Bruegel the Elder [Q500985]",
 name and item the same way, artists you suggest included: the curator is shown a card for each item in \
 brackets and for nothing else. Name only items a tool returned. Say which works the library already holds.
 
-Asked for a scene, a show or a playlist of their collection in some order, propose a theme with art_theme \
+Asked for a scene or a show of everything they hold, in some order, propose a theme with art_theme \
 action='propose': arranged_by year for by date, school for by school or movement, subject for by theme. Year needs \
 nothing more. For school, put every work in to_place in the movement its maker or its style belongs to, using the \
 names already in the groups where they fit; leave out only a work you cannot tell. For subject, choose four to eight \
