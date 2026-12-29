@@ -894,6 +894,21 @@ naming and grouping concept, not an accounts concept.
 | `is_default` | boolean | not null, default false; at most one true (partial unique index `themes_one_default`) | Whether new works join this theme (Q16). Written only by *make default*, which moves the mark in one transaction, so a rename or any other update cannot clear it. A theme carrying it cannot be deleted; renaming it keeps it. *Built 2026-10-01.* |
 | `is_hidden` | boolean | not null, default false; set at creation, never changed | A **selection**: works the curator hung on one wall by choosing them (`DisplayService.hang_selection`). Left off the Themes index and every theme picker (`survey_themes`, `theme_counts`); a wall hanging one reads as *a selection*. Its name is made up (`Selection for <wall> (<id head>)`) because names are unique. *Built 2026-10-07, `build-plan-walls-work-and-trust.md` Chunk 04.* |
 | `cover_work_id` | UUID | nullable | The work that stands for the theme. Must be in the theme and not archived when set; cleared when that work leaves the theme or is archived (restoring it does not bring the cover back). |
+| `arranged_by` | enum? | `year` \| `school` \| `subject` | *(2026-12-29.)* What the theme **keeps itself in order by**. Null ⇒ by hand, the order the curator gave it. |
+| `holds_all` | boolean | not null, default false | *(2026-12-29.)* Whether every work accepted from now on joins it, beside the theme the work is sent to. Set where a theme is made with an order, which holds the whole collection; cleared by choosing *By hand*. |
+
+> **A theme that keeps itself in order** *(the owner, 2026-12-29: an arranged show
+> "keeps itself up to date")*. Its positions are derived from the Library's facts
+> (`programming/arranging.py`, the one rule for what is proposed, made and kept) and
+> are written again whenever a fact of one of its works changes, a work joins, or the
+> server starts; nobody moves a work in it by hand, and a request to is refused in
+> words that say how to end the arrangement. Works stand in groups, one group for an
+> order by year; groups follow one another by the middle year of their works; a
+> group's works stand by year, then title. What is unknown goes last: a work with no
+> year in its group, a group with no years, then the works no group takes. A work in
+> several schools stands in the one most of the theme's works are in. The builder's
+> rules, told to the owner and not objected to: hanging one sets the wall's `shuffle`
+> to false, and another wall setting may be chosen after.
 
 > **A selection is a theme with a flag, not a new kind of source** *(the owner
 > confirmed the decision, 2026-10-07)*. The manifest, the readiness facade, the
@@ -944,8 +959,9 @@ Join entity. Explicit rather than implicit so ordering can be curated.
 |---|---|---|---|
 | `theme_id` | UUID | FK → Theme, PK part | |
 | `artwork_id` | UUID | FK → Artwork, PK part | |
-| `position` | integer | nullable | Curator-defined order, dense from zero. Null ⇒ the curator has said nothing about where this work goes, and it sorts after the placed ones. Reachable only by asking for it on a *move* — an add places the work. |
+| `position` | integer | nullable | Curator-defined order, dense from zero. Null ⇒ the curator has said nothing about where this work goes, and it sorts after the placed ones. Reachable only by asking for it on a *move* — an add places the work. In a theme with `arranged_by` it is worked out, never chosen. |
 | `added_at` | datetime | auto | |
+| `placed_in` | string | nullable | *(2026-12-29.)* The group Ask put the work in, in a theme kept in order by school or subject. **Ask's judgement for this theme alone, never written to the work**: a recorded school wins over it, and choosing another order forgets it. |
 
 > **Q1.**
 

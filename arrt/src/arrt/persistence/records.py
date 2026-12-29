@@ -759,6 +759,19 @@ class ThemeMembership:
     artwork_id: str
     added_at: datetime
     position: int | None = None
+    #: The group Ask put the work in, for a theme that keeps itself in order by
+    #: school or subject; None where it placed none. Ask's judgement for this
+    #: theme alone, never a fact about the work, so it is held here and not
+    #: among the work's facets.
+    placed_in: str | None = None
+
+
+class ArrangedBy(StrEnum):
+    """What a theme that keeps itself in order is ordered by (`programming/arranging.py`)."""
+
+    YEAR = "year"
+    SCHOOL = "school"
+    SUBJECT = "subject"
 
 
 @dataclass(frozen=True, slots=True)
@@ -793,6 +806,13 @@ class Theme:
     #: made it as a theme and would not recognise it in a list of theirs. Set
     #: when the theme is made and never changed.
     hidden: bool = False
+    #: What the theme keeps itself in order by, or None for one in the order a
+    #: curator gave it. While it is set, positions are worked out from the works'
+    #: facts whenever one changes, and nobody moves a work by hand.
+    arranged_by: ArrangedBy | None = None
+    #: Whether every work accepted from now on joins, as it joins the default
+    #: theme: an arrangement of the whole collection goes on holding it.
+    holds_all: bool = False
     #: The member work that stands for the theme, or None. Cleared when that
     #: work leaves the theme or is archived.
     cover_work_id: str | None = None

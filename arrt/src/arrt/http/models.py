@@ -963,6 +963,11 @@ class ThemeOut(BaseModel):
     hidden: bool
     #: The work that stands for the theme, or null.
     cover_work_id: str | None
+    #: What the theme keeps itself in order by (`year`, `school`, `subject`), or
+    #: null for one in the order a curator gave it.
+    arranged_by: str | None
+    #: Whether every work accepted from now on joins it, beside the theme it is sent to.
+    holds_all: bool
 
 
 class WallRefOut(BaseModel):
@@ -1398,11 +1403,35 @@ class WallListOut(BaseModel):
     walls: list[WallOut]
 
 
+class ArrangementGroupOut(BaseModel):
+    """Some of a theme's works that stand together, in order."""
+
+    #: What they share; null for the works no group takes, and for the one group an order by year has.
+    name: str | None
+    work_ids: list[str]
+    #: Those of them Ask placed here, whose own record does not say so.
+    placed: list[str]
+    #: The first and last years its works state, negative before the common era; null where none states one.
+    first_year: int | None
+    last_year: int | None
+
+
+class ArrangementOut(BaseModel):
+    """How a theme that keeps itself in order came to it."""
+
+    arranged_by: str
+    groups: list[ArrangementGroupOut]
+    #: The works that state no year, which stand last in their group.
+    undated: list[str]
+
+
 class ThemeDetailOut(BaseModel):
     """A theme and the works it holds, in curated order."""
 
     theme: ThemeOut
     works: list[WorkOut]
+    #: Null for a theme in the order a curator gave it.
+    arrangement: ArrangementOut | None = None
     #: For each work too small for a wall hanging this theme, those walls'
     #: names (Programming's judgement from each wall's reported screen). A work
     #: absent here was judged fine, or there was nothing to judge it against.
@@ -2532,10 +2561,17 @@ class SelectImage(BaseModel):
 
 
 class CreateTheme(BaseModel):
-    """Everything needed to record a theme."""
+    """Everything needed to record a theme.
+
+    With `arranged_by` it is the whole collection, kept in that order.
+    """
 
     name: str
     description: str | None = None
+    #: `year`, `school` or `subject`; absent or null makes an empty theme for a curator to fill.
+    arranged_by: str | None = None
+    #: The group each work Ask judged is placed in, a line a group: `Night: <artwork_id>, <artwork_id>`.
+    placings: list[str] = []
 
 
 class EditTheme(BaseModel):
@@ -2555,6 +2591,9 @@ class EditTheme(BaseModel):
     #: A work in the theme. Read only when the key is present, as `description`
     #: is; null or "" clears it.
     cover_work_id: str | None = None
+    #: What it keeps itself in order by. Read only when the key is present; null
+    #: is by hand.
+    arranged_by: str | None = None
 
 
 class CreateWall(BaseModel):

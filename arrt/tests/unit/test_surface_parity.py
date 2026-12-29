@@ -50,6 +50,7 @@ from arrt.http.routes.walls import _last_shown, _wall
 from arrt.http.routes.watches import _watch
 from arrt.library.discovery.images import FoundPage
 from arrt.library.discovery.phase_two import JudgedImage
+from arrt.library.facade import OrderingFacts
 from arrt.library.services.discovery import VerdictOutcome, WantedWork
 from arrt.library.services.look import LookPicture, LookState, LookView, SourceLook, SourceState
 from arrt.library.services.quality import Fit
@@ -67,7 +68,8 @@ from arrt.persistence.discovery_records import (
     UnresolvedReason,
     Verdict,
 )
-from arrt.persistence.records import Artist, Artwork, BackupReading, Theme
+from arrt.persistence.records import ArrangedBy, Artist, Artwork, BackupReading, Theme
+from arrt.programming.arranging import arranged
 from arrt.programming.manifest.heartbeat import HeartbeatReading
 from arrt.programming.themes import ThemeCount
 from arrt.services.health import HeresayReading, PicturesReading, SourceHealth
@@ -126,6 +128,14 @@ def test_the_theme_projections_carry_the_same_field_names():
     theme = Theme(id="thm_1", name="Quiet", created_at=WHEN)
 
     check_parity("Theme", set(bindings._theme_fields(theme)), _fields(http_models.ThemeOut))
+
+
+def test_an_arrangement_carries_the_same_field_names_and_so_do_its_groups():
+    arrangement = arranged({"a": OrderingFacts(title="A", schools=("Cubism",))}, ArrangedBy.SCHOOL, {})
+    fields = bindings._arrangement_fields(arrangement)
+
+    check_parity("Arrangement", set(fields), _fields(http_models.ArrangementOut))
+    check_parity("ArrangementGroup", set(fields["groups"][0]), _fields(http_models.ArrangementGroupOut))
 
 
 def test_the_theme_options_carry_the_same_field_names():

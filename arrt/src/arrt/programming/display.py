@@ -50,6 +50,7 @@ from arrt.library.facade import (
     WorkChanged,
 )
 from arrt.persistence.records import (
+    ArrangedBy,
     SceneLifetime,
     Showing,
     Theme,
@@ -57,6 +58,7 @@ from arrt.persistence.records import (
     Wall,
     WorkExclusion,
 )
+from arrt.programming.arranging import Arrangement
 from arrt.programming.clients import WallsReading
 from arrt.programming.display_state import ReportedState
 from arrt.programming.feeds import FeedPublisher, Reconciliation, ZoneSource, no_time_zone
@@ -276,9 +278,28 @@ class DisplayService:
 
     # -- writes: themes and membership ----------------------------------------
 
-    def add_theme(self, *, name: str, description: str | None = None) -> Theme:
+    def arrangement_of(self, theme_id: str) -> Arrangement | None:
+        """How the theme's works came to their order, or None for one a curator orders."""
+        return self._themes.arrangement_of(theme_id)
+
+    def propose_arrangement(self, arranged_by: ArrangedBy | str, *, placings: Sequence[str] = ()) -> Arrangement:
+        """The whole collection as `add_theme` would arrange it, writing nothing."""
+        return self._themes.propose_arrangement(arranged_by, placings=placings)
+
+    def keep_in_order(self, work_ids: Iterable[str] | None = None, *, cause: str = "startup") -> Sequence[str]:
+        """Put the themes that keep themselves in order back in it (`Themes.keep_in_order`)."""
+        return self._themes.keep_in_order(work_ids, cause=cause)
+
+    def add_theme(
+        self,
+        *,
+        name: str,
+        description: str | None = None,
+        arranged_by: ArrangedBy | str | None = None,
+        placings: Sequence[str] = (),
+    ) -> Theme:
         """Record a theme and return it."""
-        return self._themes.add_theme(name=name, description=description)
+        return self._themes.add_theme(name=name, description=description, arranged_by=arranged_by, placings=placings)
 
     def make_default(self, theme_id: str) -> Theme:
         """Make this the theme new works join, taking the mark off whichever had it."""
@@ -357,9 +378,12 @@ class DisplayService:
         name: str | None = None,
         description: str | Unset | None = UNSET,
         cover_work_id: str | Unset | None = UNSET,
+        arranged_by: ArrangedBy | str | Unset | None = UNSET,
     ) -> Theme:
-        """Change a theme's name, description or cover."""
-        return self._themes.update_theme(theme_id, name=name, description=description, cover_work_id=cover_work_id)
+        """Change a theme's name, description, cover, or what it keeps itself in order by."""
+        return self._themes.update_theme(
+            theme_id, name=name, description=description, cover_work_id=cover_work_id, arranged_by=arranged_by
+        )
 
     def delete_theme(self, theme_id: str) -> None:
         """Remove a theme and its membership rows. The works themselves are untouched."""
@@ -513,7 +537,14 @@ class DisplayService:
         offer is made once per work, so an acceptance announced for a restore
         offers nothing (`offer_destinations`).
         """
+        if event.change is WorkChange.FACTS_CHANGED:
+            # Nothing a feed carries: only where the work stands in a theme kept in order by it.
+            self.keep_in_order(event.work_ids, cause=event.change.value)
+            return
         self.drop_archived_covers(event.work_ids)
+        if event.change is WorkChange.LABEL_CHANGED:
+            # A year is on the label, and orders a theme too.
+            self.keep_in_order(event.work_ids, cause=event.change.value)
         self.reconcile(event.work_ids, cause=event.change.value)
         if event.change is WorkChange.ACCEPTED:
             self.offer_destinations(event.work_ids)

@@ -802,7 +802,9 @@ class Services:
         with a theme hung and none on disk, so a lost announcement delays a
         correction until the next reconcile (the start's, or `FeedsJob`'s: the
         first scheduler pass, then every sixth) rather than leaving it undone. A
-        lost addition reaches the wall at its next roll.
+        lost addition reaches the wall at its next roll. A theme that keeps
+        itself in order is put back in it, for a year or a school whose
+        announcement was lost.
         """
         self.discovery.reconcile()
         # After discovery's own repairs, so the verdicts it reads are settled.
@@ -835,7 +837,11 @@ class Services:
         self.display.catch_up_offers()
         # For an archive whose announcement was lost, as above.
         self.display.drop_archived_covers()
+        # For a year or a school whose announcement was, and for a rule this
+        # release orders by differently from the last. Inside the walls' guard
+        # below, since it publishes.
         try:
+            self.display.keep_in_order()
             self.display.reconcile()
         except OSError:
             # A manifest that cannot be rewritten (a full disk, a directory gone

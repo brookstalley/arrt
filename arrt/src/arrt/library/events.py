@@ -49,6 +49,10 @@ class WorkChange(StrEnum):
     #: The text of the work's label changed (the curator's commentary), so every
     #: wall carrying it is sent the new words though its picture and mat stand.
     LABEL_CHANGED = "work.label_changed"
+    #: What the work is said to be changed: a movement or a subject recorded or
+    #: withdrawn. No label prints one, so no feed changes; a theme kept in order
+    #: by them does.
+    FACTS_CHANGED = "work.facts_changed"
 
 
 @dataclass(frozen=True, slots=True)

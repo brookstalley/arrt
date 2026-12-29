@@ -24,6 +24,7 @@ what it takes, and what a good call looks like; `bindings.py` says which
 service method answers it, and the service method does the work.
 """
 
+from dataclasses import replace
 from datetime import timedelta
 from typing import Final
 
@@ -1539,6 +1540,27 @@ _POSITION = Param(
     minimum=0,
 )
 
+#: `hand` is the curator's own order, which create gives a theme that names none.
+_ARRANGED_BY = Param(
+    name="arranged_by",
+    type="string",
+    description=(
+        "What the theme keeps itself in order by. year is by date; school groups by movement and subject by what works "
+        "show, each group in date order and the groups by their middle year. hand is the curator's own order."
+    ),
+    choices=("year", "school", "subject", "hand"),
+)
+
+_PLACINGS = Param(
+    name="placings",
+    type="array",
+    items="string",
+    description=(
+        "Which group to put works in, one string a group: 'Night: <artwork_id>, <artwork_id>'. For this theme only, and "
+        "marked as placed by you. Placing never overrides a recorded school."
+    ),
+)
+
 #: One description across both tools, because it is the same wall id on every
 #: action. Required wherever it appears: an action that guessed the wall would
 #: be worse here than on the web surface, where at least a confirmation dialog
@@ -1627,17 +1649,43 @@ ART_THEME: Final = ToolRecord(
             ),
         ),
         Action(
+            name="propose",
+            description="Show every work in the Library arranged by year, school or subject. Writes nothing.",
+            example="art_theme(action='propose', arranged_by='school')",
+            params=(
+                replace(_ARRANGED_BY, required=True),
+                _PLACINGS,
+                Param(name="name", type="string", description="What to call it, if it is made."),
+            ),
+            tips=(
+                (
+                    "to_place lists the works to put in a group, by id: for school those with none recorded, for subject "
+                    "every work, since recorded subjects are too particular to group by. Decide each one's group, then "
+                    "propose again with placings. Works left unplaced come last."
+                ),
+                "action='create' with the same arranged_by, placings and name makes exactly what this showed.",
+            ),
+        ),
+        Action(
             name="create",
             description="Create a theme. It hangs nowhere until art_display(action='activate') puts it on a wall.",
             example="art_theme(action='create', name='American Modernists')",
             params=(
                 Param(name="name", type="string", description="What to call the theme. Must be unique.", required=True),
                 Param(name="description", type="string", description="Optional note about what the theme is for."),
+                _ARRANGED_BY,
+                _PLACINGS,
+            ),
+            tips=(
+                (
+                    "With arranged_by it holds every work in the Library in that order, and each work accepted later joins it "
+                    "and takes its place. See it first with action='propose'."
+                ),
             ),
         ),
         Action(
             name="update",
-            description="Change a theme's name, description or cover. Omitted fields are left alone.",
+            description="Change a theme's name, description, cover or order. Omitted fields are left alone.",
             example="art_theme(action='update', theme_id='<a theme_id>', name='Winter light')",
             params=(
                 _THEME_ID,
@@ -1651,8 +1699,14 @@ ART_THEME: Final = ToolRecord(
                         "does the work leaving the theme or being archived."
                     ),
                 ),
+                _ARRANGED_BY,
             ),
             tips=(
+                (
+                    "While a theme keeps itself in order, works cannot be moved in it by hand; hanging it sets the wall to "
+                    "play in order. arranged_by='hand' leaves the works where they stand and stops new ones joining by "
+                    "themselves."
+                ),
                 (
                     "A theme has an order and is never shuffled. How long each work stays up and whether it "
                     "plays shuffled are the wall's: art_display(action='set_playback')."

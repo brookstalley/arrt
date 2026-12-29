@@ -30,12 +30,14 @@ from arrt.library.facade import (
     UnplayableReason,
 )
 from arrt.persistence.records import (
+    ArrangedBy,
     Theme,
     ThemeAssignment,
     ThemeMembership,
     Wall,
     WorkExclusion,
 )
+from arrt.programming.arranging import IN_WORDS, Arrangement, arranged, parse_placings
 from arrt.programming.feeds import FeedPublisher
 from arrt.programming.lookups import Clock, IdSource, Lookups, machine_now, new_id
 from arrt.programming.manifest.builder import ManifestBuild
@@ -48,6 +50,10 @@ from arrt.services.store import store_write
 #: own, and kept, for the reason `feeds.py` gives: a logger's name is what a
 #: reader of the journal filters on.
 log = logging.getLogger("arrt.programming.display")
+
+
+#: How many unknown ids a refusal names before it only counts the rest.
+NAMED_AT_MOST: Final[int] = 5
 
 
 class Unset:
@@ -275,10 +281,50 @@ class Themes:
             self._lookups.get_theme(theme_id)
             return [membership.artwork_id for membership in self._store.list_memberships(theme_id)]
 
+    def arrangement_of(self, theme_id: str) -> Arrangement | None:
+        """How the theme's works came to their order, for one that keeps itself in order; None for one a curator orders."""
+        with self._store.reading():
+            theme = self._lookups.get_theme(theme_id)
+            if theme.arranged_by is None:
+                return None
+            return self._arranged(theme.arranged_by, self._store.list_memberships(theme_id))
+
+    def propose_arrangement(self, arranged_by: ArrangedBy | str, *, placings: Sequence[str] = ()) -> Arrangement:
+        """The whole collection as `add_theme` would arrange it, writing nothing. `placings` are `parse_placings`' lines."""
+        with self._store.reading():
+            return self._arrange_everything(require_member(arranged_by, enum=ArrangedBy, field="arranged_by"), placings)[0]
+
+    def _arrange_everything(self, by: ArrangedBy, placings: Sequence[str]) -> tuple[Arrangement, dict[str, str]]:
+        """Every work in circulation in this order, and the group Ask put each work it placed in."""
+        placed = parse_placings(placings)
+        if placed and by is ArrangedBy.YEAR:
+            raise ServiceError(
+                "An order by year has no groups to place a work in. Leave placings out, or order by school or subject."
+            )
+        facts = self._library.ordering_facts(self._library.accepted_work_ids())
+        if strangers := [work_id for work_id in placed if work_id not in facts]:
+            raise ServiceError(
+                f"No work in circulation has the id {', '.join(strangers[:NAMED_AT_MOST])}"
+                f"{f' (and {more} more)' if (more := len(strangers) - NAMED_AT_MOST) > 0 else ''}. Copy ids exactly."
+            )
+        return arranged(facts, by, placed), placed
+
     # -- writes: themes and membership ----------------------------------------
 
-    def add_theme(self, *, name: str, description: str | None = None) -> Theme:
+    def add_theme(
+        self,
+        *,
+        name: str,
+        description: str | None = None,
+        arranged_by: ArrangedBy | str | None = None,
+        placings: Sequence[str] = (),
+    ) -> Theme:
         """Record a theme and return it.
+
+        With `arranged_by` it is the whole collection in that order, and goes on
+        being both: every work accepted later joins it (`holds_all`) and takes
+        its place (`keep_in_order`). `placings` say which group a work Ask
+        judged belongs in, for this theme alone.
 
         **It hangs nowhere.** A theme is created globally and hanging it is a
         separate act — `activate_theme` — because with more than one wall there
@@ -287,12 +333,94 @@ class Themes:
         automatic promotion `reconcile` did and is dropped for the same reason.
         """
         chosen = require_text(name, field="name")
+        by = None if arranged_by is None else require_member(arranged_by, enum=ArrangedBy, field="arranged_by")
+        if by is None and placings:
+            raise ServiceError("placings place works in a theme's groups, so they need arranged_by: school or subject.")
         # The instant is read under the store's lock, so themes added at once are
-        # stamped in the order they were written.
+        # stamped in the order they were written. The Library is asked there too:
+        # a work accepted meanwhile is either in its answer, or is offered this
+        # theme afterwards (`offer_destinations`).
         with self._store.transaction():
-            theme = Theme(id=self._mint_id(), name=chosen, created_at=self._now(), description=description)
+            now = self._now()
+            theme = Theme(
+                id=self._mint_id(),
+                name=chosen,
+                created_at=now,
+                description=description,
+                arranged_by=by,
+                holds_all=by is not None,
+            )
             store_write(self._store.add_theme, theme)
+            if by is not None:
+                arrangement, placed = self._arrange_everything(by, placings)
+                for position, work_id in enumerate(arrangement.order):
+                    store_write(
+                        self._store.add_membership,
+                        ThemeMembership(
+                            theme_id=theme.id,
+                            artwork_id=work_id,
+                            added_at=now,
+                            position=position,
+                            placed_in=placed.get(work_id),
+                        ),
+                    )
         return theme
+
+    def keep_in_order(self, work_ids: Iterable[str] | None = None, *, cause: str) -> Sequence[str]:
+        """Put every theme that keeps itself in order back in it, or those holding any of `work_ids`; the ids of those that moved.
+
+        **Worked out from the works' facts as they are now and compared with the
+        order stored**, never from what changed, so it is the same act for a year
+        that arrived, a school corrected, an announcement a crash lost and a rule
+        this release changed. Run for each announcement of a work's facts and at
+        every start.
+        """
+        among = None if work_ids is None else set(work_ids)
+        if not any(theme.arranged_by is not None for theme in self._store.list_themes()):
+            return []
+        moved: list[str] = []
+        with self._feeds.publishing():
+            for theme in self._store.list_themes():
+                if theme.arranged_by is None:
+                    continue
+                if among is not None and not any(self._store.get_membership(theme.id, work_id) for work_id in among):
+                    continue
+                if self._put_in_order(theme, own=True, cause=cause):
+                    moved.append(theme.id)
+        return moved
+
+    def _put_in_order(self, theme: Theme, *, own: bool, cause: str) -> bool:
+        """Write the order this theme keeps, and publish it to the walls playing it; whether anything moved.
+
+        Inside the caller's act. `own` is whether nobody asked for it, as `FeedPublisher.reordered` takes it.
+        """
+        if theme.arranged_by is None or not self._write_order(theme.id, theme.arranged_by):
+            return False
+        self._feeds.reordered(theme.id, own=own, cause=cause)
+        log.info("Theme %r put its works back in order %s (after %s).", theme.name, IN_WORDS[theme.arranged_by], cause)
+        return True
+
+    def _write_order(self, theme_id: str, by: ArrangedBy) -> bool:
+        """Renumber the theme into this order; whether that moved a work."""
+        entries = list(self._store.list_memberships(theme_id))
+        place = {work_id: index for index, work_id in enumerate(self._arranged(by, entries).order)}
+        # A work the catalogue no longer holds has nothing to be ordered by; the sort is stable, so it keeps to the end.
+        order = sorted(entries, key=lambda entry: place.get(entry.artwork_id, len(place)))
+        self._renumber(order)
+        return [entry.artwork_id for entry in order] != [entry.artwork_id for entry in entries]
+
+    def _arranged(self, by: ArrangedBy, entries: Sequence[ThemeMembership]) -> Arrangement:
+        placed = {entry.artwork_id: entry.placed_in for entry in entries if entry.placed_in is not None}
+        return arranged(self._library.ordering_facts(entry.artwork_id for entry in entries), by, placed)
+
+    @staticmethod
+    def _refuse_a_place(theme: Theme) -> None:
+        """Refuse a place chosen by hand in a theme that keeps itself in order, saying how to choose one."""
+        if theme.arranged_by is not None:
+            raise ServiceError(
+                f"{theme.name!r} keeps itself in order {IN_WORDS[theme.arranged_by]}, so a work cannot be moved in it by hand. "
+                "Set its order to By hand first; its works then stay where they are until you move them."
+            )
 
     def make_default(self, theme_id: str) -> Theme:
         """Make this the theme new works join, taking the mark off whichever had it.
@@ -349,6 +477,10 @@ class Themes:
         unoffered = [work_id for work_id in dict.fromkeys(work_ids) if work_id not in already]
         if not unoffered:
             return []
+        # **A theme that holds the whole collection is offered each work too**, beside
+        # the one it was sent to: its Get said where the work is wanted, not that
+        # an arrangement of everything should lack it.
+        #
         # Asked before the transaction, and once for every work: the facade is
         # written as if remote, so it is one coarse question, never one per work
         # and never with the store's lock held.
@@ -360,6 +492,8 @@ class Themes:
             offered_at = self._now()
             default = self._store.get_default_theme()
             offered = self._store.offered_work_ids()
+            whole = [theme for theme in self._store.list_themes() if theme.holds_all]
+            entered: dict[str, Theme] = {}
             for work_id in unoffered:
                 if work_id in offered:
                     continue
@@ -367,11 +501,13 @@ class Themes:
                 target = default if named is None else self._store.get_theme(named)
                 if named is not None and target is None:
                     vanished.append((work_id, named))
-                if target is not None and self._store.get_membership(target.id, work_id) is None:
-                    self._insert(theme_id=target.id, artwork_id=work_id, position=None, at=offered_at)
+                into = {theme.id: theme for theme in (target, *whole) if theme is not None}
+                for theme in self._join(work_id, into.values(), at=offered_at):
                     joined.append(work_id)
-                    joined_by_theme[target.name] += 1
+                    joined_by_theme[theme.name] += 1
+                    entered[theme.id] = theme
                 store_write(self._store.record_offer, work_id, offered_at)
+            self._write_orders(entered.values())
         for name, count in joined_by_theme.items():
             log.info("Added %d newly accepted work(s) to theme %r.", count, name)
         for work_id, theme_id in vanished:
@@ -379,11 +515,23 @@ class Themes:
             # exactly what the curator would come looking for.
             log.warning(
                 "Work %s was accepted from a Get that named theme %s, which has since been deleted. "
-                "It joins no theme, and not the default either; add it to one from Collection › Works.",
+                "It joins neither that theme nor the default; add it to one from Collection › Works.",
                 work_id,
                 theme_id,
             )
+        return list(dict.fromkeys(joined))
+
+    def _join(self, work_id: str, themes: Iterable[Theme], *, at: datetime) -> Sequence[Theme]:
+        """Put the work at the end of each of these themes that does not hold it, and return those."""
+        joined = [theme for theme in themes if self._store.get_membership(theme.id, work_id) is None]
+        for theme in joined:
+            self._insert(theme_id=theme.id, artwork_id=work_id, position=None, at=at)
         return joined
+
+    def _write_orders(self, themes: Iterable[Theme]) -> None:
+        for theme in themes:
+            if theme.arranged_by is not None:
+                self._write_order(theme.id, theme.arranged_by)
 
     def catch_up_offers(self) -> Sequence[str]:
         """Offer every accepted work that was never offered the theme it was accepted into. Run at start.
@@ -432,8 +580,14 @@ class Themes:
         # this service's words and a hang made meanwhile is the one retired.
         with self._feeds.publishing():
             assigned_at = self._now()
-            self._lookups.get_theme(theme_id)
-            self._lookups.get_wall(wall_id)
+            theme = self._lookups.get_theme(theme_id)
+            wall = self._lookups.get_wall(wall_id)
+            # A theme that keeps itself in order is hung to be seen in it. The
+            # wall's own setting is what changes, so its page says so and it can
+            # be shuffled again there.
+            if theme.arranged_by is not None and self._feeds.pace(wall)[1]:
+                store_write(self._store.update_wall, replace(wall, shuffle=False))
+                log.info("Wall %r plays in order now, for %r, which keeps itself in one.", wall.name, theme.name)
             replaced = self._store.get_assignment(wall_id)
             store_write(
                 self._store.set_assignment,
@@ -678,12 +832,15 @@ class Themes:
         # meanwhile is refused in this service's words, not the file's.
         with self._feeds.publishing():
             added_at = self._now()
-            self.get_listed_theme(theme_id)
+            theme = self.get_listed_theme(theme_id)
             self._require_held(artwork_id)
             target = self._require_position(position)
+            if target is not None:
+                self._refuse_a_place(theme)
             membership = self._insert(theme_id=theme_id, artwork_id=artwork_id, position=target, at=added_at)
+            self._put_in_order(theme, own=False, cause="a work joining it")
             self._feeds.reconcile([artwork_id], cause="joining its theme")
-        return membership
+            return self._store.get_membership(theme_id, artwork_id) or membership
 
     def _insert(self, *, theme_id: str, artwork_id: str, position: int | None, at: datetime) -> ThemeMembership:
         """Write the membership at `position` (the end for None), added at `at`; renumbers what it displaces; no publish."""
@@ -719,7 +876,7 @@ class Themes:
         # join at, so they join after whatever the act waited on.
         with self._feeds.publishing():
             now = self._now()
-            self.get_listed_theme(theme_id)
+            theme = self.get_listed_theme(theme_id)
             for answer in self._library.playable(chosen).values():
                 if not isinstance(answer, PlayableWork) and answer.reason is UnplayableReason.NOT_IN_CATALOGUE:
                     raise NotFound(answer.detail)
@@ -733,6 +890,7 @@ class Themes:
                     ThemeMembership(theme_id=theme_id, artwork_id=artwork_id, added_at=now, position=place),
                 )
             if joining:
+                self._put_in_order(theme, own=False, cause="works joining it")
                 self._feeds.reconcile(joining, cause="joining its theme")
         return len(joining), len(chosen) - len(joining)
 
@@ -797,6 +955,7 @@ class Themes:
             membership = self._store.get_membership(theme_id, artwork_id)
             if membership is None:
                 raise ServiceError(f"Artwork {artwork_id!r} is not in theme {theme_id!r}.")
+            self._refuse_a_place(self._lookups.get_theme(theme_id))
             # Everything else, in the order a surface would have been handed it.
             others = [entry for entry in self._store.list_memberships(theme_id) if entry.artwork_id != artwork_id]
             if target is None:
@@ -857,22 +1016,33 @@ class Themes:
         name: str | None = None,
         description: str | Unset | None = UNSET,
         cover_work_id: str | Unset | None = UNSET,
+        arranged_by: ArrangedBy | str | Unset | None = UNSET,
     ) -> Theme:
-        """Change a theme's name, description or cover.
+        """Change a theme's name, description, cover, or what it keeps itself in order by.
 
         The description takes a sentinel rather than defaulting to `None`,
         because `None` is a meaningful value — "no description" — and a caller
         changing only the name would otherwise silently clear it. The cover takes
         it too; None or "" clears it, and a work not in the theme, or archived,
         is refused.
+
+        `arranged_by` takes it as well. None is *by hand*: the works stay where
+        they stand, nothing moves them again, and a theme that held the whole
+        collection stops taking in new works, which nobody would be placing.
+        Another order puts the works in it now, and forgets the groups Ask put
+        works in for the last one.
         """
+        by = arranged_by
+        if not isinstance(by, Unset) and by is not None:
+            by = require_member(by, enum=ArrangedBy, field="arranged_by")
         cover = cover_work_id or None if not isinstance(cover_work_id, Unset) else cover_work_id
         # Asked before the transaction: the Library is never asked with the
         # store's lock held.
         archived = isinstance(cover, str) and self._is_archived(cover)
         # The row read inside the transaction that writes it back whole, so a
         # description, a name or the default's mark written meanwhile is kept.
-        with self._store.transaction():
+        # A feed's act, since a new order reaches the walls playing the theme.
+        with self._feeds.publishing():
             theme = self.get_listed_theme(theme_id)
             updated = replace(
                 theme,
@@ -885,7 +1055,14 @@ class Themes:
                     raise ServiceError(f"Artwork {cover!r} is not in {theme.name!r}, so it cannot be its cover.")
                 if archived:
                     raise ServiceError(f"Artwork {cover!r} is archived, so it cannot be a theme's cover.")
+            if not isinstance(by, Unset) and by is not theme.arranged_by:
+                updated = replace(updated, arranged_by=by, holds_all=theme.holds_all and by is not None)
+                for entry in self._store.list_memberships(theme_id):
+                    if by is not None and entry.placed_in is not None:
+                        store_write(self._store.update_membership, replace(entry, placed_in=None))
             store_write(self._store.update_theme, updated)
+            if updated.arranged_by is not theme.arranged_by:
+                self._put_in_order(updated, own=False, cause="its order being chosen")
         return updated
 
     def delete_theme(self, theme_id: str) -> None:

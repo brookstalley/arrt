@@ -38,6 +38,7 @@ from arrt.persistence.errors import StorageError
 from arrt.persistence.folding import search_fold, surname_fold
 from arrt.persistence.records import (
     AcquisitionMethod,
+    ArrangedBy,
     Artist,
     Artwork,
     ArtworkPage,
@@ -207,7 +208,12 @@ CREATE TABLE IF NOT EXISTS themes (
     is_hidden                 INTEGER NOT NULL DEFAULT 0,
     -- The work that stands for the theme; no REFERENCES, as for every work id
     -- Programming holds opaquely.
-    cover_work_id             TEXT
+    cover_work_id             TEXT,
+    -- What the theme keeps itself in order by (`ArrangedBy`); null for one in
+    -- the order a curator gave it. An older release reads neither this nor
+    -- `holds_all`, and shows the theme in the order last written.
+    arranged_by               TEXT,
+    holds_all                 INTEGER NOT NULL DEFAULT 0
 );
 
 -- New works join the default theme, and there is at most one. "At most", not
@@ -413,6 +419,8 @@ CREATE TABLE IF NOT EXISTS theme_memberships (
     artwork_id  TEXT NOT NULL REFERENCES artworks(id),
     position    INTEGER,
     added_at    TEXT NOT NULL,
+    -- The group Ask put the work in, for this theme alone.
+    placed_in   TEXT,
     PRIMARY KEY (theme_id, artwork_id)
 );
 
@@ -1865,6 +1873,8 @@ def _theme_row(theme: Theme) -> dict[str, Any]:
         # writes it, so saving a theme leaves the mark where it is.
         "is_hidden": int(theme.hidden),
         "cover_work_id": theme.cover_work_id,
+        "arranged_by": None if theme.arranged_by is None else theme.arranged_by.value,
+        "holds_all": int(theme.holds_all),
     }
 
 
@@ -1874,6 +1884,7 @@ def _membership_row(membership: ThemeMembership) -> dict[str, Any]:
         "artwork_id": membership.artwork_id,
         "position": membership.position,
         "added_at": to_iso(membership.added_at),
+        "placed_in": membership.placed_in,
     }
 
 
@@ -2099,6 +2110,8 @@ def _theme(row: Mapping[str, Any]) -> Theme:
         is_default=bool(row["is_default"]),
         hidden=bool(row["is_hidden"]),
         cover_work_id=row["cover_work_id"],
+        arranged_by=None if row["arranged_by"] is None else ArrangedBy(row["arranged_by"]),
+        holds_all=bool(row["holds_all"]),
     )
 
 
@@ -2219,4 +2232,5 @@ def _membership(row: Mapping[str, Any]) -> ThemeMembership:
         artwork_id=row["artwork_id"],
         added_at=require_datetime(row["added_at"], "added_at"),
         position=row["position"],
+        placed_in=row["placed_in"],
     )

@@ -74,6 +74,7 @@ from arrt.persistence.discovery_records import (
     Watch,
 )
 from arrt.persistence.records import (
+    ArrangedBy,
     Artist,
     Artwork,
     Client,
@@ -87,6 +88,7 @@ from arrt.persistence.records import (
     Wall,
 )
 from arrt.programming import shape
+from arrt.programming.arranging import Arrangement, parse_placings
 from arrt.programming.clients import ClientView, DisplayFault, PlacementSurvey
 from arrt.programming.display import (
     PLAYERS_OWN_MAT,
@@ -598,6 +600,7 @@ def _get_theme(services: Services, arguments: Mapping[str, Any]) -> dict[str, An
         # Two calls composed: Programming says which works and in what order, and
         # the Library says what each work is.
         works=[_summary(entry) for entry in services.catalogue.resolve_details(services.display.theme_work_ids(theme_id))],
+        arrangement=_arrangement_fields(services.display.arrangement_of(theme_id)),
         # Which works are too small for a wall hanging the theme, by wall name, as
         # `ThemeDetailOut.too_small_for` carries it.
         too_small_for={work_id: list(walls) for work_id, walls in services.display.too_small_for_walls(theme_id).items()},
@@ -609,8 +612,97 @@ def _get_theme(services: Services, arguments: Mapping[str, Any]) -> dict[str, An
     )
 
 
+#: How many of a group's titles a proposal carries, and how many works it lists to
+#: place. The first is a taste of the group, the second as many as one more call can
+#: place; the counts beside each say what was left out.
+PROPOSED_TITLES: Final[int] = 12
+TO_PLACE_LISTED: Final[int] = 150
+
+
+def _propose_arrangement(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    by = _arranged_by(arguments)
+    if by is None:
+        raise ServiceError("By hand is the order a curator gives, so there is none to propose. Choose year, school or subject.")
+    placings = arguments.get("placings") or []
+    arrangement = services.display.propose_arrangement(by, placings=placings)
+    works = {entry.artwork.id: entry for entry in services.catalogue.resolve_details(arrangement.order)}
+    # The works still to be placed: for a school, those with none recorded. For a
+    # subject every work not placed yet, with the group its record would put it
+    # in, since the recorded ones are too particular to be the show's themes.
+    placed = parse_placings(placings)
+    group_of = {work_id: group.name for group in arrangement.groups for work_id in group.work_ids}
+    to_place = (
+        [work_id for work_id in arrangement.order if work_id not in placed]
+        if arrangement.arranged_by is ArrangedBy.SUBJECT
+        else list(arrangement.unplaced)
+    )
+    return ok(
+        proposal={
+            "name": arguments.get("name"),
+            "arranged_by": arrangement.arranged_by.value,
+            "placings": list(placings),
+            "works": len(arrangement.order),
+            "groups": [
+                {
+                    "name": group.name,
+                    "works": len(group.work_ids),
+                    "placed": len(group.placed),
+                    "first_year": group.first_year,
+                    "last_year": group.last_year,
+                    "titles": [works[work_id].artwork.title for work_id in group.work_ids[:PROPOSED_TITLES]],
+                }
+                for group in arrangement.groups
+            ],
+            "undated": len(arrangement.undated),
+            "unplaced": len(arrangement.unplaced),
+        },
+        to_place=[
+            {
+                "artwork_id": work_id,
+                "title": works[work_id].artwork.title,
+                "artist": None if (artist := works[work_id].artist) is None else artist.name,
+                "date": works[work_id].artwork.date_created,
+                "now_in": group_of[work_id],
+            }
+            for work_id in to_place[:TO_PLACE_LISTED]
+        ],
+        to_place_count=len(to_place),
+    )
+
+
+def _arranged_by(arguments: Mapping[str, Any]) -> str | None:
+    """The order a call names; None for *by hand*, which the surface spells since an argument cannot be null here."""
+    named = arguments.get("arranged_by")
+    return None if named == "hand" else named
+
+
+def _arrangement_fields(arrangement: Arrangement | None) -> dict[str, Any] | None:
+    """How a theme came to its order, in `ArrangementOut`'s names (`test_surface_parity.py`)."""
+    if arrangement is None:
+        return None
+    return {
+        "arranged_by": arrangement.arranged_by.value,
+        "groups": [
+            {
+                "name": group.name,
+                "work_ids": list(group.work_ids),
+                "placed": [work_id for work_id in group.work_ids if work_id in group.placed],
+                "first_year": group.first_year,
+                "last_year": group.last_year,
+            }
+            for group in arrangement.groups
+        ],
+        "undated": list(arrangement.undated),
+    }
+
+
 def _create_theme(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    theme = services.display.add_theme(name=arguments["name"], description=arguments.get("description"))
+    theme = services.display.add_theme(
+        name=arguments["name"],
+        description=arguments.get("description"),
+        arranged_by=_arranged_by(arguments),
+        placings=arguments.get("placings") or (),
+    )
     return ok(theme=_theme_fields(theme))
 
 
@@ -622,6 +714,7 @@ def _update_theme(services: Services, arguments: Mapping[str, Any]) -> dict[str,
         name=arguments.get("name"),
         description=arguments.get("description", UNSET),
         cover_work_id=arguments.get("cover_work_id", UNSET),
+        arranged_by=_arranged_by(arguments) if "arranged_by" in arguments else UNSET,
     )
     return ok(theme=_theme_fields(theme))
 
@@ -2591,6 +2684,7 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_catalogue", "mat_candidates"): _offer_mat_candidates,
     ("art_theme", "list"): _list_themes,
     ("art_theme", "get"): _get_theme,
+    ("art_theme", "propose"): _propose_arrangement,
     ("art_theme", "create"): _create_theme,
     ("art_theme", "update"): _update_theme,
     ("art_theme", "delete"): _delete_theme,
@@ -2816,6 +2910,8 @@ def _theme_fields(theme: Theme) -> dict[str, Any]:
         "is_default": theme.is_default,
         "hidden": theme.hidden,
         "cover_work_id": theme.cover_work_id,
+        "arranged_by": None if theme.arranged_by is None else theme.arranged_by.value,
+        "holds_all": theme.holds_all,
     }
 
 

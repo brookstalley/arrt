@@ -136,12 +136,21 @@ BEFORE = {
 #: wall's dark hours, set (`set_dark_hours`) and read with whether they apply
 #: (`dark_hours_of`). A theme's cover: cleared once its work is archived
 #: (`drop_archived_covers`), and set by `update_theme`, whose signature gained it.
+#: A theme that keeps itself in order: proposed, made (`add_theme`), read, put
+#: back in it, and ended or chosen (`update_theme`).
 ADDED = {
     "drop_archived_covers": "(self, work_ids: 'Iterable[str] | None' = None) -> 'None'",
     "update_theme": (
         "(self, theme_id: 'str', *, name: 'str | None' = None, description: 'str | Unset | None' = UNSET, "
-        "cover_work_id: 'str | Unset | None' = UNSET) -> 'Theme'"
+        "cover_work_id: 'str | Unset | None' = UNSET, arranged_by: 'ArrangedBy | str | Unset | None' = UNSET) -> 'Theme'"
     ),
+    "add_theme": (
+        "(self, *, name: 'str', description: 'str | None' = None, arranged_by: 'ArrangedBy | str | None' = None, "
+        "placings: 'Sequence[str]' = ()) -> 'Theme'"
+    ),
+    "arrangement_of": "(self, theme_id: 'str') -> 'Arrangement | None'",
+    "keep_in_order": "(self, work_ids: 'Iterable[str] | None' = None, *, cause: 'str' = 'startup') -> 'Sequence[str]'",
+    "propose_arrangement": "(self, arranged_by: 'ArrangedBy | str', *, placings: 'Sequence[str]' = ()) -> 'Arrangement'",
     "dark_hours_of": "(self, wall: 'Wall') -> 'DarkHoursReading | None'",
     "feeds_over_bound": "(self) -> 'Mapping[str, int]'",
     "follow_time_zone": "(self) -> 'None'",

@@ -294,7 +294,9 @@ convenience would otherwise make that split a migration.
 > **Rule 4 migrated 2026-09-30** (wave 2b Chunk 02). The Library announces
 > `work.accepted`, `work.archived`, `work.image_changed`, `work.mat_changed` and,
 > since backlog wave 2 (2026-12-22, #126), `work.label_changed` (a commentary
-> written) through `library/events.py`, only after the change commits
+> written) and, since 2026-12-29, `work.facts_changed` (a movement or a subject recorded
+> or withdrawn, which no label prints and which moves the work in a theme kept in
+> order by it) through `library/events.py`, only after the change commits
 > (`CatalogueStore.after_commit`). *(Since 2026-11-19 an announcement names every
 > work one commit changed the same way, `WorkChanged.work_ids`, so a bulk archive of
 > fifty works reaches Programming once: it reconciles every wall once and writes
