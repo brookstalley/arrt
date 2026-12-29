@@ -439,6 +439,28 @@ def _later(rows: _Rows) -> None:
     rows.insert("scenes", id="scene-1", status="ended", lifetime="hold", created_at=SEEDED_AT, ended_at=SEEDED_AT)
     rows.insert("scene_pins", scene_id="scene-1", wall_id="wall-main", work_id="work-nighthawks")
     rows.insert("settings", key="label_units", value="metric", updated_at=SEEDED_AT, updated_by="web_ui")
+    if rows.has("themes", "arranged_by"):
+        _arranged_and_improved(rows)
+
+
+def _arranged_and_improved(rows: _Rows) -> None:
+    """A theme that keeps itself in order, and a picture replaced by a bigger one, from v0.14.0 on."""
+    rows.connection.execute("UPDATE themes SET arranged_by = 'school', holds_all = 1 WHERE id = 'theme-mornings'")
+    rows.connection.execute("UPDATE theme_memberships SET placed_in = 'Realism' WHERE theme_id = 'theme-mornings'")
+    rows.insert("theme_removals", theme_id="theme-mornings", artwork_id="work-automat", removed_at=SEEDED_AT)
+    rows.insert(
+        "replaced_originals",
+        artwork_id="work-nighthawks",
+        source_id="source-work-nighthawks",
+        relative_path="raw/work-nighthawks-before.jpg",
+        width=1200,
+        height=800,
+        byte_size=400_000,
+        content_hash="hash-nighthawks-before",
+        fetch_status="ok",
+        replaced_at=SEEDED_AT,
+    )
+    rows.insert("acquisition_queue", artwork_id="work-nighthawks", failures=0, source_id="source-work-nighthawks", better_only=1)
 
 
 def _schema(path: Path) -> list[str]:

@@ -23,7 +23,7 @@ from arrt.persistence import backup
 from arrt.persistence.catalogue import WorkQuery
 from arrt.persistence.discovery_records import Verdict
 from arrt.persistence.file import open_configured_catalogue, this_release
-from arrt.persistence.records import ArtworkStatus, FailureKind, QueuedAcquisition, RenditionKind, Wall
+from arrt.persistence.records import ArrangedBy, ArtworkStatus, FailureKind, QueuedAcquisition, RenditionKind, Wall
 from arrt.persistence.sqlite import SqliteCatalogue
 from arrt.persistence.sqlite_discovery import SqliteDiscovery
 
@@ -231,6 +231,7 @@ def test_a_catalogue_a_past_release_left_opens_on_today_s_shape_holding_the_hous
         _the_hall_s_player_kept(catalogue, walls["wall-main"])
         _the_discovery_kept(discovery)
         _the_queue_records_a_failure_s_kind(catalogue)
+        _the_arranged_theme_and_the_replaced_picture_kept(catalogue, themes["Mornings"], release)
     finally:
         store.close()
 
@@ -259,6 +260,28 @@ def _the_walls_kept(catalogue, themes):
     # No release before dark hours had them, so every wall is lit all day.
     assert {(wall.dark_from, wall.dark_until) for wall in walls.values()} == {(None, None)}
     return walls
+
+
+def _the_arranged_theme_and_the_replaced_picture_kept(catalogue, mornings, release):
+    """What v0.14.0 was the first to record: kept from it on, and nothing made up for a release before it."""
+    import old_catalogue
+
+    (member,) = catalogue.list_memberships(mornings.id)
+    removed = catalogue.removed_work_ids(mornings.id)
+    replaced = catalogue.get_replaced_original("work-nighthawks")
+    waiting = catalogue.get_queued_acquisition("work-nighthawks")
+    if old_catalogue.RELEASES.index(release) < old_catalogue.RELEASES.index("v0.14.0"):
+        assert (mornings.arranged_by, mornings.holds_all, member.placed_in, removed) == (None, False, None, set())
+        assert (replaced, waiting) == (None, None)
+        return
+    assert (mornings.arranged_by, mornings.holds_all, member.placed_in) == (ArrangedBy.SCHOOL, True, "Realism")
+    assert removed == {"work-automat"}
+    assert (replaced.relative_path, replaced.width, replaced.content_hash) == (
+        "raw/work-nighthawks-before.jpg",
+        1200,
+        "hash-nighthawks-before",
+    )
+    assert (waiting.source_id, waiting.better_only) == ("source-work-nighthawks", True)
 
 
 def _the_dark_hours_widened_onto(connection):

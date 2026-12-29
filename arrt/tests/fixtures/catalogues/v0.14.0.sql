@@ -14,6 +14,7 @@ CREATE TABLE acquisition_queue (
     better_only  INTEGER NOT NULL DEFAULT 0
 );
 INSERT INTO "acquisition_queue" VALUES('work-sunday',1,NULL,'the museum did not answer',NULL,NULL,NULL,NULL,NULL,NULL,0);
+INSERT INTO "acquisition_queue" VALUES('work-nighthawks',0,NULL,NULL,'source-work-nighthawks',NULL,NULL,NULL,NULL,NULL,1);
 CREATE TABLE affinities (
     id             TEXT PRIMARY KEY,
     kind           TEXT NOT NULL,
@@ -322,6 +323,7 @@ CREATE TABLE replaced_originals (
     fetch_status   TEXT,
     replaced_at    TEXT NOT NULL
 );
+INSERT INTO "replaced_originals" VALUES('work-nighthawks','source-work-nighthawks','raw/work-nighthawks-before.jpg',1200,800,400000,'hash-nighthawks-before','ok','2026-09-01T12:00:00+00:00');
 CREATE TABLE reported_screens (
     display_id        TEXT NOT NULL REFERENCES displays(id) ON DELETE CASCADE,
     width_px          INTEGER NOT NULL,
@@ -459,13 +461,14 @@ INSERT INTO "theme_memberships" VALUES('theme-all','work-sunday',3,'2026-09-01T1
 INSERT INTO "theme_memberships" VALUES('theme-all','work-rooms',4,'2026-09-01T12:00:00+00:00',NULL);
 INSERT INTO "theme_memberships" VALUES('theme-late','work-nighthawks',1,'2026-09-01T12:00:00+00:00',NULL);
 INSERT INTO "theme_memberships" VALUES('theme-late','work-automat',2,'2026-09-01T12:00:00+00:00',NULL);
-INSERT INTO "theme_memberships" VALUES('theme-mornings','work-sunday',1,'2026-09-01T12:00:00+00:00',NULL);
+INSERT INTO "theme_memberships" VALUES('theme-mornings','work-sunday',1,'2026-09-01T12:00:00+00:00','Realism');
 CREATE TABLE theme_removals (
     theme_id    TEXT NOT NULL REFERENCES themes(id) ON DELETE CASCADE,
     artwork_id  TEXT NOT NULL,
     removed_at  TEXT NOT NULL,
     PRIMARY KEY (theme_id, artwork_id)
 );
+INSERT INTO "theme_removals" VALUES('theme-mornings','work-automat','2026-09-01T12:00:00+00:00');
 CREATE TABLE themes (
     id                        TEXT PRIMARY KEY,
     name                      TEXT NOT NULL UNIQUE,
@@ -484,7 +487,7 @@ CREATE TABLE themes (
 );
 INSERT INTO "themes" VALUES('theme-all','All works',NULL,'2026-09-01T12:00:00+00:00',1,0,NULL,NULL,0);
 INSERT INTO "themes" VALUES('theme-late','Late night',NULL,'2026-09-01T12:00:00+00:00',0,0,NULL,NULL,0);
-INSERT INTO "themes" VALUES('theme-mornings','Mornings',NULL,'2026-09-01T12:00:00+00:00',0,0,NULL,NULL,0);
+INSERT INTO "themes" VALUES('theme-mornings','Mornings',NULL,'2026-09-01T12:00:00+00:00',0,0,NULL,'school',1);
 CREATE TABLE walls (
     id               TEXT PRIMARY KEY,
     name             TEXT NOT NULL UNIQUE,

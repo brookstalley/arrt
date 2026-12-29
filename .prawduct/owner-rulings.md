@@ -10,8 +10,12 @@ With #488 merged, the builder put two numbered asks, each with a recommended yes
 
 1. Release this as v0.14.0 and put it on the NAS: yes, both. The question said v0.13.0 can still open the catalogue if we
    need to go back.
+   *Done the same day:* PR #489, tag `v0.14.0` on `6bc0e6c3`, and on the NAS. Going back needs
+   one step on the catalogue first: `release-plan-v0.14.0.md` § Rollback.
 2. Report to Prawduct that a review was recorded as clean before its second reviewer's four findings came in: yes, on the
    terms in the question, that the owner is shown the exact text before anything is sent.
+   *Nothing was sent:* brookstalley/prawduct#1404 already
+   reports it, open and with a design.
 
 ## 2026-12-29: Ask answers where art comes from, arranges the collection, and finds better scans
 
