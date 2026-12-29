@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from scripted_model import (
     ANSWERED_BY,
     COST_PER_REPLY,
@@ -26,7 +26,7 @@ from scripted_model import (
 from threetears.agent.tools.builtin.web_search import create_web_search_tool
 
 from arrt.app import _record_ask_cost
-from arrt.ask.agent import _SAID, TURNS_REMEMBERED, Ask, ReplyCost, Threads, outside, said, surface_tools
+from arrt.ask.agent import _SAID, TURNS_REMEMBERED, Ask, ReplyCost, Thread, Threads, outside, said, surface_tools
 from arrt.ask.prompt import ASK_SCOPE, ASK_SYSTEM
 from arrt.library.services.spend import SpendTotal
 from arrt.persistence.discovery_records import CostStatus, SpendCategory
@@ -47,8 +47,8 @@ def unrecorded(_cost: ReplyCost) -> None:
 PER_CALL = Decimal(str(COST_PER_REPLY))
 
 
-async def events_of(ask: Ask, words: str = "Bruegel") -> list[dict]:
-    thread = ask.threads.open()
+async def events_of(ask: Ask, words: str = "Bruegel", *, thread: Thread | None = None) -> list[dict]:
+    thread = thread or ask.threads.open()
     return [json.loads(line) async for line in ask.reply(thread, words)]
 
 
@@ -92,6 +92,52 @@ async def test_a_model_told_its_call_could_not_be_read_is_told_which():
 
     assert model.seen[-1][-1].tool_call_id == "call-garbled"
     assert model.seen[-1][-1].status == "error"
+
+
+def _beside_a_call(words: str) -> AIMessage:
+    return calls(SEARCH).model_copy(update={"content": words})
+
+
+async def test_words_beside_a_call_are_the_whole_reply_when_twice_nothing_follows_them():
+    """Asked again and again, it would be billed until the step limit, and end in that error with its answer given."""
+    model = ScriptedModel(replies=[_beside_a_call("You have three by Bille."), says(""), says(""), says("Anything else?")])
+    ask = Ask(answered, model, step_limit=8, record_cost=unrecorded)
+    thread = ask.threads.open()
+
+    events = await events_of(ask, thread=thread)
+
+    assert (events[-1]["type"], events[-1]["content"]) == ("stream_end", "You have three by Bille.")
+    assert len(model.seen) == 3
+
+    # What the thread keeps of it holds no empty message, which a provider may refuse.
+    await events_of(ask, thread=thread)
+    assert any("three by Bille" in str(message.content) for message in model.seen[-1])
+    assert all(message.content or getattr(message, "tool_calls", None) for message in model.seen[-1])
+
+
+async def test_saying_what_it_is_about_to_do_is_no_answer():
+    """Each place it stops is its own: an empty message after the next call is asked about once more too."""
+    first, second = _beside_a_call("I'll check your library first. "), calls(SEARCH)
+    model = ScriptedModel(replies=[first, says(""), second, says(""), says("You have three by Bille.")])
+    ask = Ask(answered, model, step_limit=8, record_cost=unrecorded)
+
+    events = await events_of(ask)
+
+    assert (events[-1]["type"], events[-1]["content"]) == (
+        "stream_end",
+        "I'll check your library first. You have three by Bille.",
+    )
+
+
+async def test_an_earlier_reply_s_words_are_not_this_one_s():
+    model = ScriptedModel(replies=[says("Hello."), says(""), says("Here it is.")])
+    ask = Ask(answered, model, step_limit=8, record_cost=unrecorded)
+    thread = ask.threads.open()
+    await events_of(ask, thread=thread)
+
+    events = await events_of(ask, thread=thread)
+
+    assert events[-1]["content"] == "Here it is."
 
 
 async def test_asking_again_stops_at_the_step_limit():

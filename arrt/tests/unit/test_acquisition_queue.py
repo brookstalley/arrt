@@ -760,6 +760,97 @@ class TestABetterScanOfAWorkHeld:
 
         assert fetcher.better == [True, False]
 
+    def test_a_retry_from_activity_asks_for_the_same_scan(self, queue, ready_work, service, fetcher, store):
+        """*Retry* there names no source: it once became a preparation, and the scan was dropped without a word."""
+        artwork_id = ready_work().id
+        source_id = service.list_sources(artwork_id)[0].id
+        fetcher.answers = [ServiceError("smk answered 503")]
+        queue.retry(artwork_id, source_id=source_id, better_only=True)
+        queue.run()
+
+        (group,) = queue.listing().causes
+        assert queue.retry_cause(group.cause).retried == 1
+        queue.run()
+
+        assert fetcher.calls == [(artwork_id, source_id)] * 2
+        assert fetcher.better == [True, True]
+        assert store.get_queued_acquisition(artwork_id) is None
+
+    def test_a_retry_of_a_work_with_no_image_is_for_any_of_its_sources(self, queue, work, service, fetcher):
+        artwork_id = work()
+        source_id = service.list_sources(artwork_id)[0].id
+        fetcher.answers = [ServiceError("that one is gone")]
+        queue.retry(artwork_id, source_id=source_id)
+        queue.run()
+
+        queue.retry(artwork_id)
+        queue.run()
+
+        assert fetcher.calls == [(artwork_id, source_id), (artwork_id, None)]
+
+    @pytest.mark.parametrize("better_only", [True, False])
+    def test_what_is_held_is_prepared_before_another_is_asked_for(
+        self, queue, ready_work, service, fetcher, preparer, better_only
+    ):
+        """Naming a source replaces the row that owed the held image its preparation, and that source may never answer."""
+        artwork_id = ready_work().id
+        fetcher.answers = [ServiceError("smk answered 404")]
+        queue.prepare_again(artwork_id)
+        queue.retry(artwork_id, source_id=service.list_sources(artwork_id)[0].id, better_only=better_only)
+
+        assert queue.run().failed == 1
+
+        assert preparer.calls == [artwork_id]
+
+    def test_an_image_that_cannot_be_prepared_does_not_stop_a_better_one(self, queue, ready_work, service, fetcher, preparer):
+        artwork_id = ready_work().id
+        preparer.failures = 1
+        queue.retry(artwork_id, source_id=service.list_sources(artwork_id)[0].id, better_only=True)
+
+        assert queue.run().acquired == 1
+
+        assert (fetcher.better, preparer.calls) == ([True], [artwork_id, artwork_id])
+
+    @pytest.mark.parametrize("better_only", [True, False])
+    def test_a_fetch_nobody_got_does_not_keep_a_work_from_a_master_it_owes(
+        self, queue, ready_work, service, store, fetcher, preparer, better_only
+    ):
+        """The row may have given up, and a work with no master is on no wall. What it asked for is asked for again."""
+        artwork_id = ready_work().id
+        source_id = service.list_sources(artwork_id)[0].id
+        store.set_queued_acquisition(
+            QueuedAcquisition(
+                artwork_id=artwork_id, failures=GIVE_UP_AFTER, detail="gone", source_id=source_id, better_only=better_only
+            )
+        )
+
+        assert queue.owe_presentation_masters() == 1
+        queue.run()
+
+        assert (preparer.calls[0], fetcher.calls, fetcher.better) == (artwork_id, [(artwork_id, source_id)], [better_only])
+
+    def test_a_scan_just_taken_is_still_owed_after_a_start(self, queue, ready_work, service, store):
+        artwork_id = ready_work().id
+        source_id = service.list_sources(artwork_id)[0].id
+        queue.retry(artwork_id, source_id=source_id, better_only=True)
+        taken = store.get_queued_acquisition(artwork_id)
+
+        assert queue.owe_presentation_masters() == 0
+
+        assert store.get_queued_acquisition(artwork_id) == taken
+        assert (taken.source_id, taken.better_only) == (source_id, True)
+
+    def test_a_picture_whose_file_is_gone_comes_before_another_of_it(self, queue, ready_work, service, store, fetcher):
+        """The scan named may never come, and until something does the work has no picture at all."""
+        artwork_id = ready_work().id
+        source_id = service.list_sources(artwork_id)[0].id
+        queue.retry(artwork_id, source_id=source_id, better_only=True)
+        fetcher.missing.add(service.get_original(artwork_id).relative_path)
+
+        assert queue.owe_missing_files() == 1
+
+        assert store.get_queued_acquisition(artwork_id) == QueuedAcquisition(artwork_id=artwork_id)
+
     def test_it_names_the_source(self, queue, ready_work):
         with pytest.raises(ValueError, match="source"):
             queue.retry(ready_work().id, better_only=True)
@@ -832,7 +923,8 @@ class TestRetry:
         queue.run()
 
         assert fetcher.calls == [(artwork_id, other.id)]
-        assert preparer.calls == [artwork_id]
+        # The image held, before the fetch, and then the one that came.
+        assert preparer.calls == [artwork_id, artwork_id]
         assert store.get_queued_acquisition(artwork_id) is None
 
     def test_a_named_source_fetched_once_is_not_fetched_again_when_preparation_fails(
@@ -849,7 +941,8 @@ class TestRetry:
             rights_status=RightsStatus.UNKNOWN,
             is_primary=False,
         )
-        preparer.failures = 1
+        # The image held is prepared before the fetch, and stops nothing; then the one that came.
+        preparer.failures = 2
 
         queue.retry(artwork_id, source_id=other.id)
         assert queue.run().failed == 1
@@ -857,7 +950,7 @@ class TestRetry:
 
         assert queue.run().acquired == 1
         assert fetcher.calls == [(artwork_id, other.id)], "the named source was fetched a second time"
-        assert preparer.calls == [artwork_id, artwork_id]
+        assert preparer.calls == [artwork_id] * 3
 
     def test_a_source_of_another_work_is_refused(self, queue, work, service):
         artwork_id, stranger = work("One"), work("Two")

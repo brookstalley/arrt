@@ -15,7 +15,7 @@ Methods are synchronous, for the reason `catalogue.py` gives.
 
 import logging
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
@@ -37,7 +37,7 @@ from arrt.persistence.records import (
     Wall,
     WorkExclusion,
 )
-from arrt.programming.arranging import IN_WORDS, Arrangement, arranged, parse_placings
+from arrt.programming.arranging import IN_WORDS, Arrangement, Proposal, arranged, parse_placings, proposal
 from arrt.programming.feeds import FeedPublisher
 from arrt.programming.lookups import Clock, IdSource, Lookups, machine_now, new_id
 from arrt.programming.manifest.builder import ManifestBuild
@@ -289,23 +289,25 @@ class Themes:
                 return None
             return self._arranged(theme.arranged_by, self._store.list_memberships(theme_id))
 
-    def propose_arrangement(self, arranged_by: ArrangedBy | str, *, placings: Sequence[str] = ()) -> Arrangement:
+    def propose_arrangement(self, arranged_by: ArrangedBy | str, *, placings: Sequence[str] = ()) -> Proposal:
         """The whole collection as `add_theme` would arrange it, writing nothing. `placings` are `parse_placings`' lines."""
+        by = require_member(arranged_by, enum=ArrangedBy, field="arranged_by")
         with self._store.reading():
-            return self._arrange_everything(require_member(arranged_by, enum=ArrangedBy, field="arranged_by"), placings)[0]
+            held = self._library.held_work_ids()
+            return proposal(*self._arrange_everything(by, placings, held), held)
 
-    def _arrange_everything(self, by: ArrangedBy, placings: Sequence[str]) -> tuple[Arrangement, dict[str, str]]:
-        """Every work in circulation in this order, and the group Ask put each work it placed in."""
-        placed = parse_placings(placings)
+    def _arrange_everything(
+        self, by: ArrangedBy, placings: Sequence[str], held: Collection[str]
+    ) -> tuple[Arrangement, dict[str, str]]:
+        """Every work in circulation in this order, and the group Ask put each work it placed in. `held` is every work."""
+        facts = self._library.ordering_facts(self._library.accepted_work_ids())
+        placed = parse_placings(placings, held)
         if placed and by is ArrangedBy.YEAR:
             raise ServiceError(
                 "An order by year has no groups to place a work in. Leave placings out, or order by school or subject."
             )
-        facts = self._library.ordering_facts(self._library.accepted_work_ids())
         # A work archived since it was placed is only not there to place; an id nobody has was copied wrongly.
-        missing = [work_id for work_id in placed if work_id not in facts]
-        held = self._library.ordering_facts(missing) if missing else {}
-        if strangers := [work_id for work_id in missing if work_id not in held]:
+        if strangers := [work_id for work_id in placed if work_id not in held]:
             raise ServiceError(
                 f"The Library holds no work with the id {', '.join(strangers[:NAMED_AT_MOST])}"
                 f"{f' (and {more} more)' if (more := len(strangers) - NAMED_AT_MOST) > 0 else ''}. Copy ids exactly."
@@ -355,7 +357,7 @@ class Themes:
             )
             store_write(self._store.add_theme, theme)
             if by is not None:
-                arrangement, placed = self._arrange_everything(by, placings)
+                arrangement, placed = self._arrange_everything(by, placings, self._library.held_work_ids())
                 for position, work_id in enumerate(arrangement.order):
                     store_write(
                         self._store.add_membership,
@@ -457,7 +459,14 @@ class Themes:
         same, so the next start does not sweep it into the default either, and
         the log says which work and which theme.
 
-        **Once per work, ever**, and that is what the offer record is for: the
+        **A theme that holds the whole collection is offered every work named
+        here**, beside the one it was sent to: its Get said where the work is
+        wanted, not that an arrangement of everything should lack it. It takes
+        each it does not hold, but one a curator took out of it (`_take_out`), so
+        a work that was archived when the theme was made joins when it is
+        restored, and a start finds whatever an announcement lost.
+
+        **For the theme it was sent to, once per work, ever**, and that is what the offer record is for: the
         Library announces a restored work as accepted, exactly as it announces a
         new one, and startup offers every accepted work with no offer recorded.
         Without the record either would put back a work the curator took out of
@@ -476,60 +485,64 @@ class Themes:
         announcement of its master puts it on any wall hanging its theme, and
         failing that the next roll does (`FeedPublisher.roll_v2`).
         """
+        named_works = list(dict.fromkeys(work_ids))
         already = self._store.offered_work_ids()
-        unoffered = [work_id for work_id in dict.fromkeys(work_ids) if work_id not in already]
-        if not unoffered:
+        unoffered = [work_id for work_id in named_works if work_id not in already]
+        if not unoffered and not any(theme.holds_all for theme in self._store.list_themes()):
             return []
-        # **A theme that holds the whole collection is offered each work too**, beside
-        # the one it was sent to: its Get said where the work is wanted, not that
-        # an arrangement of everything should lack it.
-        #
         # Asked before the transaction, and once for every work: the facade is
-        # written as if remote, so it is one coarse question, never one per work
-        # and never with the store's lock held.
+        # written as if remote, so it is one coarse question, never one per work.
         destinations = self._library.destinations(unoffered)
-        joined: list[str] = []
-        joined_by_theme: Counter[str] = Counter()
-        vanished: list[tuple[str, str]] = []
         with self._store.transaction():
             offered_at = self._now()
-            default = self._store.get_default_theme()
-            offered = self._store.offered_work_ids()
-            whole = [theme for theme in self._store.list_themes() if theme.holds_all]
-            entered: dict[str, Theme] = {}
-            for work_id in unoffered:
-                if work_id in offered:
-                    continue
-                named = destinations[work_id]
-                target = default if named is None else self._store.get_theme(named)
-                if named is not None and target is None:
-                    vanished.append((work_id, named))
-                into = {theme.id: theme for theme in (target, *whole) if theme is not None}
-                for theme in self._join(work_id, into.values(), at=offered_at):
-                    joined.append(work_id)
-                    joined_by_theme[theme.name] += 1
-                    entered[theme.id] = theme
-                store_write(self._store.record_offer, work_id, offered_at)
-            self._write_orders(entered.values())
-        for name, count in joined_by_theme.items():
+            wanted = list(self._offered_first(unoffered, destinations, at=offered_at))
+            for theme in self._store.list_themes():
+                if theme.holds_all:
+                    wanted += [(theme, work_id) for work_id in self._lacked_by(theme, named_works)]
+            joined = [(theme, work_id) for theme, work_id in wanted if self._join(theme, work_id, at=offered_at)]
+            self._write_orders({theme.id: theme for theme, _ in joined}.values())
+        for name, count in Counter(theme.name for theme, _ in joined).items():
             log.info("Added %d newly accepted work(s) to theme %r.", count, name)
-        for work_id, theme_id in vanished:
-            # Said out loud, because the work is now in no theme at all, which is
-            # exactly what the curator would come looking for.
-            log.warning(
-                "Work %s was accepted from a Get that named theme %s, which has since been deleted. "
-                "It joins neither that theme nor the default; add it to one from Collection › Works.",
-                work_id,
-                theme_id,
-            )
-        return list(dict.fromkeys(joined))
+        return list(dict.fromkeys(work_id for _, work_id in joined))
 
-    def _join(self, work_id: str, themes: Iterable[Theme], *, at: datetime) -> Sequence[Theme]:
-        """Put the work at the end of each of these themes that does not hold it, and return those."""
-        joined = [theme for theme in themes if self._store.get_membership(theme.id, work_id) is None]
-        for theme in joined:
-            self._insert(theme_id=theme.id, artwork_id=work_id, position=None, at=at)
-        return joined
+    def _offered_first(
+        self, work_ids: Sequence[str], destinations: Mapping[str, str | None], *, at: datetime
+    ) -> Sequence[tuple[Theme, str]]:
+        """Record the offer of each work never offered before, and return the theme each was sent to, with the work."""
+        default = self._store.get_default_theme()
+        offered = self._store.offered_work_ids()
+        sent = []
+        for work_id in work_ids:
+            if work_id in offered:
+                continue
+            store_write(self._store.record_offer, work_id, at)
+            named = destinations[work_id]
+            theme = default if named is None else self._store.get_theme(named)
+            if theme is not None:
+                sent.append((theme, work_id))
+            elif named is not None:
+                # Said out loud, because the work may now be in no theme at all, which is
+                # exactly what the curator would come looking for.
+                log.warning(
+                    "Work %s was accepted from a Get that named theme %s, which has since been deleted. "
+                    "It joins neither that theme nor the default; add it to one from Collection › Works.",
+                    work_id,
+                    named,
+                )
+        return sent
+
+    def _lacked_by(self, theme: Theme, work_ids: Iterable[str]) -> Sequence[str]:
+        """Those of these works a theme that holds the whole collection should hold and does not."""
+        held = {membership.artwork_id for membership in self._store.list_memberships(theme.id)}
+        left_out = held | self._store.removed_work_ids(theme.id)
+        return [work_id for work_id in work_ids if work_id not in left_out]
+
+    def _join(self, theme: Theme, work_id: str, *, at: datetime) -> bool:
+        """Put the work at the end of this theme, unless it holds it; whether it joined."""
+        if self._store.get_membership(theme.id, work_id) is not None:
+            return False
+        self._insert(theme_id=theme.id, artwork_id=work_id, position=None, at=at)
+        return True
 
     def _write_orders(self, themes: Iterable[Theme]) -> None:
         for theme in themes:
@@ -537,9 +550,9 @@ class Themes:
                 self._write_order(theme.id, theme.arranged_by)
 
     def catch_up_offers(self) -> Sequence[str]:
-        """Offer every accepted work that was never offered the theme it was accepted into. Run at start.
+        """Offer every accepted work its themes: the one it was accepted into, if it never was, and each that holds everything.
 
-        For an announcement lost between the Library's commit and Programming's
+        Run at start, for an announcement lost between the Library's commit and Programming's
         handler. It goes through `offer_destinations`, so a work whose
         announcement was lost lands where a delivered one would. Every work the
         catalogue held before the default existed was recorded as offered when
@@ -902,7 +915,8 @@ class Themes:
 
         A work the theme does not hold is passed over: the selection was made
         by a filter, and the theme is what it is now. The order left behind is
-        not renumbered, as a single removal does not renumber it. Walls hanging
+        not renumbered, as a single removal does not renumber it, but in a theme
+        that keeps itself in order (`_take_out`). Walls hanging
         the theme lose what left, as `remove_from_theme` says.
         """
         removed: list[str] = []
@@ -1039,8 +1053,7 @@ class Themes:
         if not isinstance(by, Unset) and by is not None:
             by = require_member(by, enum=ArrangedBy, field="arranged_by")
         cover = cover_work_id or None if not isinstance(cover_work_id, Unset) else cover_work_id
-        # Asked before the transaction: the Library is never asked with the
-        # store's lock held.
+        # Asked before the transaction, which need not wait on it.
         archived = isinstance(cover, str) and self._is_archived(cover)
         # The row read inside the transaction that writes it back whole, so a
         # description, a name or the default's mark written meanwhile is kept.
@@ -1158,16 +1171,28 @@ class Themes:
 
         Its cover goes too when it was one of them. Every removal goes through
         here, inside the caller's act.
+
+        From a theme that holds the whole collection the removal is remembered, or
+        the work would join it again when next announced (`offer_destinations`). One
+        that keeps itself in order is put back in it: the works that left may have
+        been what a group stood by, or what made it a group. Nobody asked for that,
+        so a wall it cannot be published to never refuses the removal.
         """
+        removed_at = self._now()
         for artwork_id in artwork_ids:
             store_write(self._store.remove_membership, theme_id, artwork_id)
         theme = self._store.get_theme(theme_id)
+        if theme is not None and theme.holds_all:
+            for artwork_id in artwork_ids:
+                store_write(self._store.record_removal, theme_id, artwork_id, removed_at)
         if theme is not None and theme.cover_work_id in artwork_ids:
             store_write(self._store.update_theme, replace(theme, cover_work_id=None))
         walls = self.walls_hanging(theme_id)
         for wall in walls:
             self._feeds.withdraw_v2(wall.id, set(artwork_ids), cause="leaving its theme")
         self._feeds.left_theme(theme_id, artwork_ids)
+        if theme is not None and artwork_ids:
+            self._put_in_order(theme, own=True, cause="a work leaving it")
         return walls
 
     def _record_left(self, theme: Theme, artwork_ids: Sequence[str], walls: Sequence[Wall]) -> None:

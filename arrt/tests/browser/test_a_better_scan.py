@@ -17,7 +17,7 @@ pytest.importorskip(
 
 from pictures import a_jpeg, a_pictured_work, serve_pictures
 from playwright.sync_api import expect
-from work_page import a_better_scan, better_scans, serve_a_work
+from work_page import a_better_scan, ask_again, better_scans, serve_a_work
 
 SCANS = re.compile(r"/api/works/swans/better-scans$")
 A_PICTURE = re.compile(r"/api/works/swans/better-scans/\w+/picture")
@@ -57,6 +57,7 @@ def open_it(ui, swans):
         serve_a_work(ui, swans)
         serve_pictures(ui, [swans])
         museums = Museums(ui, before or better_scans(swans, state="not_looked"))
+        ui.page.clock.install()
         ui.open("#work/swans")
         expect(ui.page.get_by_role("heading", level=1)).to_contain_text("Swans")
         return museums
@@ -91,6 +92,7 @@ def test_looking_waits_with_words_and_then_shows_what_was_found(ui, open_it, swa
     assert museums.sent == [("better-scans", None)]
 
     museums.says = better_scans(swans, a_better_scan(), left_out=2, silent=["met"])
+    ask_again(ui)
     expect(status).to_have_text(
         "Found 1 bigger scan. Yours is 1,000 × 750 px. 2 bigger pictures left out, for showing something else or not opening. "
         "Metropolitan Museum of Art could not be asked."
@@ -142,6 +144,7 @@ def test_a_museums_scan_is_taken_on_one_press_and_followed_to_its_end(ui, open_i
     assert museums.sent == [(f"better-scans/{scan['key']}", {"compared": False})]
 
     museums.says = better_scans(swans, width=9000, height=6750, earlier=(1000, 750))
+    ask_again(ui)
     expect(part(ui).get_by_role("status")).to_have_text("Its new picture is here, 9,000 × 6,750 px.")
     expect(part(ui).get_by_role("button", name="Go back to the picture it had before, 1,000 × 750 px")).to_be_visible()
 
@@ -217,24 +220,56 @@ def test_a_poll_with_nothing_new_leaves_the_keyboard_where_it_is(ui, open_it, sw
     take = part(ui).get_by_role("button", name=re.compile("^Take the scan"))
     take.focus()
     take.evaluate("(node) => (window.stoodOn = node)")
-    with ui.page.expect_response(SCANS):
-        pass
-    with ui.page.expect_response(SCANS):
-        pass
+    for _ in range(2):
+        with ui.page.expect_response(SCANS):
+            ask_again(ui)
 
     expect(take).to_be_focused()
     assert ui.page.evaluate("() => window.stoodOn.isConnected"), "the same button, and not another in its place"
     assert museums.sent == []
 
 
-def test_going_back_puts_the_earlier_picture_on_the_page(ui, services, service, shown, settings, decodable_jpeg):
+def test_a_picture_that_arrives_leaves_somebody_writing_where_they_were(ui, open_it, swans):
+    """The page is drawn again around the new picture, and the note is what they are in the middle of."""
+    museums = open_it(better_scans(swans, a_better_scan(progress="coming")))
+    note = ui.page.get_by_role("textbox", name="Your note on Swans")
+    note.press_sequentially("I kept this for the light")
+    for _ in range(len("the light")):
+        note.press("ArrowLeft")
+
+    museums.says = better_scans(swans, width=9000, height=6750, earlier=(1000, 750))
+    ask_again(ui)
+    expect(part(ui).get_by_role("status")).to_have_text("Its new picture is here, 9,000 × 6,750 px.")
+    expect(note).to_be_focused()
+    ui.page.keyboard.type("all ")
+
+    expect(note).to_have_value("I kept this for all the light")
+
+
+def test_a_search_the_server_has_lost_is_not_said_to_have_found_nothing(ui, open_it, swans):
+    museums = open_it(better_scans(swans, state="looking"))
+    expect(part(ui).get_by_role("status")).to_have_text("Asking the museums for a bigger scan…")
+
+    museums.says = better_scans(swans, state="not_looked")
+    ask_again(ui)
+
+    expect(part(ui).get_by_role("status")).to_have_text(
+        "The search was lost, as happens when Arrt restarts. Look again to ask the museums."
+    )
+
+
+@pytest.mark.parametrize("newer_size", [(3200, 2400), (1600, 1200)], ids=["bigger", "of the same size"])
+def test_going_back_puts_the_earlier_picture_on_the_page(
+    ui, services, service, shown, settings, decodable_jpeg, newer_size
+):  # fmt: skip
     """A real server: the page's picture is another one at the same address, which a browser may keep."""
+    width, height = newer_size
     work = shown(title="Swans", width=1600, height=1200)
     held = service.get_original(work.id)
     newer = f"raw/{work.id}-newer.jpg"
-    decodable_jpeg(settings.art_root / newer, width=3200, height=2400, color=(20, 160, 60))
+    decodable_jpeg(settings.art_root / newer, width=width, height=height, color=(20, 160, 60))
     service.record_original(
-        artwork_id=work.id, source_id=held.source_id, path=newer, width=3200, height=2400,
+        artwork_id=work.id, source_id=held.source_id, path=newer, width=width, height=height,
         byte_size=(settings.art_root / newer).stat().st_size, content_hash="newer", fetch_status=held.fetch_status,
         keep_replaced=True,
     )  # fmt: skip
@@ -259,5 +294,7 @@ def test_going_back_puts_the_earlier_picture_on_the_page(ui, services, service, 
 
     expect(part(ui).get_by_role("status")).to_contain_text("The picture it had before is back, 1,600 × 1,200 px.")
     is_drawn(green=False)
-    expect(part(ui).get_by_role("button", name="Go back to the picture it had before, 3,200 × 2,400 px")).to_be_visible()
-    assert service.get_original(work.id).width == 1600
+    expect(
+        part(ui).get_by_role("button", name=f"Go back to the picture it had before, {width:,} × {height:,} px")
+    ).to_be_visible()
+    assert service.get_original(work.id).content_hash == held.content_hash

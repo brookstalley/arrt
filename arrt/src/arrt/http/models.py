@@ -731,9 +731,9 @@ class BetterScanOut(BaseModel):
     url: str
     title: str
     artist: str | None
-    #: The scan's own size in pixels, as its source reported it.
-    width: int | None
-    height: int | None
+    #: The size it would be held at, which can be less than its source has.
+    width: int
+    height: int
     #: Whether it shows the picture the work holds; null when Arrt could not tell.
     same_picture: bool | None
     #: Whether taking it is refused until the curator has compared the two.
@@ -764,6 +764,8 @@ class BetterScansOut(BaseModel):
     #: The size of the picture held now; null for a work with none.
     width: int | None
     height: int | None
+    #: Which picture that is, as `OriginalOut` names it: two can be of one size.
+    content_hash: str | None
     #: Best first. Empty with `looked` is that nothing bigger was found.
     scans: list[BetterScanOut]
     #: How many bigger pictures were left out, for showing something else or having no preview.

@@ -7,6 +7,7 @@ Library's announcements reach the theme and the wall: a test of the rule alone
 
 import json
 from dataclasses import replace
+from itertools import pairwise
 
 import httpx
 import pytest
@@ -15,7 +16,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from arrt.library.movements import _SAYS_NOTHING
 from arrt.library.services.catalogue import FacetClaim
-from arrt.persistence.records import ArrangedBy, FacetDerivation, RecordFacts, VocabularyKind
+from arrt.persistence.records import ArrangedBy, ArtworkStatus, FacetDerivation, RecordFacts, VocabularyKind
 from arrt.programming.manifest.v2 import read_published
 from arrt.services.errors import ServiceError
 
@@ -80,8 +81,8 @@ class TestMakingOne:
         assert display.list_themes() == []
         theme = display.add_theme(name="By school", arranged_by="school", placings=placings)
 
-        assert list(proposed.order) == order(display, theme) == [b, a, c]
-        assert display.arrangement_of(theme.id) == proposed
+        assert list(proposed.arrangement.order) == order(display, theme) == [b, a, c]
+        assert display.arrangement_of(theme.id) == proposed.arrangement
 
     def test_a_placing_is_the_theme_s_and_never_the_work_s(self, display, service, made):
         work = made("C", "1965")
@@ -89,7 +90,7 @@ class TestMakingOne:
         display.add_theme(name="By school", arranged_by="school", placings=[f"Pop art: {work}"])
 
         assert [facet.value for facet in service.facets_for(work)] == []
-        assert display.propose_arrangement("school").unplaced == (work,)
+        assert display.propose_arrangement("school").arrangement.unplaced == (work,)
 
     def test_a_work_archived_since_it_was_placed_is_only_left_out(self, display, service, made):
         kept, gone = made("A", "1900"), made("B", "1901")
@@ -97,6 +98,19 @@ class TestMakingOne:
 
         theme = display.add_theme(name="Themes", arranged_by="subject", placings=[f"Night: {kept}, {gone}"])
 
+        assert order(display, theme) == [kept]
+
+    def test_a_work_archived_since_it_was_named_can_be_placed_by_its_short_name(self, display, service, made):
+        """The name was given while the work was in the collection, so nobody copied it wrongly."""
+        kept, gone = made("A", "1900"), made("B", "1901")
+        short = display.propose_arrangement("subject").refs
+        service.archive_artwork(gone)
+
+        proposed = display.propose_arrangement("subject", placings=[f"Night: {short[kept]}, {short[gone]}"])
+
+        assert proposed.arrangement.order == (kept,)
+        assert proposed.placings == (f"Night: {kept}, {gone}",)
+        theme = display.add_theme(name="Themes", arranged_by="subject", placings=[f"Night: {short[kept]}, {short[gone]}"])
         assert order(display, theme) == [kept]
 
     @pytest.mark.parametrize(
@@ -140,6 +154,56 @@ class TestKeepingItself:
         service.restore_artwork(second)
 
         assert order(display, theme) == [first]
+        assert display.catch_up_offers() == [], "nor at the next start"
+
+    @pytest.mark.parametrize("told", [True, False], ids=["as it is restored", "at the next start"])
+    def test_a_work_archived_when_it_was_made_joins_when_it_is_back(self, display, services, service, store, made, told):
+        first, gone = made("First", "1900"), made("Gone", "1800")
+        service.archive_artwork(gone)
+        theme = display.add_theme(name="Through time", arranged_by="year")
+        assert order(display, theme) == [first]
+
+        if told:
+            service.restore_artwork(gone)
+        else:
+            with store.transaction():
+                store.update_artwork(replace(store.get_artwork(gone), status=ArtworkStatus.ACCEPTED))
+            services.reconcile()
+
+        assert order(display, theme) == [gone, first]
+
+    def test_a_theme_works_were_taken_out_of_can_still_be_deleted(self, display, made):
+        first = made("First", "1900")
+        theme = display.add_theme(name="Through time", arranged_by="year")
+        display.remove_from_theme(theme_id=theme.id, artwork_id=first)
+
+        display.delete_theme(theme.id)
+
+        assert display.list_themes() == []
+
+    def test_works_that_leave_can_move_the_group_they_left(self, display, made):
+        """A school stands by its middle year, and these two were what put this one first."""
+        gone = [made("A", "1870", "Impressionism"), made("B", "1875", "Impressionism")]
+        late, other = made("C", "1900", "Impressionism"), made("D", "1880", "Realism")
+        theme = display.add_theme(name="By school", arranged_by="school")
+        assert order(display, theme) == [*gone, late, other]
+
+        display.remove_works_from_theme(theme_id=theme.id, artwork_ids=gone)
+
+        assert order(display, theme) == [other, late] == list(display.arrangement_of(theme.id).order)
+
+    def test_a_subject_left_with_one_work_is_no_group(self, display, service, made):
+        early, late, other = made("A", "1800"), made("B", "1810"), made("C", "1900")
+        for work, subject in ((early, "Night"), (late, "Night"), (other, "Sea"), (made("D", "1901"), "Sea")):
+            service.record_facet(
+                artwork_id=work, kind=VocabularyKind.SUBJECT, value=subject, derivation=FacetDerivation.SOURCED, source_note="W"
+            )
+        theme = display.add_theme(name="Themes", arranged_by="subject")
+        assert order(display, theme)[:2] == [early, late]
+
+        display.remove_from_theme(theme_id=theme.id, artwork_id=early)
+
+        assert order(display, theme)[-1] == late
 
     def test_a_date_that_arrives_later_moves_the_work(self, display, service, made):
         undated, dated = made("A", None), made("B", "1900")
@@ -185,7 +249,7 @@ class TestKeepingItself:
         """`library/movements.py` keeps the list: two works in one of these have nothing in common worth saying."""
         work = made("A", "1912", NAMES_SAYING_NOTHING[0])
 
-        assert display.propose_arrangement("school").unplaced == (work,)
+        assert display.propose_arrangement("school").arrangement.unplaced == (work,)
 
     def test_a_theme_in_a_curator_s_order_is_never_touched(self, display, service, made):
         late, early = made("Late", "1950"), made("Early", "1890")
@@ -315,6 +379,30 @@ class TestOnAWall:
 
         assert slots(wall_id)[:3] == [a, undated, b]
 
+    def test_a_work_that_leaves_by_the_wall_leaves_the_rest_in_order_on_it(self, display, made, wall_id, slots):
+        gone, late = made("A", "1870", "Impressionism"), made("C", "1900", "Impressionism")
+        second, third = made("D", "1880", "Realism"), made("E", "1890", "Romanticism")
+        theme = display.add_theme(name="By school", arranged_by="school")
+        display.activate_theme(theme.id, wall_id=wall_id)
+        assert slots(wall_id)[:4] == [gone, late, second, third]
+
+        display.leave_theme(gone, wall_id=wall_id)
+
+        assert order(display, theme) == [second, third, late]
+        playing = slots(wall_id)
+        follows = {second: third, third: late, late: second}
+        assert all(follows[before] == after for before, after in pairwise(playing))
+
+    def test_a_work_restored_is_on_the_wall_at_once(self, display, service, made, wall_id, slots):
+        first, gone = made("First", "1900"), made("Gone", "1800")
+        service.archive_artwork(gone)
+        theme = display.add_theme(name="Through time", arranged_by="year")
+        display.activate_theme(theme.id, wall_id=wall_id)
+
+        service.restore_artwork(gone)
+
+        assert set(slots(wall_id)) == {first, gone}
+
     def test_a_wall_set_to_shuffle_again_is_not_dealt_anew_by_a_new_order(self, display, service, made, wall_id, wall_settings):
         undated = made("C", None)
         for year in range(1900, 1906):
@@ -360,7 +448,7 @@ class TestForAnAgent:
         second, _ = await call(server_url, action="propose", arranged_by="school", placings=by_ref, name="Schools")
         assert second["to_place"] == []
         # Given back by their whole ids, which is what makes the theme over HTTP.
-        held = {work_id[:8]: work_id for work_id in display.propose_arrangement("school").order}
+        held = {work_id[:8]: work_id for work_id in display.propose_arrangement("school").arrangement.order}
         placings = [f"Pop art: {', '.join(held[each] for each in left)}"]
         assert second["proposal"]["placings"] == placings
         assert second["proposal"]["name"] == "Schools"

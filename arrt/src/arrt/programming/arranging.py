@@ -43,6 +43,11 @@ IN_WORDS: Final[Mapping[ArrangedBy, str]] = {
 #: names are a model's words, shown wherever the theme is.
 GROUP_NAME_CHARS: Final[int] = 60
 
+#: The fewest characters of an id that stand for it in placings. An id has 36, and a model
+#: copies one for every work it places: a slip in a long call costs the whole of it. By
+#: eight, placing 64 works is a call of some 540 tokens (measured 2026-12-29).
+REF_CHARS: Final[int] = 8
+
 
 @dataclass(frozen=True, slots=True)
 class Group:
@@ -79,6 +84,53 @@ class Arrangement:
         return tuple(work_id for group in self.groups if group.name is None for work_id in group.work_ids)
 
 
+@dataclass(frozen=True, slots=True)
+class Proposal:
+    """An arrangement nobody has made yet, with what it takes to place more works in it and to make it."""
+
+    arrangement: Arrangement
+    #: The placings it was worked out from, as `parse_placings` reads them, each work by its whole id.
+    placings: tuple[str, ...]
+    #: The works still to be placed. For a school, those with none recorded. For a subject
+    #: every work not placed yet, whatever its record would put it in: the recorded ones
+    #: are too particular to be a show's themes.
+    to_place: tuple[str, ...]
+    #: The start of each work's id, which placings may use in place of the whole.
+    refs: Mapping[str, str]
+
+
+def proposal(arrangement: Arrangement, placed: Mapping[str, str], among: Collection[str]) -> Proposal:
+    """What to answer somebody who asked how the collection would stand.
+
+    `placed` is what it was arranged with, and `among` every work there is, for `refs`.
+    """
+    return Proposal(
+        arrangement=arrangement,
+        placings=tuple(
+            f"{group}: {', '.join(work_id for work_id, name in placed.items() if name == group)}"
+            for group in dict.fromkeys(placed.values())
+        ),
+        to_place=(
+            tuple(work_id for work_id in arrangement.order if work_id not in placed)
+            if arrangement.arranged_by is ArrangedBy.SUBJECT
+            else arrangement.unplaced
+        ),
+        refs=refs(arrangement.order, among),
+    )
+
+
+def refs(work_ids: Collection[str], among: Collection[str]) -> dict[str, str]:
+    """The opening characters of each id that tell it from the rest of `among`, as many for every one.
+
+    `among` is what `parse_placings` will read them against: every work held, archived
+    ones too, since a work can be archived between being named and being placed.
+    """
+    length = REF_CHARS
+    while len({work_id[:length] for work_id in among}) < len(set(among)):
+        length += 1
+    return {work_id: work_id[:length] for work_id in work_ids}
+
+
 def arranged(facts: Mapping[str, OrderingFacts], by: ArrangedBy, placed: Mapping[str, str]) -> Arrangement:
     """The works `facts` describes, in order. `placed` is the group Ask put each work in, for the ones it placed."""
     grouped = dict.fromkeys(facts) if by is ArrangedBy.YEAR else _groups_of(facts, by, placed)
@@ -101,8 +153,12 @@ def arranged(facts: Mapping[str, OrderingFacts], by: ArrangedBy, placed: Mapping
     )
 
 
-def parse_placings(placings: Sequence[str]) -> dict[str, str]:
+def parse_placings(placings: Sequence[str], among: Collection[str]) -> dict[str, str]:
     """Which group each work is placed in, from lines like `Night: <artwork_id>, <artwork_id>`.
+
+    A work may be named by the start of its id (`refs`), which is read as the one of
+    `among` it begins and refused if it begins several. A name that is none of them is
+    kept as it was written, for the caller to say what it is.
 
     One line a group, because the caller is a model and an id written once is an id
     copied wrongly once at most. A work named in two groups is refused by name: either
@@ -118,13 +174,21 @@ def parse_placings(placings: Sequence[str]) -> dict[str, str]:
             raise ServiceError(
                 f"A group's name has at most {GROUP_NAME_CHARS} characters, and {group[:GROUP_NAME_CHARS]!r}… has more."
             )
-        for work_id in (each.strip() for each in ids.split(",")):
-            if not work_id:
-                continue
+        for work_id in (_whole(each.strip(), among) for each in ids.split(",") if each.strip()):
             if search_fold(placed.get(work_id, group)) != search_fold(group):
                 raise ServiceError(f"Work {work_id} is placed in both {placed[work_id]!r} and {group!r}. Place it in one.")
             placed[work_id] = group
     return placed
+
+
+def _whole(name: str, among: Collection[str]) -> str:
+    """The id of the work this names."""
+    if name in among or len(name) < REF_CHARS:
+        return name
+    meant = [work_id for work_id in among if work_id.startswith(name)]
+    if len(meant) > 1:
+        raise ServiceError(f"{name} is the start of {len(meant)} works' ids. Give more of the one you mean.")
+    return meant[0] if meant else name
 
 
 def _groups_of(facts: Mapping[str, OrderingFacts], by: ArrangedBy, placed: Mapping[str, str]) -> dict[str, str | None]:

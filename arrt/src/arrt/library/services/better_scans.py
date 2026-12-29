@@ -62,7 +62,7 @@ from arrt.library.services.quality import PRESENTATION_MASTER_LONG_EDGE_PX
 from arrt.library.services.registry_works import RegistryWorkService
 from arrt.logs import look_context
 from arrt.persistence.discovery_records import likeness_rank
-from arrt.persistence.records import ArtworkStatus, FetchStatus, Original, ReplacedOriginal, RightsStatus, SourceClass
+from arrt.persistence.records import Artwork, ArtworkStatus, FetchStatus, Original, ReplacedOriginal, RightsStatus, SourceClass
 from arrt.services.errors import NotFound, ServiceError
 
 log = logging.getLogger(__name__)
@@ -235,7 +235,7 @@ class BetterScanService:
         for says why, and does not stop the others.
         """
         wanted = _named(artwork_ids)
-        askable = [artwork_id for artwork_id in wanted if self._cannot(artwork_id) is None]
+        askable = [artwork_id for artwork_id in wanted if self._cannot(*self._as_held(artwork_id)) is None]
         with self._lock:
             for artwork_id in askable:
                 known = self._searches.get(artwork_id)
@@ -261,8 +261,7 @@ class BetterScanService:
 
     def of(self, artwork_id: str) -> BetterScans:
         """What is known of better scans of this work now: read as often as a page polls, and asks nothing of anybody."""
-        artwork = self._catalogue.get_artwork(artwork_id).artwork
-        held = self._catalogue.get_original(artwork_id)
+        artwork, held = self._as_held(artwork_id)
         before = self._catalogue.replaced_original(artwork_id)
         blank = BetterScans(
             artwork_id=artwork_id,
@@ -271,7 +270,7 @@ class BetterScanService:
             held=held,
             before=before if before is not None and self._on_disk(before.relative_path) else None,
         )
-        cannot = self._cannot(artwork_id)
+        cannot = self._cannot(artwork, held)
         if cannot is not None:
             return replace(blank, state=SearchState.CANNOT, note=cannot)
         with self._lock:
@@ -521,16 +520,19 @@ class BetterScanService:
             gave_up = state.phase is AcquisitionPhase.GAVE_UP
             return replace(scan, progress=ScanProgress.FAILED if gave_up else ScanProgress.COMING, detail=state.detail)
         source = next((each for each in self._catalogue.list_sources(search.artwork_id) if each.id == taken.source_id), None)
-        came = source is not None and source.last_fetched_at is not None and source.last_fetched_at >= taken.at
-        # It came, the queue owes the work nothing, and the image held is still smaller: it was refused.
-        return replace(scan, progress=ScanProgress.NOT_BETTER) if came else scan
+        if source is None or source.last_fetched_at is None or source.last_fetched_at < taken.at:
+            return scan
+        # The queue owes the work nothing and the image held is still smaller: what came was refused, or nothing did.
+        failed = source.last_fetch_status is FetchStatus.FAILED
+        return replace(scan, progress=ScanProgress.FAILED if failed else ScanProgress.NOT_BETTER)
 
-    def _cannot(self, artwork_id: str) -> str | None:
+    def _as_held(self, artwork_id: str) -> tuple[Artwork, Original | None]:
+        return self._catalogue.get_artwork(artwork_id).artwork, self._catalogue.get_original(artwork_id)
+
+    def _cannot(self, artwork: Artwork, held: Original | None) -> str | None:
         """Why no better scan of this work can be looked for, or `None` when one can."""
-        artwork = self._catalogue.get_artwork(artwork_id).artwork
         if artwork.status is not ArtworkStatus.ACCEPTED:
             return "Archived. Restore to look for a better scan."
-        held = self._catalogue.get_original(artwork_id)
         if held is None or not self._on_disk(held.relative_path):
             return "No picture here yet to compare a better one with."
         if artwork.wikidata_qid is None:

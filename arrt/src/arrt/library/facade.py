@@ -175,6 +175,10 @@ class LibraryFacade:
         """
         return self._catalogue.accepted_work_ids()
 
+    def held_work_ids(self) -> frozenset[str]:
+        """Every work the Library holds, archived ones included."""
+        return self._catalogue.matching_ids()
+
     def destinations(self, work_ids: Iterable[str]) -> dict[str, str | None]:
         """Where each accepted work was sent: a theme id, or None for the default theme.
 

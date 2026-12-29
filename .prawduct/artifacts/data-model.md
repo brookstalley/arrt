@@ -18,7 +18,7 @@ last_validated: null
 >   StoredSetting.
 > - **Programming:** Theme (a theme is what *playlist* named in the re-architecture,
 >   and the contract's one `playlist` field keeps that name), ThemeMembership,
->   ThemeAssignment, DefaultThemeOffer, WorkExclusion, AskedWork, Wall, Client,
+>   ThemeAssignment, DefaultThemeOffer, ThemeRemoval, WorkExclusion, AskedWork, Wall, Client,
 >   Display, LabelOutput, Reported screen, Showing and Scene (`scenes`, `scene_pins`).
 > - **Player:** TvBinding, which is Arrt Player's and not in this repository's code
 >   (its section below stays as the record of what the per-device norm keeps out).
@@ -792,14 +792,14 @@ prepared. So the table holds only the works still owing something:
 | `failures` | integer | required, default 0, ≥ 0 | Attempts that failed in a row since the last success or Retry, **under the retry rule of the last one** (since wave 2b, 2026-11-20): a failure under a different rule than the one before starts it again at 1 (`AcquisitionQueue._record_failure`). The retry schedule and "gave up" (four) are read from it (Q32, Q34). No migration: a row an older release wrote reads by the `outcome` it carries, and one already given up by a count that other rules raised stays given up until a Retry, since nothing recorded tells it apart. Failures that alternate between could-not-be-asked and a scheduled failure are never given up: each scheduled one is retried after an hour. |
 | `next_try_at` | datetime | nullable | When the work may next be tried (Q32). Null means now, or never once the queue has given up; `failures` says which. |
 | `detail` | string | nullable | Why the last attempt failed, in the words acquisition or preparation gave (Q33). |
-| `source_id` | UUID | FK → Source, nullable | The source the next fetch must use, when a Retry named one (Q35). Cleared once a fetch from it has been made. |
+| `source_id` | UUID | FK → Source, nullable | The source the next fetch must use, when a Retry named one (Q35). Cleared once a fetch from it has been made. *(Since 2026-12-29)* a Retry that names none keeps it, for a work that holds an image: that fetch is what is being retried. **The image held is prepared before the fetch**, since naming a source replaces a row that may have owed that; and a start that finds the work owing a preparation makes this row due again, whatever it was waiting for, or a source that never answers would keep the work off every wall. Where the held image's own file is gone, a start puts the fetch of that in this row's place. |
 | `outcome` | enum | nullable | *Added in wave 2b (2026-11-20, Chunk 32), as are the three below; each widened onto an older file, shape generation unchanged.* The last failed fetch's `FetchOutcome`. With `plugin`, it decides when the work is tried again (`RETRY_RULES`, `arrt/src/arrt/library/acquisition/queue.py`: `unasked` on the queue's next pass and never given up; `faulted` once Arrt next loads its plugins; `none_held` and `link_gone` settled until the work's Wikidata item changes; `failed` on the 1 h, 1 d, 3 d schedule, then given up) and the group Activity › Queue lists it under. Null on a row from before, tried on the schedule as before. |
 | `plugin` | string | nullable | Which plugin said `outcome`. |
 | `settled_qid` | string | nullable | The work's Wikidata item when an answer settled it (`none_held`, `link_gone`): the settled rule reads it against the work's item now. |
 | `failed_at` | datetime | nullable | When the last failure was recorded, the give-up included; cleared by a Retry; the row goes with a success. Null on a row written before the column, which the health model reads as "not recorded" and never guesses (`failed_fetches.age_unknown`). |
 | `failure_kind` | enum | nullable | *Widened onto an older file, shape generation unchanged.* What kind of failure the last one was (`FailureKind`, `arrt/src/arrt/persistence/records.py`: the source could not be reached, refused, had nothing there or failed (HTTP 4xx, 404/410, 5xx), the image was too large, empty or unreadable, its address was refused, it redirected in a way the transport does not follow, the bytes could not be written to this server's own folder, its tiles failed or timed out, no fetch path or source or primary, preparation failed, or something unexpected). A direct fetch's kind is named only by a match on what was raised and where (`direct.py`): a failure no rule names, a fault of this server's own code or wiring among them, is `unexpected`, never `unreachable`). Set only when `outcome` is null or `failed`, the failures the schedule retries: a classified outcome is its own group already. Activity › Queue groups such failures by kind and `plugin` (`KIND_CAUSES`, `queue.py`), so works whose words differ only in an address or a size are one cause. It never decides when a work is tried again; `outcome` does. Null on a row from before the column, or one a later release wrote a kind into that this one does not know: grouped by its words, as before. A release older than the column, run after a rollback, leaves the value of a failure it rewrites as it was, since its upsert names the columns it knows; the value is read only for grouping. |
 
-| `better_only` | boolean | required, default false | *Widened onto an older file, shape generation unchanged (2026-12-29).* The fetch `source_id` names was asked for as a better scan of the image held: it replaces that image only if it is whole and longer on its long edge (constraint 16). Set only with `source_id`, and cleared with it, so it holds over a failed try and a restart. |
+| `better_only` | boolean | required, default false | *Widened onto an older file, shape generation unchanged (2026-12-29).* The fetch `source_id` names was asked for as a better scan of the image held: it replaces that image only if it is whole and longer on its long edge (constraint 16). Set only with `source_id`, and cleared with it, so it holds over a failed try, a restart and a Retry that names no source. |
 
 > **What counts as a failure.** A fetch that records one (`Source.last_fetch_status
 > = failed`), a refusal about the work itself (no source, or several and none
@@ -918,13 +918,13 @@ naming and grouping concept, not an accounts concept.
 | `is_hidden` | boolean | not null, default false; set at creation, never changed | A **selection**: works the curator hung on one wall by choosing them (`DisplayService.hang_selection`). Left off the Themes index and every theme picker (`survey_themes`, `theme_counts`); a wall hanging one reads as *a selection*. Its name is made up (`Selection for <wall> (<id head>)`) because names are unique. *Built 2026-10-07, `build-plan-walls-work-and-trust.md` Chunk 04.* |
 | `cover_work_id` | UUID | nullable | The work that stands for the theme. Must be in the theme and not archived when set; cleared when that work leaves the theme or is archived (restoring it does not bring the cover back). |
 | `arranged_by` | enum? | `year` \| `school` \| `subject` | *(2026-12-29.)* What the theme **keeps itself in order by**. Null ⇒ by hand, the order the curator gave it. |
-| `holds_all` | boolean | not null, default false | *(2026-12-29.)* Whether every work accepted from now on joins it, beside the theme the work is sent to. Set where a theme is made with an order, which holds the whole collection; cleared by choosing *By hand*. |
+| `holds_all` | boolean | not null, default false | *(2026-12-29.)* Whether every work in circulation belongs in it, beside the theme the work was sent to: each joins as it is accepted or restored, and at a start, unless a curator took it out (**ThemeRemoval**). Set where a theme is made with an order, which holds the whole collection; cleared by choosing *By hand*. |
 
 > **A theme that keeps itself in order** *(the owner, 2026-12-29: an arranged show
 > "keeps itself up to date")*. Its positions are derived from the Library's facts
 > (`programming/arranging.py`, the one rule for what is proposed, made and kept) and
-> are written again whenever a fact of one of its works changes, a work joins, or the
-> server starts; nobody moves a work in it by hand, and a request to is refused in
+> are written again whenever a fact of one of its works changes, a work joins or
+> leaves, or the server starts; nobody moves a work in it by hand, and a request to is refused in
 > words that say how to end the arrangement. Works stand in groups, one group for an
 > order by year; groups follow one another by the middle year of their works; a
 > group's works stand by year, then title. What is unknown goes last: a work with no
@@ -1041,6 +1041,26 @@ restore or restart.
 > for every work already in the catalogue, because those works predate the
 > default and were placed by hand. The guard is what the file holds, as for every
 > migration here: works present and no offers at all.
+
+### ThemeRemoval
+
+> **Programming-owned** (table `theme_removals`, added 2026-12-29). `artwork_id` is
+> an opaque work id with no foreign key (seam rule 3).
+
+A work a curator took out of a theme that holds the whole collection
+(`Theme.holds_all`), by any of the three ways a work leaves one. Such a theme takes in
+whatever it lacks each time a work is announced and at every start, so without this
+record it would take that work back. **DefaultThemeOffer** cannot answer for it: that
+row says a work was offered once, ever, and a work archived when the theme was made was
+offered long before and never held.
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `theme_id` | UUID | PK, FK → Theme, deleted with it | The theme it was taken out of. |
+| `artwork_id` | UUID | PK; not a foreign key | The work. |
+| `removed_at` | datetime | required | When it last was. |
+
+A work put back by hand is a member, which is asked first, so its row is left.
 
 ### WorkExclusion
 

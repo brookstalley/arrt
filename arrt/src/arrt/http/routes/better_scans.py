@@ -73,6 +73,7 @@ def better_scans_out(known: BetterScans) -> BetterScansOut:
         note=known.note,
         width=None if held is None else held.width,
         height=None if held is None else held.height,
+        content_hash=None if held is None else held.content_hash,
         scans=[_scan(scan) for scan in known.scans],
         left_out=known.left_out,
         silent=list(known.silent),

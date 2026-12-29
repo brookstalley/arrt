@@ -443,6 +443,7 @@ between planes.
 > | `acquisition.queue_unexpected` | ERROR | an error nothing anticipated, from one work's attempt, with its traceback; it counts as that work's failure |
 > | `acquisition.queue_error` | ERROR | a whole pass, or the wait for the next work, raised, with its traceback; the queue pauses and the loop continues |
 > | `acquisition.queue_retry` | INFO | a curator or an agent asked for a work again |
+> | `acquisition.queue_held_unprepared` | WARNING | the image a work holds could not be prepared before another was fetched from a source somebody named; the fetch goes on, and may be what puts it right |
 > | `acquisition.queue_wedged` | WARNING | shutdown asked the worker to stop and a fetch was still running after five seconds |
 > | `acquisition.missing_files_queued` | INFO | at start, how many accepted works were queued because a file their rows name is not on disk: `originals` (fetched again from the Original's source) and `masters` (made again). Expect zero, and every work after a restore without the image tree; a work the queue already held is not counted |
 > | `acquisition.tile_cache_swept` | INFO | at start and after each pass, what the sweep of `tile-cache/` kept and removed: `kept`, `kept_bytes`, `removed`, `removed_bytes`, and `unremovable`, the entries it could not remove. Kept is the tiles of fetches the queue will retry on its own and of partial images, each changed within the week (`operational-spec.md` § Routine Operations, Add disk headroom) |

@@ -588,7 +588,10 @@ class AcquisitionQueue:
         Naming a source makes the next attempt fetch from it, even for a work
         that already holds an image: that is how a curator asks for a different
         or a complete scan. Without one, the next attempt finishes what is owed
-        — a fetch for a work with no image, a preparation for one with.
+        — a fetch for a work with no image, a preparation for one with, and for
+        one whose standing row still owes a fetch from a named source, that fetch
+        as it was asked for: a Retry in Activity names none, and would otherwise
+        drop the scan it was pressed for.
 
         `better_only` asks for the named source's image as a better scan: it
         replaces the one held only if it comes back whole and bigger, and is
@@ -613,6 +616,10 @@ class AcquisitionQueue:
         with self._state_lock:
             if self._fetching is not None and self._fetching[0] == artwork_id:
                 raise ServiceError(f"{named} is being fetched now; there is nothing to retry yet.")
+            if source_id is None and self._store.get_original(artwork_id) is not None:
+                standing = self._store.get_queued_acquisition(artwork_id)
+                if standing is not None and standing.source_id in sources:
+                    source_id, better_only = standing.source_id, standing.better_only
             self._store.set_queued_acquisition(
                 QueuedAcquisition(artwork_id=artwork_id, source_id=source_id, better_only=better_only)
             )
@@ -677,6 +684,28 @@ class AcquisitionQueue:
         )
         return RetryAllResult(cause=cause, retried=retried, refused=refused)
 
+    def _owe_preparation(self, artwork_id: str, *, original_gone: bool = False) -> bool:
+        """Have a work that holds an image prepared on the next pass. Whether its row changed; under the state lock.
+
+        A row is left as it is, so nothing here resets a failure count, but for one
+        that owes a fetch from a named source. That one may wait days or have given
+        up, with the work off every wall meanwhile, so it is made due: the attempt
+        prepares the image held, and then asks for the one it names again. With
+        `original_gone` there is no image held, and the source named is not the one
+        that image came from, so the row is for that instead.
+        """
+        standing = self._store.get_queued_acquisition(artwork_id)
+        if standing is None or (original_gone and standing.source_id is not None):
+            owed = QueuedAcquisition(artwork_id=artwork_id)
+        elif standing.source_id is not None:
+            owed = QueuedAcquisition(artwork_id=artwork_id, source_id=standing.source_id, better_only=standing.better_only)
+        else:
+            return False
+        if owed == standing:
+            return False
+        self._store.set_queued_acquisition(owed)
+        return True
+
     def owe_presentation_masters(self) -> int:
         """Queue a preparation for every accepted work with no master made from its Original. Returns how many.
 
@@ -687,15 +716,12 @@ class AcquisitionQueue:
         with one gets its master and nothing else; no mat is chosen and nothing
         is spent. A recorded master whose file is gone is not found here, since
         no query sees a file's absence: `owe_missing_files` looks at the disk for
-        it. A work the queue already holds a row for is left as it is, so this
-        never resets a failure count.
+        it. A work the queue already holds a row for is left to it (`_owe_preparation`).
         """
         queued = 0
         with self._state_lock:
             for artwork_id in self._store.works_owing_a_presentation_master(MASTER_RULE):
-                if self._store.get_queued_acquisition(artwork_id) is None:
-                    self._store.set_queued_acquisition(QueuedAcquisition(artwork_id=artwork_id))
-                    queued += 1
+                queued += self._owe_preparation(artwork_id)
         log.info(
             "%d works queued to have a presentation master made",
             queued,
@@ -713,14 +739,12 @@ class AcquisitionQueue:
         from the master it finds, and a work with a mat it may keep has nothing
         else done and nothing spent; one with none was queued for its mat by
         `owe_mats_over_the_floor` already. A work the queue already holds a row
-        for is left as it is, so this never resets a failure count.
+        for is left to it (`_owe_preparation`).
         """
         queued = 0
         with self._state_lock:
             for artwork_id in self._store.works_owing_a_palette(PALETTE_RULE):
-                if self._store.get_queued_acquisition(artwork_id) is None:
-                    self._store.set_queued_acquisition(QueuedAcquisition(artwork_id=artwork_id))
-                    queued += 1
+                queued += self._owe_preparation(artwork_id)
         log.info(
             "%d works queued to have their palette read",
             queued,
@@ -738,9 +762,8 @@ class AcquisitionQueue:
         fetched again from its source (`_attempt`), and a missing master is
         made again by `prepare`. The rows are kept: the size and hash they hold
         stand until a new image replaces them, and if the tree comes back the
-        work needs nothing. A work the queue already holds a row for is left as
-        it is, so this never resets a failure count; its next attempt finds
-        the file gone the same way. One stat per file, a few thousand at most.
+        work needs nothing. A work the queue already holds a row for is left to
+        it (`_owe_preparation`); its next attempt finds the file gone the same way. One stat per file, a few thousand at most.
         """
         originals = masters = 0
         with self._state_lock:
@@ -749,9 +772,8 @@ class AcquisitionQueue:
                 master_gone = held.master_path is not None and not self._acquisition.on_disk(held.master_path)
                 if not (original_gone or master_gone):
                     continue
-                if self._store.get_queued_acquisition(held.artwork_id) is not None:
+                if not self._owe_preparation(held.artwork_id, original_gone=original_gone):
                     continue
-                self._store.set_queued_acquisition(QueuedAcquisition(artwork_id=held.artwork_id))
                 if original_gone:
                     originals += 1
                 else:
@@ -832,7 +854,7 @@ class AcquisitionQueue:
         its preparation chooses the mat too. `prepare` does the choosing, and the
         new colour reaches each wall's feed. Each one is a paid model call, and
         the count is in the journal. A work the queue already holds a row for is
-        left as it is.
+        left to it (`_owe_preparation`).
 
         `CatalogueService.record_mat_color` refuses a colour below the floor, so
         once these are chosen this finds nothing on later starts.
@@ -841,9 +863,7 @@ class AcquisitionQueue:
         with self._state_lock:
             for artwork_id, hex_rgb in self._store.current_mats_of_works_with_a_master():
                 owed = hex_rgb is None or below_the_floor(hex_rgb)
-                if owed and self._store.get_queued_acquisition(artwork_id) is None:
-                    self._store.set_queued_acquisition(QueuedAcquisition(artwork_id=artwork_id))
-                    queued += 1
+                queued += owed and self._owe_preparation(artwork_id)
         log.info(
             "%d works queued to have a mat chosen: none, or one below the floor of L* %g",
             queued,
@@ -1085,6 +1105,8 @@ class AcquisitionQueue:
                 self._front.remove(artwork_id)
         try:
             try:
+                if work.holds_original and entry.source_id is not None:
+                    self._prepare_what_is_held(artwork_id)
                 entry, failure = self._fetch_if_owed(work, entry)
                 if failure is not None:
                     detail, outcome, plugin, kind = failure
@@ -1142,6 +1164,24 @@ class AcquisitionQueue:
                     # this attempt came to.
                     self._again.remove(artwork_id)
                     self._store.set_queued_acquisition(QueuedAcquisition(artwork_id=artwork_id))
+
+    def _prepare_what_is_held(self, artwork_id: str) -> None:
+        """Make the held image ready before another is asked for, which may be a long time coming or never come.
+
+        Naming a source replaces the work's row, and with it a preparation that row
+        still owed (an image just gone back to), without which no wall may show
+        the work. It costs nothing where nothing is owed. What stops it does not
+        stop the fetch, which may be what puts it right.
+        """
+        try:
+            self._preparation.prepare(artwork_id)
+        except ServiceError as exc:
+            log.warning(
+                "the image %s holds could not be prepared before another is fetched: %s",
+                artwork_id,
+                exc,
+                extra={"event": "acquisition.queue_held_unprepared", "artwork_id": artwork_id},
+            )
 
     def _fetch_if_owed(
         self, work: WorkToAcquire, entry: QueuedAcquisition

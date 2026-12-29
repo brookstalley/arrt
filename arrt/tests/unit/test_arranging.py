@@ -125,10 +125,14 @@ def test_the_order_does_not_depend_on_how_the_facts_arrive():
 
 class TestPlacings:
     def test_a_line_names_a_group_and_its_works(self):
-        assert parse_placings(["Night: a, b,", "At sea: the storm: c"]) == {"a": "Night", "b": "Night", "c": "At sea: the storm"}
+        assert parse_placings(["Night: a, b,", "At sea: the storm: c"], ()) == {
+            "a": "Night",
+            "b": "Night",
+            "c": "At sea: the storm",
+        }
 
     def test_the_same_group_may_be_said_twice(self):
-        assert parse_placings(["Night: a", "night: a, b"]) == {"a": "night", "b": "night"}
+        assert parse_placings(["Night: a", "night: a, b"], ()) == {"a": "night", "b": "night"}
 
     @pytest.mark.parametrize(
         ("lines", "said"),
@@ -141,4 +145,4 @@ class TestPlacings:
     )
     def test_a_line_that_says_nothing_clear_is_refused(self, lines, said):
         with pytest.raises(ServiceError, match=said):
-            parse_placings(lines)
+            parse_placings(lines, ())

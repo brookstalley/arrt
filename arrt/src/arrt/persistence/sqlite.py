@@ -472,6 +472,17 @@ CREATE TABLE IF NOT EXISTS default_theme_offers (
     offered_at  TEXT NOT NULL
 );
 
+-- The works a curator took out of a theme that holds the whole collection, which would
+-- otherwise take each back the next time it was announced. `artwork_id` is opaque, as
+-- above. The rows go with their theme by the file's own rule, so a release that knows
+-- nothing of this table can still delete one.
+CREATE TABLE IF NOT EXISTS theme_removals (
+    theme_id    TEXT NOT NULL REFERENCES themes(id) ON DELETE CASCADE,
+    artwork_id  TEXT NOT NULL,
+    removed_at  TEXT NOT NULL,
+    PRIMARY KEY (theme_id, artwork_id)
+);
+
 -- The works a curator said not to show again on any wall. Filtered out of every
 -- manifest, and the work stays held and in its themes. `artwork_id` is not a
 -- foreign key: it is Programming's opaque reference to a Library work. A new
@@ -1482,6 +1493,19 @@ class SqliteCatalogue(TableAdapter):
             subject=f"the default theme's offer of artwork {artwork_id!r}",
             key=("artwork_id",),
         )
+
+    def record_removal(self, theme_id: str, artwork_id: str, removed_at: datetime) -> None:
+        # `update`: a work put back by hand and taken out again was removed when it last was.
+        self._store.upsert(
+            "theme_removals",
+            {"theme_id": theme_id, "artwork_id": artwork_id, "removed_at": to_iso(removed_at)},
+            pk=("theme_id", "artwork_id"),
+            on_conflict="update",
+        )
+
+    def removed_work_ids(self, theme_id: str) -> set[str]:
+        rows = self._store.select_rows("SELECT artwork_id FROM theme_removals WHERE theme_id = ?", (theme_id,))
+        return {row["artwork_id"] for row in rows}
 
     def offered_work_ids(self) -> set[str]:
         return {row["artwork_id"] for row in self._store.scan("default_theme_offers")}

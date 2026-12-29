@@ -33,6 +33,14 @@ const ASK_AGAIN = 2000;
 const PATIENCE = 60;
 const ASK_SELDOM = 30_000;
 
+/* The most works one asking may name (`MAX_WORKS_ASKED` in `services/better_scans.py`). */
+const NAMED_AT_ONCE = 100;
+
+/* What is said of a search the server has none of, since it keeps them in memory: whether
+ * the museums have anything bigger is then something nobody knows. */
+const LOST = "The search was lost, as happens when Arrt restarts. Look again to ask the museums.";
+const NO_SEARCH = "Not looked for, or the search was lost when Arrt restarted. Ask again, or look from the work's own page.";
+
 const underWay = (known) => known.state === "looking" || known.scans.some((scan) => scan.progress === "coming");
 const sizeOf = (known) => pixelSize(known.width, known.height);
 const silentWords = (silent) => (silent.length ? `${listed(silent.map(museumName))} could not be asked.` : null);
@@ -65,19 +73,19 @@ function progressWords(scan) {
   return null;
 }
 
-/* The size of the picture each work was last known to hold, for as long as the app is open:
- * a scan can arrive while its page is not the one being looked at. */
-const sizes = new Map();
+/* The picture each work was last known to hold, by its content, since two can be of one size,
+ * and for as long as the app is open: a scan can arrive while its page is not the one being
+ * looked at. */
+const held = new Map();
 
 /* What became of each work whose picture was replaced, or put back, in that time. */
 const became = new Map();
 
 /* Note what a work holds, and answer whether it is another picture than it was. */
 function isAnother(known) {
-  const size = `${known.width}×${known.height}`;
-  const was = sizes.get(known.artwork_id);
-  sizes.set(known.artwork_id, size);
-  if (!was || was === size) return false;
+  const was = held.get(known.artwork_id);
+  if (known.content_hash) held.set(known.artwork_id, known.content_hash);
+  if (!was || !known.content_hash || was === known.content_hash) return false;
   anotherPicture(known.artwork_id);
   became.set(known.artwork_id, `Its new picture is here, ${sizeOf(known)}.`);
   return true;
@@ -201,6 +209,8 @@ export function betterScans({ work, changed }) {
   // Whether somebody has looked from this page: that a work cannot be looked for is an
   // answer, and nobody is given it before they have asked.
   let asked = false;
+  // Whether what was found, or a search under way, is gone from the server.
+  let forgotten = false;
   const watch = following(node, { read: () => api(`${at}/better-scans`), told: (known) => show(known), active: () => underWay(last) });
   const acts = acting(artworkId, {
     // Its size as the server last said it, which the page's own reading may not have yet.
@@ -211,15 +221,17 @@ export function betterScans({ work, changed }) {
 
   function show(known, arrived = "") {
     const replaced = isAnother(known);
+    const lost = known.state === "not_looked" && (last?.state === "not_looked" ? forgotten : Boolean(last));
+    forgotten = lost;
     last = known;
     const answered = known.state !== "not_looked" && (known.state !== "cannot" || asked);
     const appearing = part.parentNode !== node && (answered || Boolean(known.earlier));
     if (appearing) fill(node, part);
     const news = arrived || (replaced ? became.get(artworkId) : "");
     // Beside a picture that has just come, only what is still there to take is worth saying.
-    const words = [news, answered && (!news || known.scans.length) ? statusWords(known) : ""].filter(Boolean).join(" ");
+    const words = [news, answered && (!news || known.scans.length) ? statusWords(known) : "", lost && !news ? LOST : ""].filter(Boolean).join(" ");
     // Kept until there is something new to say, or a poll would wipe out what just came.
-    const now = JSON.stringify([answered, known.state, known.scans, known.earlier, known.left_out, known.silent, known.width]);
+    const now = JSON.stringify([answered, known.state, known.scans, known.earlier, known.left_out, known.silent, known.content_hash]);
     if (now !== drawn) {
       drawn = now;
       // A live region is heard only when it is there before its words are.
@@ -254,16 +266,17 @@ export function betterScans({ work, changed }) {
 /* How the search for all of them stands, in a sentence or two. */
 function allWords(works) {
   const asked = works.filter((known) => known.state !== "cannot");
-  const looking = asked.filter((known) => known.state === "looking").length;
-  const found = asked.filter((known) => known.scans.length).length;
-  const all = counted(asked.length, "work");
+  const looked = asked.filter((known) => known.state === "looked");
+  const found = looked.filter((known) => known.scans.length).length;
   if (!asked.length) return "The museums could not be asked.";
-  if (looking) {
-    const done = asked.length - looking;
-    return `Asking the museums about ${all}…${done ? ` ${done} done, ${found || "none"} with a bigger scan.` : ""}`;
+  if (asked.some((known) => known.state === "looking")) {
+    return `Asking the museums about ${counted(asked.length, "work")}…${looked.length ? ` ${looked.length} done, ${found || "none"} with a bigger scan.` : ""}`;
   }
-  const silent = [...new Set(asked.flatMap((known) => known.silent))];
-  return [found ? `Found bigger scans of ${found} of ${all}.` : `No much bigger scan was found of ${asked.length === 1 ? "it" : `any of ${all}`}.`, silentWords(silent)].filter(Boolean).join(" ");
+  // Only of the works a search was finished for: of the others nobody can say, and each is named below with why.
+  if (!looked.length) return `What the museums have of ${asked.length === 1 ? "it" : "them"} is not known.`;
+  const all = counted(looked.length, "work");
+  const silent = [...new Set(looked.flatMap((known) => known.silent))];
+  return [found ? `Found bigger scans of ${found} of ${all}.` : `No much bigger scan was found of ${looked.length === 1 ? "it" : `any of ${all}`}.`, silentWords(silent)].filter(Boolean).join(" ");
 }
 
 /* What is found of `works`, `[{ artwork_id, title }]`, as it comes: a block for each with
@@ -274,7 +287,6 @@ export function scansOf(works) {
   const blocks = el("div", { class: "better-works" });
   const rest = el("div", { class: "better-rest" });
   const node = el("section", { class: "better", "aria-label": "Bigger scans" }, [status, blocks, rest]);
-  const asked = new URLSearchParams(works.map((work) => ["artwork_id", work.artwork_id]));
   const known = new Map();
   const drawn = new Map();
 
@@ -313,7 +325,7 @@ export function scansOf(works) {
         blocks.append(block.node);
       }
       const block = drawn.get(now.artwork_id);
-      const says = JSON.stringify([now.scans, now.earlier, now.width, became.get(now.artwork_id)]);
+      const says = JSON.stringify([now.scans, now.earlier, now.content_hash, became.get(now.artwork_id)]);
       if (block && block.said !== says) {
         block.said = says;
         block.paint(now);
@@ -323,25 +335,34 @@ export function scansOf(works) {
     const sentence = allWords(all);
     if (status.textContent !== sentence) status.textContent = sentence;
     const without = all.filter((now) => now.state === "looked" && !drawn.has(now.artwork_id));
-    const cannot = new Map();
-    for (const now of all.filter(({ state }) => state === "cannot" || state === "broke")) cannot.set(now.note, [...(cannot.get(now.note) || []), now]);
+    const unknown = new Map();
+    for (const now of all) {
+      const why = now.state === "not_looked" ? NO_SEARCH : now.state === "cannot" || now.state === "broke" ? now.note : null;
+      if (why && !became.has(now.artwork_id)) unknown.set(why, [...(unknown.get(why) || []), now]);
+    }
     const names = (some) => some.flatMap((now, at) => (at ? [at === some.length - 1 ? " and " : ", ", nameOf(now)] : [nameOf(now)]));
-    const lines = JSON.stringify([without.map((now) => now.artwork_id), [...cannot].map(([note, some]) => [note, some.length])]);
+    const lines = JSON.stringify([without.map((now) => now.artwork_id), [...unknown].map(([note, some]) => [note, some.length])]);
     if (rest.dataset.lines !== lines) {
       rest.dataset.lines = lines;
       fill(
         rest,
         without.length && without.length < all.length ? el("p", {}, ["Nothing much bigger of ", ...names(without), "."]) : null,
-        ...[...cannot].map(([note, some]) => el("p", {}, [...names(some), `: ${note}`])),
+        ...[...unknown].map(([note, some]) => el("p", {}, [...names(some), `: ${note}`])),
       );
     }
     if (all.some(underWay)) watch();
   }
 
-  const read = async () => (await api(`/api/better-scans?${asked}`)).works;
-  const watch = following(node, { read, told: (answers) => told(answers), active: () => [...known.values()].some(underWay) });
+  const read = async (some) => {
+    const lots = [];
+    for (let from = 0; from < some.length; from += NAMED_AT_ONCE) lots.push(some.slice(from, from + NAMED_AT_ONCE));
+    const answers = await Promise.all(lots.map((lot) => api(`/api/better-scans?${new URLSearchParams(lot.map((work) => ["artwork_id", work.artwork_id]))}`)));
+    return answers.flatMap((answer) => answer.works);
+  };
+  const waitedFor = () => [...known.values()].filter(underWay);
+  const watch = following(node, { read: () => read(waitedFor()), told: (answers) => told(answers), active: () => waitedFor().length > 0 });
   status.textContent = `Asking the museums about ${counted(works.length, "work")}…`;
-  read().then(
+  read(works).then(
     (answers) => told(answers),
     (failure) => {
       console.warn(`Bigger scans could not be read: ${failure.message}`);

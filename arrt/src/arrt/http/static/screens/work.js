@@ -60,7 +60,7 @@ import { wallLinks } from "../core/places.js";
 import { FETCH_WORDS, museumName, RIGHTS_WORDS } from "../core/providers.js";
 import { firstReason } from "../core/reasons.js";
 import { isQid, named, namedOne, personLink, wikidataLink } from "../core/registry.js";
-import { captioned, el, emphasised, fill, meanwhile, render, whileAsking } from "../core/render.js";
+import { captioned, el, emphasised, fill, keyboard, meanwhile, render, whileAsking } from "../core/render.js";
 import { room, setRoom } from "../core/room.js";
 import { backRow, becomes, link, redirect, setTitle } from "../core/router.js";
 import { scanAsPicture, watchLook } from "../core/scans.js";
@@ -278,6 +278,8 @@ function shownWork(detail) {
  * beside it the way to the other walls. */
 function paint(detail, visit, { focus = null, under = null, said: saying = "" } = {}) {
   const { generation, among } = visit;
+  // Before anything the visit keeps is moved into the new page: its note may be being written in.
+  const keyboardBack = keyboard();
   const work = shownWork(detail);
   const archived = work.status !== "accepted";
   const seen = work.image.available;
@@ -375,6 +377,7 @@ function paint(detail, visit, { focus = null, under = null, said: saying = "" } 
     visit.elsewhere,
     record(detail),
   );
+  keyboardBack();
   // Only if the paint actually landed. `render` declines a paint whose navigation has
   // been superseded, and focusing a control that was never put on the page would move
   // the keyboard onto a detached node. The first act the label shows: *Hang…* is there

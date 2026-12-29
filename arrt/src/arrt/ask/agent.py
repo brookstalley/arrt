@@ -413,9 +413,19 @@ class _AskAgain(AgentMiddleware[Any, None, Any]):
     mostly mended, and one that is not an object at all still ends the loop. LangChain tells
     the model which call it could not read as it asks again; a message with nothing in it is
     taken back first, since a provider may refuse one. The step limit counts each asking.
+
+    A model may answer beside its last call and then have nothing to add, and may as well say
+    there only what it is about to do. Nothing tells the two apart, so it is asked once more,
+    and a second empty message in the same place ends the reply on the words it has. One made
+    for each reply, since it remembers that place.
     """
 
-    @hook_config(can_jump_to=["model"])
+    def __init__(self) -> None:
+        super().__init__()
+        #: How many messages there were when the last empty one came.
+        self._empty_at: int | None = None
+
+    @hook_config(can_jump_to=["model", "end"])
     def after_model(self, state: AgentState[Any], runtime: object) -> dict[str, Any] | None:
         del runtime  # LangChain passes it by this name, and nothing here reads it.
         last = state["messages"][-1]
@@ -424,10 +434,27 @@ class _AskAgain(AgentMiddleware[Any, None, Any]):
         if last.invalid_tool_calls:
             log.warning("ask was sent a call it could not read, and asks again", extra={"event": "ask.unreadable_call"})
             return {"jump_to": "model"}
-        if not _text_of(last.content).strip():
-            log.warning("ask was sent an empty reply, and asks again", extra={"event": "ask.empty_reply"})
-            return {"jump_to": "model", "messages": [RemoveMessage(id=last.id or "")]}
-        return None
+        if _text_of(last.content).strip():
+            return None
+        again = self._empty_at == len(state["messages"])
+        self._empty_at = len(state["messages"])
+        ends = again and _said_since_the_curator(state["messages"])
+        log.warning(
+            "ask was sent an empty reply, and %s",
+            "ends with what was said before it" if ends else "asks again",
+            extra={"event": "ask.empty_reply", "ends": ends},
+        )
+        return {"jump_to": "end" if ends else "model", "messages": [RemoveMessage(id=last.id or "")]}
+
+
+def _said_since_the_curator(messages: Sequence[AnyMessage]) -> bool:
+    """Whether the reply under way has any words in it yet."""
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            return False
+        if isinstance(message, AIMessage) and _text_of(message.content).strip():
+            return True
+    return False
 
 
 @dataclass

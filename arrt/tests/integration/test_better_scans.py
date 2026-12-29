@@ -22,6 +22,7 @@ from mcp.client.streamable_http import streamable_http_client
 from PIL import Image
 
 from arrt.library.discovery.images import FoundImage, ImageQuery, ImageSearchFailure
+from arrt.library.facade import PlayableWork
 from arrt.library.registry import ItemId, RegistryCreator, RegistryText, RegistryWork
 from arrt.library.services import better_scans as module
 from arrt.persistence.records import AcquisitionMethod, FetchStatus, MatMethod, RightsStatus, SourceClass
@@ -425,6 +426,52 @@ async def test_a_fetch_that_fails_changes_nothing_and_is_tried_again_the_same_wa
     type(clock).at += timedelta(days=30)
     services.acquisition_queue.run()
     assert services.catalogue.get_original(held) == before
+
+
+async def test_a_retry_in_activity_fetches_the_scan_it_was_pressed_for(server_url, services, held, smk, served):
+    found = smk.offer(3000)
+    (scan,) = (await _looked(server_url, held))["scans"]
+    (await _ask(server_url, "POST", f"{held}/better-scans/{scan['key']}", json={})).raise_for_status()
+    services.acquisition_queue.run()
+
+    served[found.url] = _scan(3000)
+    (await _ask(server_url, "POST", f"{held}/acquisition/retry")).raise_for_status()
+    said = (await _ask(server_url, "GET", f"{held}/better-scans")).json()
+    assert said["scans"][0]["progress"] == "coming"
+    services.acquisition_queue.run()
+
+    assert services.catalogue.get_original(held).width == 3000
+
+
+async def test_a_scan_that_never_came_is_not_said_to_have_come_back_no_bigger(server_url, services, held, smk):
+    """The queue may owe the work nothing more, as when a start put a preparation in its place."""
+    smk.offer(3000)
+    (scan,) = (await _looked(server_url, held))["scans"]
+    (await _ask(server_url, "POST", f"{held}/better-scans/{scan['key']}", json={})).raise_for_status()
+    services.acquisition_queue.run()
+
+    services.acquisition_queue.prepare_again(held)
+    services.acquisition_queue.run()
+
+    said = (await _ask(server_url, "GET", f"{held}/better-scans")).json()
+    assert said["scans"][0]["progress"] == "failed"
+
+
+async def test_a_work_gone_back_and_forward_on_is_on_the_walls_while_its_scan_cannot_be_had(
+    server_url, services, held, smk, served
+):
+    found = smk.offer(3000)
+    served[found.url] = _scan(3000)
+    (scan,) = (await _looked(server_url, held))["scans"]
+    (await _ask(server_url, "POST", f"{held}/better-scans/{scan['key']}", json={})).raise_for_status()
+    services.acquisition_queue.run()
+    (await _ask(server_url, "POST", f"{held}/earlier-image")).raise_for_status()
+
+    del served[found.url]
+    (await _ask(server_url, "POST", f"{held}/better-scans/{scan['key']}", json={})).raise_for_status()
+    assert services.acquisition_queue.run().failed == 1
+
+    assert isinstance(services.library.playable([held])[held], PlayableWork)
 
 
 async def test_a_scan_no_search_found_cannot_be_taken(server_url, held):

@@ -70,8 +70,20 @@ def a_better_scan(key: str = "a" * 64, **overrides) -> dict:
     return BetterScanOut(**{**fields, **overrides}).model_dump(mode="json")
 
 
+#: How long the page waits before it asks again, in milliseconds: `ASK_AGAIN` in `core/better.js`.
+ASKS_AGAIN_AFTER = 2000
+
+
+def ask_again(ui: Ui) -> None:
+    """Let the page's wait between askings pass, its clock being the test's (`clock.install`)."""
+    ui.page.clock.run_for(ASKS_AGAIN_AFTER)
+
+
 def better_scans(work: dict, *scans: dict, state: str = "looked", earlier=None, **overrides) -> dict:
-    """`GET /api/works/{id}/better-scans`; `earlier` is the `(width, height)` of the picture it can go back to."""
+    """`GET /api/works/{id}/better-scans`; `earlier` is the `(width, height)` of the picture it can go back to.
+
+    The picture held is told from another by its size here, unless `content_hash` says which it is.
+    """
     size = work.get("picture") or {}
     before = None if earlier is None else EarlierImageOut(width=earlier[0], height=earlier[1], replaced_at=LIFE["added_at"])
     fields = {
@@ -87,6 +99,7 @@ def better_scans(work: dict, *scans: dict, state: str = "looked", earlier=None, 
         "looked_at": None if state == "not_looked" else LIFE["added_at"],
         "earlier": before,
     }
+    fields["content_hash"] = f"{overrides.get('width', fields['width'])}x{overrides.get('height', fields['height'])}"
     return BetterScansOut(**{**fields, **overrides}).model_dump(mode="json")
 
 

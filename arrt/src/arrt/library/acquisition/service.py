@@ -248,7 +248,9 @@ def size_held(offered: tuple[int, int], method: AcquisitionMethod, *, ceiling: i
 
     A tiled image is kept at sizes that halve, and the fetch assembles the largest that
     fits: 9,043 px came back at 4,521 (Chicago's *Silver Sun*, 2026-12-29). Any other is
-    fetched whole and reduced to the ceiling itself.
+    fetched whole and reduced to the ceiling itself, which is done only to a JPEG: one in
+    another format is refused when it comes (`REDUCIBLE`), and no source says beforehand
+    which it will send.
     """
     width, height = offered
     longest = max(width, height)

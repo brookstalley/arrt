@@ -75,7 +75,6 @@ from arrt.persistence.discovery_records import (
     Watch,
 )
 from arrt.persistence.records import (
-    ArrangedBy,
     Artist,
     Artwork,
     ArtworkStatus,
@@ -90,7 +89,7 @@ from arrt.persistence.records import (
     Wall,
 )
 from arrt.programming import shape
-from arrt.programming.arranging import Arrangement, parse_placings
+from arrt.programming.arranging import Arrangement
 from arrt.programming.clients import ClientView, DisplayFault, PlacementSurvey
 from arrt.programming.display import (
     PLAYERS_OWN_MAT,
@@ -437,6 +436,7 @@ def _better_scans_fields(known: BetterScans) -> dict[str, Any]:
         "note": known.note,
         "width": None if held is None else held.width,
         "height": None if held is None else held.height,
+        "content_hash": None if held is None else held.content_hash,
         "scans": [_better_scan_fields(scan) for scan in known.scans],
         "left_out": known.left_out,
         "silent": list(known.silent),
@@ -743,25 +743,15 @@ def _propose_arrangement(services: Services, arguments: Mapping[str, Any]) -> di
     by = _arranged_by(arguments)
     if by is None:
         raise ServiceError("By hand is the order a curator gives, so there is none to propose. Choose year, school or subject.")
-    placings = _placings(services, arguments)
-    arrangement = services.display.propose_arrangement(by, placings=placings)
+    proposed = services.display.propose_arrangement(by, placings=arguments.get("placings") or ())
+    arrangement = proposed.arrangement
     works = {entry.artwork.id: entry for entry in services.catalogue.resolve_details(arrangement.order)}
-    # The works still to be placed: for a school, those with none recorded. For a
-    # subject every work not placed yet, with the group its record would put it
-    # in, since the recorded ones are too particular to be the show's themes.
-    placed = parse_placings(placings)
     group_of = {work_id: group.name for group in arrangement.groups for work_id in group.work_ids}
-    to_place = (
-        [work_id for work_id in arrangement.order if work_id not in placed]
-        if arrangement.arranged_by is ArrangedBy.SUBJECT
-        else list(arrangement.unplaced)
-    )
-    refs = _refs(arrangement.order)
     return ok(
         proposal={
             "name": arguments.get("name"),
             "arranged_by": arrangement.arranged_by.value,
-            "placings": list(placings),
+            "placings": list(proposed.placings),
             "works": len(arrangement.order),
             "groups": [
                 {
@@ -779,53 +769,16 @@ def _propose_arrangement(services: Services, arguments: Mapping[str, Any]) -> di
         },
         to_place=[
             {
-                "ref": refs[work_id],
+                "ref": proposed.refs[work_id],
                 "title": works[work_id].artwork.title,
                 "artist": None if (artist := works[work_id].artist) is None else artist.name,
                 "date": works[work_id].artwork.date_created,
                 "now_in": group_of[work_id],
             }
-            for work_id in to_place[:TO_PLACE_LISTED]
+            for work_id in proposed.to_place[:TO_PLACE_LISTED]
         ],
-        to_place_count=len(to_place),
+        to_place_count=len(proposed.to_place),
     )
-
-
-#: The fewest characters of an id that stand for it in placings. An id has 36, and a model
-#: copies one for every work it places: a slip in a long call costs the whole of it. By
-#: eight, placing 64 works is a call of some 540 tokens (measured 2026-12-29).
-REF_CHARS: Final[int] = 8
-
-
-def _refs(work_ids: Sequence[str]) -> dict[str, str]:
-    """The opening characters of each id that tell it from the rest, as many for every one."""
-    length = REF_CHARS
-    while len({work_id[:length] for work_id in work_ids}) < len(set(work_ids)):
-        length += 1
-    return {work_id: work_id[:length] for work_id in work_ids}
-
-
-def _placings(services: Services, arguments: Mapping[str, Any]) -> list[str]:
-    """The placings a call gives, each work named by its whole id however the call named it."""
-    lines = arguments.get("placings") or []
-    if not lines:
-        return []
-    held = services.catalogue.matching_ids()
-
-    def whole(name: str) -> str:
-        if name in held or len(name) < REF_CHARS:
-            return name
-        meant = [work_id for work_id in held if work_id.startswith(name)]
-        if len(meant) > 1:
-            raise ServiceError(f"{name} is the start of {len(meant)} works' ids. Give more of the one you mean.")
-        return meant[0] if meant else name
-
-    written = []
-    for line in lines:
-        group, colon, names = line.rpartition(":")
-        # One with no colon is refused by the reader of placings, who says how to write one.
-        written.append(f"{group}: {', '.join(whole(each.strip()) for each in names.split(','))}" if colon else line)
-    return written
 
 
 def _arranged_by(arguments: Mapping[str, Any]) -> str | None:
@@ -859,7 +812,7 @@ def _create_theme(services: Services, arguments: Mapping[str, Any]) -> dict[str,
         name=arguments["name"],
         description=arguments.get("description"),
         arranged_by=_arranged_by(arguments),
-        placings=_placings(services, arguments),
+        placings=arguments.get("placings") or (),
     )
     return ok(theme=_theme_fields(theme))
 

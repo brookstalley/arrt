@@ -561,6 +561,11 @@ export function refresh(moveFocus = false, { arrival = null } = {}) {
       if (asked && asked.dataset.arrive !== "top") asked.scrollIntoView({ block: "start" });
     });
   }
+  // Come to, once the keyboard is where arriving puts it: what the page draws again by
+  // itself from here on, as a poll does, leaves the keyboard where it finds it (`render`).
+  done.then(() => {
+    if (generation === state.nav) state.arriving = false;
+  });
   return done;
 }
 

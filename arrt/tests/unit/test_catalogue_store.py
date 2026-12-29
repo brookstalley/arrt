@@ -223,6 +223,9 @@ _EXPECTED_SCHEMA = {
         # default, so an older file's rows read as an ordinary fetch, as they were.
         "better_only",
     },
+    # The works a curator took out of a theme that holds the whole collection. A new
+    # table, which an older release ignores; its rows go with their theme.
+    "theme_removals": {"theme_id", "artwork_id", "removed_at"},
     # The image a work held before its last replacement. A new table, so a file
     # from before it gains it on open and an older release ignores it.
     "replaced_originals": {

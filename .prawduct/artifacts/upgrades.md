@@ -47,7 +47,8 @@ four acts, for the work page's *A better scan* part, the
 - **Look.** Every image source is asked about the held work as a look at an
   unheld one asks it (`LookService.look(held_too=True)`), so the search is free
   and its answers are the ones a Get would judge. It needs a Wikidata item and
-  the image held, and says which is missing. What it finds is kept in memory.
+  the image held, and says which is missing. What it finds is kept in memory, and a page that was
+  following a search a restart lost says it was lost, never that nothing was found.
 - **Judge.** A find is worth offering when its long edge is at least **a fifth**
   longer than the held image's, counted only up to the 7,680 px a master keeps.
   It is offered and judged at **the size it would be held at**, not the size its
@@ -62,7 +63,9 @@ four acts, for the work page's *A better scan* part, the
   found through the work's Wikidata item, as every Wikimedia Commons one is, is
   not, although its source's class is `institutional`. The fetch goes through the
   acquisition queue as `better_only`: what comes back replaces the held image
-  only if it is whole and longer on its long edge, whatever its source said.
+  only if it is whole and longer on its long edge, whatever its source said. A
+  Retry in Activity asks for the same scan again. The picture held is made ready
+  for the walls before the fetch, so a scan that never comes takes nothing off them.
 - **Go back.** The image replaced is kept with its file, one deep
   (`data-model.md` § ReplacedOriginal), and changes places with the held one on a
   press. The mat stays through both.

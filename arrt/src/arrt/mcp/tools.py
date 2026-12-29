@@ -39,7 +39,7 @@ from arrt.library.services.settings import SETTINGS
 from arrt.library.services.survey import FIT_BANDS
 from arrt.mcp.registry import Action, Param, RegistryError, ToolRecord
 from arrt.persistence.discovery_records import AffinityDerivation, AffinitySentiment, RunKind, RunStatus
-from arrt.persistence.records import ArtworkStatus, EventKind, VocabularyKind
+from arrt.persistence.records import ArrangedBy, ArtworkStatus, EventKind, VocabularyKind
 from arrt.programming.display import (
     DEFAULT_SHUFFLE,
     IN_ORDER,
@@ -1548,7 +1548,7 @@ _ARRANGED_BY = Param(
         "What the theme keeps itself in order by. year is by date; school groups by movement and subject by what works "
         "show, each group in date order and the groups by their middle year. hand is the curator's own order."
     ),
-    choices=("year", "school", "subject", "hand"),
+    choices=(*(member.value for member in ArrangedBy), "hand"),
 )
 
 _PLACINGS = Param(
@@ -2850,7 +2850,7 @@ ART_SCANS: Final = ToolRecord(
     title="Better scans",
     summary=(
         "Find a bigger scan of a work already held, take it in place of the work's picture, and go back. As the work's "
-        "page does under Better scans."
+        "page does: More › Look for a better scan."
     ),
     read_only=False,
     # Nothing is lost: the picture replaced is kept, and `go_back` holds it again.
@@ -2887,7 +2887,7 @@ ART_SCANS: Final = ToolRecord(
                 (
                     "Asks nothing of anybody. state is not_looked, looking (ask again soon), looked, cannot (note says "
                     "why) or broke. looked with no scans means nothing bigger was found; silent names the sources that did "
-                    "not answer, and left_out counts bigger pictures that show something else."
+                    "not answer, and left_out counts bigger pictures that show something else or gave nothing to tell by."
                 ),
                 (
                     "A scan is listed when its long edge is at least a fifth longer than the held picture's. progress is "
@@ -2934,7 +2934,7 @@ ART_SCANS: Final = ToolRecord(
             ),
             tips=(
                 (
-                    "The curator compares them on the work's page, under Better scans; do not pass compared=true on your "
+                    "The curator compares them on the work's page, under A better scan; do not pass compared=true on your "
                     "own judgement."
                 ),
                 "The picture is replaced only if what comes back is whole and bigger; the mat colour stays.",

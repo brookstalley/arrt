@@ -83,6 +83,7 @@ OWNER: dict[str, str] = {
     "theme_assignments": PROGRAMMING,
     "asked_works": PROGRAMMING,
     "default_theme_offers": PROGRAMMING,
+    "theme_removals": PROGRAMMING,
     "clients": PROGRAMMING,
     "displays": PROGRAMMING,
     "label_outputs": PROGRAMMING,

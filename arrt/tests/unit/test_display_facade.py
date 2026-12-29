@@ -150,7 +150,7 @@ ADDED = {
     ),
     "arrangement_of": "(self, theme_id: 'str') -> 'Arrangement | None'",
     "keep_in_order": "(self, work_ids: 'Iterable[str] | None' = None, *, cause: 'str' = 'startup') -> 'Sequence[str]'",
-    "propose_arrangement": "(self, arranged_by: 'ArrangedBy | str', *, placings: 'Sequence[str]' = ()) -> 'Arrangement'",
+    "propose_arrangement": "(self, arranged_by: 'ArrangedBy | str', *, placings: 'Sequence[str]' = ()) -> 'Proposal'",
     "dark_hours_of": "(self, wall: 'Wall') -> 'DarkHoursReading | None'",
     "feeds_over_bound": "(self) -> 'Mapping[str, int]'",
     "follow_time_zone": "(self) -> 'None'",

@@ -58,7 +58,7 @@ from arrt.persistence.records import (
     Wall,
     WorkExclusion,
 )
-from arrt.programming.arranging import Arrangement
+from arrt.programming.arranging import Arrangement, Proposal
 from arrt.programming.clients import WallsReading
 from arrt.programming.display_state import ReportedState
 from arrt.programming.feeds import FeedPublisher, Reconciliation, ZoneSource, no_time_zone
@@ -283,7 +283,7 @@ class DisplayService:
         """How the theme's works came to their order, or None for one a curator orders."""
         return self._themes.arrangement_of(theme_id)
 
-    def propose_arrangement(self, arranged_by: ArrangedBy | str, *, placings: Sequence[str] = ()) -> Arrangement:
+    def propose_arrangement(self, arranged_by: ArrangedBy | str, *, placings: Sequence[str] = ()) -> Proposal:
         """The whole collection as `add_theme` would arrange it, writing nothing."""
         return self._themes.propose_arrangement(arranged_by, placings=placings)
 
@@ -538,9 +538,9 @@ class DisplayService:
         restarted one cannot disagree. **One reconciliation for the whole
         announcement**: a bulk archive names every work it archived
         (`library/events.py`), so each wall's feed is written once for the act
-        (`FeedPublisher.publishing`), however many of its works it names. The
-        offer is made once per work, so an acceptance announced for a restore
-        offers nothing (`offer_destinations`).
+        (`FeedPublisher.publishing`), however many of its works it names. A
+        work is offered its themes first, so one restored, which has its master
+        and will be announced no more, is on the walls hanging them now.
         """
         if event.change is WorkChange.FACTS_CHANGED:
             # Nothing a feed carries: only where the work stands in a theme kept in order by it.
@@ -550,9 +550,9 @@ class DisplayService:
         if event.change is WorkChange.LABEL_CHANGED:
             # A year is on the label, and orders a theme too.
             self.keep_in_order(event.work_ids, cause=event.change.value)
-        self.reconcile(event.work_ids, cause=event.change.value)
         if event.change is WorkChange.ACCEPTED:
             self.offer_destinations(event.work_ids)
+        self.reconcile(event.work_ids, cause=event.change.value)
 
     def reconcile(self, work_ids: Iterable[str] | None = None, *, cause: str = "startup") -> Reconciliation:
         """Make every published feed agree with what the Library will show (`FeedPublisher.reconcile`)."""

@@ -165,6 +165,12 @@ ignores them, and the catalogue's shape generation does not move.
 - **Changed while building:** the list is `art_scans`' `small`, and the card asks `GET /api/better-scans` for several works at
   once. `core/better.js` draws both places. From the whole evaluation: Ask is told which actions are open to it, a reply with
   nothing readable in it is asked for again, placings take a short `ref`, and an answer that repeats its card fails its check.
+- **Changed by the boundary review (2026-12-29, 8 blocking):** a Retry in Activity keeps the scan it was pressed for; a work
+  that leaves an arranged theme leaves the rest in order; a work archived when a theme of everything was made joins it when
+  restored (`theme_removals` is what keeps out one taken out by hand); the held picture is prepared before another is
+  fetched from a source somebody named; the card asks in lots of 100; an answer given beside a tool call ends the reply, once the model has been asked again and had nothing to add; a lost search is said to be lost;
+  and a page that draws itself again leaves the keyboard where it was. The placing rules moved from the MCP binding to
+  `programming/arranging.py`, where `Proposal` says what is left to place.
 - **Tests:** the card in a browser, with a search under way, a find to press, a find to compare, and nothing found.
 - **Done when:** every evaluation request passes within the $2 the owner allowed; all suites pass; the boundary review is clean;
   #177 says what is built and what is left.

@@ -19,7 +19,9 @@ pytest.importorskip(
 from pictures import a_jpeg
 from playwright.sync_api import expect
 from scripted_model import ScriptedModel, calls, says
-from work_page import a_better_scan, better_scans
+from work_page import a_better_scan, ask_again, better_scans
+
+from arrt.library.services.better_scans import MAX_WORKS_ASKED
 
 pytestmark = pytest.mark.browser
 
@@ -91,6 +93,7 @@ def ask_about(ui, ask_model, works):
             calls(("art_scans", {"action": "look", "artwork_ids": [work["artwork_id"] for work in works]})),
             says("Three of your works are too small to fill the wall. The museums are being asked now."),
         ]
+        ui.page.clock.install()
         ui.open("#ask")
         ui.page.wait_for_selector("#ask-words")
         ui.page.fill("#ask-words", ASKED)
@@ -118,6 +121,7 @@ def test_each_works_finds_come_in_under_the_answer(ui, ask_about, works):
     expect(part(ui).get_by_role("listitem")).to_have_count(0)
 
     museums.says[second["artwork_id"]] = better_scans(second, a_better_scan())
+    ask_again(ui)
     expect(status(ui)).to_have_text("Asking the museums about 3 works… 1 done, 1 with a bigger scan.")
     block = part(ui).get_by_role("region", name=second["title"])
     expect(block).to_contain_text("Yours is 1,000 × 750 px.")
@@ -128,6 +132,7 @@ def test_each_works_finds_come_in_under_the_answer(ui, ask_about, works):
 
     museums.says[first["artwork_id"]] = better_scans(first, state="cannot", note=NO_ITEM)
     museums.says[third["artwork_id"]] = better_scans(third, silent=["met"])
+    ask_again(ui)
     expect(status(ui)).to_have_text("Found bigger scans of 1 of 2 works. Metropolitan Museum of Art could not be asked.")
     expect(part(ui)).to_contain_text(f"Nothing much bigger of {third['title']}.")
     expect(part(ui)).to_contain_text(f"{first['title']}: {NO_ITEM}")
@@ -142,6 +147,7 @@ def test_a_find_is_taken_where_it_stands_and_followed_to_its_end(ui, ask_about, 
     for work in works:
         museums.says[work["artwork_id"]] = better_scans(work)
     museums.says[mine["artwork_id"]] = better_scans(mine, a_better_scan())
+    ask_again(ui)
     block = part(ui).get_by_role("region", name=mine["title"])
     museums.then = [better_scans(mine, a_better_scan(progress="coming"))]
 
@@ -153,6 +159,7 @@ def test_a_find_is_taken_where_it_stands_and_followed_to_its_end(ui, ask_about, 
 
     bigger = {**mine, "picture": {"width": 9000, "height": 6750}}
     museums.says[mine["artwork_id"]] = better_scans(bigger, earlier=(1000, 750))
+    ask_again(ui)
     expect(block).to_contain_text("Its new picture is here, 9,000 × 6,750 px.")
 
     museums.then = [better_scans(mine, earlier=(9000, 6750))]
@@ -168,6 +175,7 @@ def test_a_scan_that_must_be_compared_is_compared_here(ui, ask_about, works):
         museums.says[work["artwork_id"]] = better_scans(work)
     scan = a_better_scan(provider="commons", needs_comparing=True)
     museums.says[mine["artwork_id"]] = better_scans(mine, scan)
+    ask_again(ui)
     block = part(ui).get_by_role("region", name=mine["title"])
     expect(block.get_by_role("button", name=re.compile("^Take the scan"))).to_have_count(0)
     museums.then = [better_scans(mine, {**scan, "progress": "coming"})]
@@ -183,15 +191,56 @@ def test_nothing_found_is_said_once(ui, ask_about, works):
     museums = ask_about()
     for work in works:
         museums.says[work["artwork_id"]] = better_scans(work)
+    ask_again(ui)
 
     expect(status(ui)).to_have_text("No much bigger scan was found of any of 3 works.")
     expect(part(ui).locator("p")).to_have_count(1)
+
+
+@pytest.mark.parametrize("looked", [0, 1], ids=["every search", "all but one"])
+def test_a_search_the_server_has_lost_is_not_counted_as_finding_nothing(ui, ask_about, works, looked):
+    """Searches are kept in memory, so a server that restarts knows nothing of them."""
+    museums = ask_about()
+    expect(status(ui)).to_have_text("Asking the museums about 3 works…")
+    for at, work in enumerate(works):
+        museums.says[work["artwork_id"]] = better_scans(work, state="looked" if at < looked else "not_looked")
+    ask_again(ui)
+
+    expect(status(ui)).to_have_text(
+        "No much bigger scan was found of it." if looked else "What the museums have of them is not known."
+    )
+    lost = [work["title"] for work in works[looked:]]
+    expect(part(ui)).to_contain_text(
+        f"{', '.join(lost[:-1])} and {lost[-1]}: Not looked for, or the search was lost when Arrt restarted. "
+        "Ask again, or look from the work's own page."
+    )
+
+
+def test_more_works_than_one_asking_may_name_are_asked_about_in_lots(ui, works):
+    """A reply may look for bigger scans in more than one call, and the server refuses to be asked about them all at once."""
+    many = [{"artwork_id": f"work-{at}", "title": f"Work {at}"} for at in range(2 * MAX_WORKS_ASKED + 20)]
+    museums = Museums(ui, many)
+    ui.open("#ask")
+    ui.page.wait_for_selector("#ask-words")
+
+    ui.page.evaluate(
+        """async (works) => {
+          const { scansOf } = await import("/static/core/better.js");
+          document.getElementById("view").append(scansOf(works));
+        }""",
+        many,
+    )
+
+    expect(status(ui)).to_have_text(f"Asking the museums about {len(many)} works…")
+    assert sorted(len(named) for named in museums.asked) == [20, MAX_WORKS_ASKED, MAX_WORKS_ASKED]
+    assert {each for named in museums.asked for each in named} == {work["artwork_id"] for work in many}
 
 
 def test_an_answer_gone_back_to_says_how_things_stand_now(ui, ask_about, works):
     museums = ask_about()
     for work in works:
         museums.says[work["artwork_id"]] = better_scans(work, a_better_scan())
+    ask_again(ui)
     expect(status(ui)).to_have_text("Found bigger scans of 3 of 3 works.")
 
     ui.navigate("#walls")
