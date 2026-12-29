@@ -1556,8 +1556,8 @@ _PLACINGS = Param(
     type="array",
     items="string",
     description=(
-        "Which group to put works in, one string a group: 'Night: <artwork_id>, <artwork_id>'. For this theme only, and "
-        "marked as placed by you. Placing never overrides a recorded school."
+        "Which group to put works in, one string a group: 'Night: <ref>, <ref>', a work's ref in to_place or its "
+        "artwork_id. For this theme only, and marked as placed by you. Placing never overrides a recorded school."
     ),
 )
 
@@ -1659,7 +1659,7 @@ ART_THEME: Final = ToolRecord(
             ),
             tips=(
                 (
-                    "to_place lists the works to put in a group, by id: for school those with none recorded, for subject "
+                    "to_place lists the works to put in a group, by ref: for school those with none recorded, for subject "
                     "every work, since recorded subjects are too particular to group by. Decide each one's group, then "
                     "propose again with placings. Works left unplaced come last."
                 ),
@@ -2859,14 +2859,28 @@ ART_SCANS: Final = ToolRecord(
     open_world=True,
     actions=(
         Action(
+            name="small",
+            description="List the works whose picture is too small to fill a wall, the smallest first.",
+            example="art_scans(action='small')",
+            tips=(
+                (
+                    "A work is never enlarged, so one of these hangs at its own size, smaller than its wall could show it. "
+                    "fills_percent is how much of the wall it fills along its longer side; a wall it fills is left out."
+                ),
+                "Every work not listed fills every wall judged, so a bigger scan of it would look no different there.",
+                "Up to 100 are listed; total counts them all, and held counts the works with a picture.",
+            ),
+        ),
+        Action(
             name="status",
             description="Say what the search for bigger scans of works already held has found.",
-            example="art_scans(action='status', artwork_id='<an artwork_id>')",
+            example="art_scans(action='status', artwork_ids=['<an artwork_id>'])",
             params=(
                 Param(
-                    name="artwork_id",
-                    type="string",
-                    description="One work. Omit it for every work searched for since the server started.",
+                    name="artwork_ids",
+                    type="array",
+                    items="string",
+                    description="The works, at most 100. Omit it for those searched for since the server started.",
                 ),
             ),
             tips=(

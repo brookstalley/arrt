@@ -295,7 +295,7 @@ async def test_a_work_with_no_item_cannot_be_asked_for_and_says_what_to_do(serve
     said = (await _ask(server_url, "POST", f"{unmatched}/better-scans")).json()
 
     assert said["state"] == "cannot"
-    assert "not matched to Wikidata" in said["note"]
+    assert said["note"] == "Not matched to Wikidata, so the museums cannot be asked. Match on Wikidata, then look again."
     assert smk.asked == 0
 
 
@@ -491,13 +491,13 @@ async def test_the_tool_does_the_same_four_acts_in_the_routes_own_fields(server_
         return payload
 
     none_yet = await scans("status")
-    assert (none_yet["works"], none_yet["notice"]) == ([], "No work has been searched for yet: action='look' starts.")
-    (begun,) = (await scans("look", artwork_ids=[held]))["works"]
+    assert (none_yet["better_scans"], none_yet["notice"]) == ([], "No work has been searched for yet: action='look' starts.")
+    (begun,) = (await scans("look", artwork_ids=[held]))["better_scans"]
     assert begun["title"] == "Swans"
     page = await _looked(server_url, held)
-    (told,) = (await scans("status", artwork_id=held))["works"]
+    (told,) = (await scans("status", artwork_ids=[held]))["better_scans"]
     assert told == page
-    assert [work["artwork_id"] for work in (await scans("status"))["works"]] == [held]
+    assert [work["artwork_id"] for work in (await scans("status"))["better_scans"]] == [held]
 
     taken = await scans("take", artwork_id=held, key=page["scans"][0]["key"])
     assert taken["work"]["scans"][0]["progress"] == "coming"
@@ -523,4 +523,23 @@ async def test_one_request_asks_about_so_many_works_and_no_more(server_url, held
     payload, errored = await call(server_url, "art_scans", action="look", artwork_ids=[f"work-{n}" for n in range(101)])
 
     assert errored is True
-    assert "At most 100 works" in payload["error"]
+    assert payload["error"] == "At most 100 works can be named at once, and 101 were."
+
+
+async def test_several_works_are_read_at_once_in_the_order_named(server_url, services, settings, held):
+    other = hold(services, settings, qid=None)
+
+    async def read(*named: str) -> httpx.Response:
+        return await request("GET", f"{server_url}/api/better-scans", params=[("artwork_id", each) for each in named])
+
+    said = (await read(other, held, other)).json()["works"]
+    assert [(work["artwork_id"], work["state"]) for work in said] == [(other, "cannot"), (held, "not_looked")]
+    back = (await read(held, other)).json()["works"]
+    assert [work["artwork_id"] for work in back] == [held, other]
+    assert said[1] == (await _ask(server_url, "GET", f"{held}/better-scans")).json()
+
+    assert (await read(held, "nothing-here")).status_code == 404
+    assert (await read()).status_code == 422
+    refused = await read(*(f"work-{n}" for n in range(101)))
+    assert refused.is_client_error
+    assert "At most 100 works can be named at once" in refused.text

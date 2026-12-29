@@ -13,7 +13,9 @@
  *
  * **What the agent proposes, the curator makes.** An arrangement of the collection
  * comes as a card with a name to write over and one press; the press makes the
- * theme it shows, and the card then offers the walls to hang it on.
+ * theme it shows, and the card then offers the walls to hang it on. The works it looked for
+ * bigger scans of come as what the museums have of each, filling in as they answer, each
+ * find with the press that takes it (`core/better.js`).
  *
  * In `core/` because a screen never imports another, and Ask's screen is
  * `screens/ask.js`. */
@@ -22,6 +24,7 @@ import { attempt } from "./acting.js";
 import { thumbnailOf } from "./addresses.js";
 import { api, apiLines } from "./api.js";
 import { ORDERS } from "./arranging.js";
+import { scansOf } from "./better.js";
 import { counted } from "./counting.js";
 import { getOne } from "./getting.js";
 import { GLYPHS } from "./glyphs.js";
@@ -264,6 +267,7 @@ function turnView(asked, events) {
   const steps = el("ul", { class: "ask-steps", "aria-label": "What Ask looked at" });
   const offered = el("ul", { class: "grid ask-cards", "aria-label": "What this reply offers" });
   const proposed = el("div", { class: "ask-proposals" });
+  const scans = el("div", { class: "ask-scans" });
   const ending = el("p", { class: "ask-ending" });
   let text = "";
   let ended = null;
@@ -291,6 +295,7 @@ function turnView(asked, events) {
       fill(answer, ...paragraphs(event.content));
       fill(offered, ...(event.metadata.cards || []).map(card));
       fill(proposed, ...(event.metadata.proposals || []).map(proposal));
+      fill(scans, event.metadata.scans && event.metadata.scans.length ? scansOf(event.metadata.scans) : null);
       fill(ending, costSentence(event.metadata));
     } else if (event.type === "stream_error") {
       ended = event;
@@ -301,7 +306,7 @@ function turnView(asked, events) {
 
   const node = el("div", { class: "ask-turn" }, [
     el("p", { class: "ask-asked" }, [el("strong", { text: "You: " }), asked]),
-    el("div", { class: "ask-reply" }, [steps, answer, proposed, offered, ending]),
+    el("div", { class: "ask-reply" }, [steps, answer, proposed, scans, offered, ending]),
   ]);
   return {
     node,

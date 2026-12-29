@@ -113,9 +113,16 @@ def test_finding_nothing_says_so_and_how_big_yours_is(ui, open_it, swans):
 
 
 def test_a_work_that_cannot_be_asked_for_says_why(ui, open_it, swans):
-    museums = open_it()
-    note = "It is not matched to Wikidata, so the museums cannot be asked for it. Match it, then look again."
-    museums.then = [better_scans(swans, state="cannot", note=note)]
+    note = "Not matched to Wikidata, so the museums cannot be asked. Match on Wikidata, then look again."
+    # The server says so of such a work whether or not anybody has looked, and the page waits to be asked.
+    cannot = better_scans(swans, state="cannot", note=note)
+    museums = open_it(cannot)
+    expect(ui.page.get_by_role("heading", name="With you")).to_be_visible()
+    # Asked again behind the page's own asking, so by now the page has had its answer.
+    ui.page.evaluate("() => fetch('/api/works/swans/better-scans').then((answer) => answer.json())")
+    expect(part(ui)).to_have_count(0)
+
+    museums.then = [cannot]
     look(ui)
 
     expect(part(ui).get_by_role("status")).to_have_text(note)

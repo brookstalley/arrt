@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse
 
-from arrt.http.models import BetterScanOut, BetterScansOut, EarlierImageOut, TakeBetterScan
+from arrt.http.models import BetterScanOut, BetterScansListOut, BetterScansOut, EarlierImageOut, TakeBetterScan
 from arrt.http.routes.common import API_PREFIX, PREVIEW_CACHE_CONTROL, services_of
 from arrt.library.services.better_scans import BetterScan, BetterScans
 
@@ -13,6 +13,13 @@ router = APIRouter(prefix=API_PREFIX)
 
 #: What a browser is told when a picture's key is not one the work's last search found.
 LOOK_AGAIN: str = "This picture is not part of the last search for a better scan of this work. Look again."
+
+
+@router.get("/better-scans")
+def list_better_scans(request: Request, artwork_id: Annotated[list[str], Query()]) -> BetterScansListOut:
+    """The read below for several works at once, each named by its own `artwork_id`: what Ask's card polls."""
+    known = services_of(request).better_scans.of_each(artwork_id)
+    return BetterScansListOut(works=[better_scans_out(each) for each in known])
 
 
 @router.get("/works/{artwork_id}/better-scans")

@@ -201,3 +201,18 @@ async def test_a_provider_error_is_its_own_outcome_not_a_silent_model(server_url
     assert outcome.provider_failed
     assert not outcome.answered
     assert "the provider answered with an error" in str(outcome)
+
+
+async def test_a_reply_with_nothing_readable_in_it_is_asked_for_again_as_ask_does(server_url):
+    garbled = AIMessage(content="", invalid_tool_calls=[{"name": "art_theme", "args": "{", "id": "1", "error": None}])
+    model = ScriptedModel([garbled, AIMessage(content=""), AIMessage(content="Here it is.")])
+
+    outcome = await drive(server_url, model, goal="Arrange it.", budget=4)
+
+    assert (outcome.answer, outcome.steps, outcome.asked_again) == ("Here it is.", 3, 2)
+
+
+async def test_a_model_that_only_ever_says_nothing_is_not_asked_for_ever(server_url):
+    outcome = await drive(server_url, ScriptedModel([AIMessage(content="")] * 9), goal="Arrange it.", budget=4)
+
+    assert (outcome.answered, outcome.steps) == (False, 4)

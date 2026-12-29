@@ -115,6 +115,10 @@ def _everything(lib: Library) -> dict[tuple[str, str], Any]:
         keep(catalogue.list_mat_colors(artwork.id))
         original = catalogue.get_original(artwork.id)
         keep([] if original is None else [original])
+        # Held under the work's id, as a work's one earlier picture.
+        replaced = catalogue.get_replaced_original(artwork.id)
+        if replaced is not None:
+            held[(type(replaced).__name__, artwork.id)] = replaced
     keep(catalogue.list_events(limit=1000, offset=0).events)
     runs = discovery.list_runs()
     keep(runs)
@@ -323,6 +327,28 @@ def _record_original(lib: Library) -> Act:
     )
 
 
+def _replace_original(lib: Library) -> Act:
+    work = _work_with_original(lib)
+    [source] = lib.catalogue.list_sources(work)
+    return lambda: lib.catalogue.record_original(
+        artwork_id=work,
+        source_id=source.id,
+        path=f"raw/{work}-2.tif",
+        width=9000,
+        height=6000,
+        byte_size=1,
+        content_hash="hash-2",
+        fetch_status=FetchStatus.OK,
+        keep_replaced=True,
+    )
+
+
+def _exchange_original(lib: Library) -> Act:
+    _replace_original(lib)()
+    [artwork] = lib.catalogue.list_artworks().entries
+    return lambda: lib.catalogue.exchange_original(artwork.artwork.id)
+
+
 def _record_rendition(lib: Library) -> Act:
     work = _work_with_original(lib)
     return lambda: lib.catalogue.record_rendition(
@@ -500,6 +526,8 @@ CASES: dict[str, tuple[Callable[[Library], Act], bool, bool]] = {
     "catalogue.add_source": (_add_source, False, True),
     "catalogue.record_fetch": (_record_fetch, True, False),
     "catalogue.record_original": (_record_original, False, True),
+    "catalogue.record_original keeping the one replaced": (_replace_original, True, False),
+    "catalogue.exchange_original": (_exchange_original, True, False),
     "catalogue.record_rendition": (_record_rendition, True, True),
     "catalogue.record_mat_color": (_record_mat_color, True, True),
     "catalogue.fill_work": (_fill_work, True, False),

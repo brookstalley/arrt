@@ -11,7 +11,7 @@ import pytest
 from arrt_contract import root
 
 from arrt.programming import adequacy
-from arrt.programming.adequacy import BOTTOM_WEIGHT, RELATIVE_MAT_WIDTH, box, too_small
+from arrt.programming.adequacy import BOTTOM_WEIGHT, RELATIVE_MAT_WIDTH, box, share_filled, too_small
 
 VECTORS = json.loads((root() / "vectors" / "mat-geometry.json").read_text())
 
@@ -78,3 +78,13 @@ def test_the_box_is_the_one_a_player_with_no_density_fits_a_work_into(vector):
 )
 def test_too_small_is_less_than_half_the_box_along_the_works_longer_reach(screen, work, small):
     assert too_small(screen, work) is small
+
+
+@pytest.mark.parametrize(
+    ("work", "share"),
+    [((1790, 10), 0.5), ((10, 1880), 1.0), ((358, 940), 0.5), ((9000, 9000), 1.0)],
+    ids=["by its width", "by its height", "by the longer reach", "never more than all of it"],
+)
+def test_a_work_fills_as_much_of_the_box_as_its_longer_reach(work, share):
+    """The box of a 4K screen is 3580 x 1880."""
+    assert share_filled((3840, 2160), work) == share

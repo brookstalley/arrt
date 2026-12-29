@@ -350,14 +350,18 @@ class TestForAnAgent:
         a, b = made("A", "1930", "Surrealism"), made("B", "1965")
 
         first, _ = await call(server_url, action="propose", arranged_by="school")
-        left = {work["artwork_id"]: work for work in first["to_place"]}
-        assert a not in left
-        assert (left[b]["title"], left[b]["date"], left[b]["now_in"]) == ("B", "1965", None)
+        left = {work["ref"]: work for work in first["to_place"]}
+        ref = b[:8]
+        assert a[:8] not in left
+        assert (left[ref]["title"], left[ref]["date"], left[ref]["now_in"]) == ("B", "1965", None)
         assert first["to_place_count"] == first["proposal"]["unplaced"] == len(left)
 
-        placings = [f"Pop art: {', '.join(left)}"]
-        second, _ = await call(server_url, action="propose", arranged_by="school", placings=placings, name="Schools")
+        by_ref = [f"Pop art: {', '.join(left)}"]
+        second, _ = await call(server_url, action="propose", arranged_by="school", placings=by_ref, name="Schools")
         assert second["to_place"] == []
+        # Given back by their whole ids, which is what makes the theme over HTTP.
+        held = {work_id[:8]: work_id for work_id in display.propose_arrangement("school").order}
+        placings = [f"Pop art: {', '.join(held[each] for each in left)}"]
         assert second["proposal"]["placings"] == placings
         assert second["proposal"]["name"] == "Schools"
         assert [(group["name"], group["works"], group["placed"]) for group in second["proposal"]["groups"]] == [
@@ -366,7 +370,7 @@ class TestForAnAgent:
         ]
         assert display.list_themes() == []
 
-        created, _ = await call(server_url, action="create", arranged_by="school", placings=placings, name="Schools")
+        created, _ = await call(server_url, action="create", arranged_by="school", placings=by_ref, name="Schools")
         read, _ = await call(server_url, action="get", theme_id=created["theme"]["theme_id"])
         assert [group["work_ids"] for group in read["arrangement"]["groups"]] == [
             [a],
@@ -386,8 +390,8 @@ class TestForAnAgent:
 
         proposed, _ = await call(server_url, action="propose", arranged_by="subject")
 
-        offered = {work["artwork_id"]: work["now_in"] for work in proposed["to_place"]}
-        assert {work: offered[work] for work in works} == dict.fromkeys(works, "Sea")
+        offered = {work["ref"]: work["now_in"] for work in proposed["to_place"]}
+        assert {work: offered[work[:8]] for work in works} == dict.fromkeys(works, "Sea")
 
     async def test_by_hand_is_an_order_to_choose_and_none_to_propose(self, server_url, display, made):
         theme = display.add_theme(name="Through time", arranged_by="year")

@@ -774,6 +774,12 @@ class BetterScansOut(BaseModel):
     earlier: EarlierImageOut | None
 
 
+class BetterScansListOut(BaseModel):
+    """What is known of better scans of several held works, in the order they were named."""
+
+    works: list[BetterScansOut]
+
+
 class TakeBetterScan(BaseModel):
     """The press that takes a scan. `compared` says the curator has looked at it beside the picture held."""
 

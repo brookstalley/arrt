@@ -162,6 +162,9 @@ ignores them, and the catalogue's shape generation does not move.
   `arrt/src/arrt/mcp/bindings.py`, `arrt/src/arrt/http/static/core/asking.js`, `arrt/tests/eval/ask.py`,
   `arrt/tests/eval/test_ask_requests.py`, `.prawduct/artifacts/ask-agent-findings.md`,
   `.prawduct/artifacts/agents-and-memory.md`, new `.prawduct/changes/ask-arranges-and-improves.md`.
+- **Changed while building:** the list is `art_scans`' `small`, and the card asks `GET /api/better-scans` for several works at
+  once. `core/better.js` draws both places. From the whole evaluation: Ask is told which actions are open to it, a reply with
+  nothing readable in it is asked for again, placings take a short `ref`, and an answer that repeats its card fails its check.
 - **Tests:** the card in a browser, with a search under way, a find to press, a find to compare, and nothing found.
 - **Done when:** every evaluation request passes within the $2 the owner allowed; all suites pass; the boundary review is clean;
   #177 says what is built and what is left.

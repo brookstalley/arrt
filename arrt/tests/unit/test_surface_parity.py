@@ -1350,6 +1350,7 @@ def test_the_watch_projections_agree_value_for_value():
 READ_ROUTE_TWINS: dict[str, tuple[str, str]] = {
     "/api/works": ("art_catalogue", "list"),
     "/api/works/{artwork_id}": ("art_catalogue", "get"),
+    "/api/better-scans": ("art_scans", "status"),
     "/api/works/{artwork_id}/better-scans": ("art_scans", "status"),
     "/api/acquisitions": ("art_catalogue", "queue"),
     "/api/acquisitions/causes": ("art_catalogue", "failures"),

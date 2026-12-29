@@ -18,6 +18,7 @@ from scripted_model import (
     ScriptedModel,
     answered_by,
     calls,
+    garbles,
     says,
     unpriced,
     unreported,
@@ -60,6 +61,54 @@ async def test_the_step_limit_it_is_given_is_the_one_that_binds():
     assert events[-1]["code"] == "STEP_LIMIT"
     assert "stopped after 3 steps" in events[-1]["message"]
     assert len(model.seen) == 3
+
+
+@pytest.mark.parametrize(
+    "nothing",
+    [garbles("art_theme", '["propose"'), says("")],
+    ids=["a garbled call", "nothing at all"],
+)
+async def test_a_reply_with_nothing_readable_in_it_is_asked_for_again(nothing):
+    """The loop ends at a message with no call in it, and the curator was left with a blank answer."""
+    model = ScriptedModel(replies=[calls(SEARCH), nothing, says("Here it is.")])
+    ask = Ask(answered, model, step_limit=8, record_cost=unrecorded)
+
+    events = await events_of(ask)
+
+    assert (events[-1]["type"], events[-1]["content"]) == ("stream_end", "Here it is.")
+    assert events[-1]["metadata"]["steps"] == 3
+    # No empty message is sent back, which a provider may refuse.
+    assert all(
+        message.content or getattr(message, "tool_calls", None) or getattr(message, "invalid_tool_calls", None)
+        for message in model.seen[-1]
+    )
+
+
+async def test_a_model_told_its_call_could_not_be_read_is_told_which():
+    model = ScriptedModel(replies=[garbles("art_theme", '["propose"'), says("Here it is.")])
+    ask = Ask(answered, model, step_limit=8, record_cost=unrecorded)
+
+    await events_of(ask)
+
+    assert model.seen[-1][-1].tool_call_id == "call-garbled"
+    assert model.seen[-1][-1].status == "error"
+
+
+async def test_asking_again_stops_at_the_step_limit():
+    model = ScriptedModel(replies=[garbles("art_theme", '["propose"') for _ in range(9)])
+    ask = Ask(answered, model, step_limit=3, record_cost=unrecorded)
+
+    events = await events_of(ask)
+
+    assert (events[-1]["type"], events[-1]["code"]) == ("stream_error", "STEP_LIMIT")
+    assert len(model.seen) == 3
+
+
+def test_the_instruction_lists_every_action_open_to_ask_and_no_other():
+    told = ASK_SYSTEM.rpartition("The only actions open to you")[2]
+
+    for tool, actions in ASK_SCOPE.items():
+        assert f"{tool} {', '.join(sorted(actions))}" in told
 
 
 async def test_a_step_that_reported_no_cost_is_counted_rather_than_read_as_free():
@@ -118,10 +167,52 @@ def test_ask_may_propose_a_theme_and_never_write_one(action):
     assert "not available here" in outside(ASK_SCOPE, "art_theme", action)["error"]
 
 
+async def test_a_reply_carries_each_work_it_looked_for_bigger_scans_of_once():
+    """Which works, and not what was found: the search outlives the reply, and the page asks how it stands."""
+    waves = {"artwork_id": "w-1", "title": "Waves", "state": "looking", "scans": []}
+    swans = {"artwork_id": "w-2", "title": "Swans", "state": "cannot", "scans": []}
+
+    def looking(_name, arguments):
+        if arguments["action"] == "small":
+            return {"success": True, "works": [{"artwork_id": "w-3", "title": "Only listed"}]}
+        return {"success": True, "better_scans": [waves, swans] if arguments["action"] == "look" else [swans]}
+
+    ask = Ask(
+        looking,
+        ScriptedModel(
+            replies=[
+                calls(("art_scans", {"action": "small"})),
+                calls(("art_scans", {"action": "look", "artwork_ids": ["w-1", "w-2"]})),
+                calls(("art_scans", {"action": "status", "artwork_ids": ["w-2"]})),
+                says("Two are small, and the museums are being asked."),
+            ]
+        ),
+        step_limit=5,
+        record_cost=unrecorded,
+    )
+
+    events = await events_of(ask)
+
+    assert events[-1]["metadata"]["scans"] == [{"artwork_id": "w-1", "title": "Waves"}, {"artwork_id": "w-2", "title": "Swans"}]
+    said = [event["arguments_summary"] for event in events if event["type"] == "tool_call_start"]
+    assert said == [
+        "Finding the works too small for your walls",
+        "Asking the museums for bigger scans",
+        "Reading what bigger scans were found",
+    ]
+
+
+@pytest.mark.parametrize("action", ["take", "go_back"])
+def test_ask_may_look_for_a_bigger_scan_and_never_take_one(action):
+    assert outside(ASK_SCOPE, "art_scans", "look") is None
+    assert "not available here" in outside(ASK_SCOPE, "art_scans", action)["error"]
+
+
 async def test_a_reply_that_proposes_nothing_offers_nothing_to_make():
     ask = Ask(answered, ScriptedModel(replies=[says("Hello.")]), step_limit=2, record_cost=unrecorded)
 
-    assert (await events_of(ask))[-1]["metadata"]["proposals"] == []
+    ended = (await events_of(ask))[-1]["metadata"]
+    assert (ended["proposals"], ended["scans"]) == ([], [])
 
 
 async def test_a_thread_is_replying_until_its_stream_is_read_to_the_end():

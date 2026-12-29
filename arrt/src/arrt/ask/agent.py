@@ -30,16 +30,16 @@ from typing import Any, Final
 from uuid import UUID
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import ModelCallLimitMiddleware
+from langchain.agents.middleware import AgentMiddleware, AgentState, ModelCallLimitMiddleware, hook_config
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, RemoveMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool
 from threetears.langgraph.streaming import CANCELLED_ERROR_CODE, DEFAULT_ERROR_CODE, StreamingResponse
 
 from arrt import clock as ambient
-from arrt.ask.cards import cards_for, proposals_in
+from arrt.ask.cards import cards_for, proposals_in, scans_in
 from arrt.ask.prompt import ASK_SCOPE, ask_system
 from arrt.library.discovery.openrouter import budget_spent, names_the_key_limit
 from arrt.library.services.spend import SpendTotal
@@ -251,7 +251,9 @@ class Ask:
                 self._model,
                 self._tools,
                 system_prompt=system,
-                middleware=[ModelCallLimitMiddleware(run_limit=self._step_limit, exit_behavior="error")],
+                # What follows the model runs last to first, so the limit has counted a call
+                # before it is asked for again: the other way round it never would.
+                middleware=[_AskAgain(), ModelCallLimitMiddleware(run_limit=self._step_limit, exit_behavior="error")],
             )
             # The graph's own step bound is set far past the call limit, so the call
             # limit is the one that binds. Each model call costs several graph steps
@@ -271,6 +273,7 @@ class Ask:
                     "steps": tally.steps,
                     "cards": cards_for(answer, tally.payloads),
                     "proposals": proposals_in(tally.payloads),
+                    "scans": scans_in(tally.payloads),
                 }
             )
         except ModelCallLimitExceededError as exc:
@@ -398,6 +401,33 @@ class _Lines:
 
     async def publish(self, payload: bytes) -> None:
         await self._queue.put(payload)
+
+
+class _AskAgain(AgentMiddleware[Any, None, Any]):
+    """Asks the model again when what came back holds neither an answer nor a call that can be made.
+
+    LangChain ends its loop at a message with no tool calls, and the curator would be left
+    with a blank answer. A call whose arguments cannot be read is not one: it is set aside
+    in `invalid_tool_calls`. The evaluation met this once in seven placings of 61 works
+    (2026-12-29), where a reply is read whole; read as a stream, as here, a garbled call is
+    mostly mended, and one that is not an object at all still ends the loop. LangChain tells
+    the model which call it could not read as it asks again; a message with nothing in it is
+    taken back first, since a provider may refuse one. The step limit counts each asking.
+    """
+
+    @hook_config(can_jump_to=["model"])
+    def after_model(self, state: AgentState[Any], runtime: object) -> dict[str, Any] | None:
+        del runtime  # LangChain passes it by this name, and nothing here reads it.
+        last = state["messages"][-1]
+        if not isinstance(last, AIMessage) or last.tool_calls:
+            return None
+        if last.invalid_tool_calls:
+            log.warning("ask was sent a call it could not read, and asks again", extra={"event": "ask.unreadable_call"})
+            return {"jump_to": "model"}
+        if not _text_of(last.content).strip():
+            log.warning("ask was sent an empty reply, and asks again", extra={"event": "ask.empty_reply"})
+            return {"jump_to": "model", "messages": [RemoveMessage(id=last.id or "")]}
+        return None
 
 
 @dataclass
@@ -598,6 +628,9 @@ _SAID: Final[Mapping[tuple[str, str], str]] = {
     ("art_catalogue", "topic"): "Looking at a topic in your collection",
     ("art_theme", "list"): "Looking at your themes",
     ("art_theme", "propose"): "Arranging your collection by {arranged_by}",
+    ("art_scans", "small"): "Finding the works too small for your walls",
+    ("art_scans", "look"): "Asking the museums for bigger scans",
+    ("art_scans", "status"): "Reading what bigger scans were found",
     ("art_taste", "list"): "Reading your taste",
     ("art_taste", "set"): "Recording your taste: {sentiment} “{value}”",
 }

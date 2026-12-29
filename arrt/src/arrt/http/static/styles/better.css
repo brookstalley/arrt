@@ -1,0 +1,103 @@
+/* Better scans of works already here (`core/better.js`), on a work's page and under an answer of Ask's. */
+
+.better {
+  padding-top: clamp(2rem, 4vw, 3rem);
+}
+
+.better h2 {
+  margin: 0 0 0.9rem;
+  font: 400 1.55rem / 1.15 var(--font-label);
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
+}
+
+.better h2:focus {
+  outline: none;
+}
+
+.better p {
+  margin: 0;
+  max-width: 62ch;
+}
+
+.better-said:empty,
+.better-earlier:empty {
+  display: none;
+}
+
+.better-finds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5) var(--space-6);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.better-finds:empty {
+  display: none;
+}
+
+/* The picture beside what is said of it, at one width, so the sizes line up. */
+.better-find {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 18rem);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.better-words {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.better-size {
+  color: var(--text-strong);
+}
+
+.better-whose,
+.better-became {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.better-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.better-earlier {
+  margin-top: var(--space-4);
+}
+
+/* -- under an answer of Ask's ---------------------------------------------------------- */
+
+.ask-scans .better {
+  padding: 0 0 var(--space-4);
+}
+
+.better-works {
+  display: grid;
+  gap: var(--space-5);
+  margin-top: var(--space-4);
+}
+
+.better-works:empty,
+.better-rest:empty {
+  display: none;
+}
+
+.better-work h3 {
+  margin: 0;
+  font: 500 var(--text-md) / 1.4 var(--font-ui);
+}
+
+.better-rest {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}

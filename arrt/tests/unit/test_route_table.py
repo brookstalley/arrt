@@ -26,6 +26,7 @@ RECORDED: tuple[tuple[str, str, str, str | None], ...] = (
     ("POST", "/api/works/archive", "archive_works", "ArchivedWorksOut"),
     ("GET", "/api/works/{artwork_id}", "get_work", "WorkDetailOut"),
     ("POST", "/api/works/{artwork_id}/acquisition/retry", "retry_acquisition", "AcquisitionStateOut"),
+    ("GET", "/api/better-scans", "list_better_scans", "BetterScansListOut"),
     ("GET", "/api/works/{artwork_id}/better-scans", "get_better_scans", "BetterScansOut"),
     ("POST", "/api/works/{artwork_id}/better-scans", "look_for_better_scans", "BetterScansOut"),
     ("POST", "/api/works/{artwork_id}/better-scans/{key}", "take_better_scan", "BetterScansOut"),

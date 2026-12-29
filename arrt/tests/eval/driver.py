@@ -56,6 +56,10 @@ SYSTEM = (
 LOCAL = "<local>"
 
 
+#: How many replies with nothing readable in them a run asks again for.
+ASKED_AGAIN = 3
+
+
 @dataclass
 class Outcome:
     """What a driven run produced, and what it cost to get there."""
@@ -69,6 +73,8 @@ class Outcome:
     cost_usd: float = 0.0
     #: Replies that carried no cost, so `cost_usd` is known to be short by them.
     uncosted: int = 0
+    #: Replies that held neither an answer nor a call that could be read, each asked for again.
+    asked_again: int = 0
     #: Each reply's `finish_reason`, in order, as the provider gave it.
     finish_reasons: list[str] = field(default_factory=list)
 
@@ -157,6 +163,12 @@ async def drive(
             _count(outcome, reply)
 
             if not reply.tool_calls:
+                # As Ask's agent does (`_AskAgain`), or a run would end where the product goes on.
+                unreadable = reply.invalid_tool_calls or not _text_of(reply).strip()
+                if unreadable and not outcome.provider_failed and outcome.asked_again < ASKED_AGAIN:
+                    outcome.asked_again += 1
+                    messages.pop()
+                    continue
                 break
 
             if len(caller.transcript.calls) + len(reply.tool_calls) > budget:

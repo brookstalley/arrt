@@ -33,7 +33,7 @@ from arrt.library.reasons import Reason
 from arrt.library.registry import RegistryCreator
 from arrt.library.services import spend_history
 from arrt.library.services.artists import HeldArtist
-from arrt.library.services.better_scans import BetterScan, BetterScans, SearchState
+from arrt.library.services.better_scans import MAX_WORKS_ASKED, BetterScan, BetterScans, SearchState
 from arrt.library.services.catalogue import DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, ArtworkDetail, ArtworkListing, FacetGroup
 from arrt.library.services.discovery import VerdictOutcome
 from arrt.library.services.get import Skipped
@@ -78,6 +78,7 @@ from arrt.persistence.records import (
     ArrangedBy,
     Artist,
     Artwork,
+    ArtworkStatus,
     Client,
     Display,
     MatColor,
@@ -347,15 +348,57 @@ def _retry_acquisition(services: Services, arguments: Mapping[str, Any]) -> dict
     return ok(acquisition=_acquisition_fields(state), notice=_retry_notice(state))
 
 
+def _hanging_small(services: Services, _arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The Library's sizes judged by Programming's screens: neither side knows the other's half."""
+    held = services.catalogue.matching_ids(status=ArtworkStatus.ACCEPTED.value)
+    sizes = services.catalogue.original_sizes(held)
+    judged = services.display.hanging_small(sizes)
+    listed = list(judged.works)[:MAX_WORKS_ASKED]
+    details = {entry.artwork.id: entry for entry in services.catalogue.resolve_details(listed)}
+    against = (
+        "No wall has reported its screen lately, so works were judged against a 4K television."
+        if judged.assumed
+        else f"Judged against the screens of {', '.join(sorted(judged.screens))}."
+    )
+    notes = [against]
+    if judged.unjudged and not judged.assumed:
+        notes.append(f"Not judged, having reported no screen lately: {', '.join(judged.unjudged)}.")
+    notes.append(
+        "action='look' asks the museums for bigger scans of these."
+        if listed
+        else "Every work with a picture fills every wall judged."
+    )
+    return ok(
+        works=[
+            {
+                "artwork_id": work_id,
+                "title": details[work_id].artwork.title,
+                "artist": None if (artist := details[work_id].artist) is None else artist.name,
+                "width": sizes[work_id][0],
+                "height": sizes[work_id][1],
+                "walls": [
+                    # Rounded down, or a work just short of a wall would be listed as filling it.
+                    {"wall": name or None, "fills_percent": int(share * 100)}
+                    for name, share in judged.works[work_id].items()
+                ],
+            }
+            for work_id in listed
+        ],
+        total=len(judged.works),
+        held=len(sizes),
+        notice=" ".join(notes),
+    )
+
+
 def _scans_status(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    artwork_id = arguments.get("artwork_id")
-    known = services.better_scans.searched() if artwork_id is None else [services.better_scans.of(artwork_id)]
-    return ok(works=[_better_scans_fields(each) for each in known], notice=_better_scans_notice(known) or None)
+    named = arguments.get("artwork_ids")
+    known = services.better_scans.searched()[:MAX_WORKS_ASKED] if named is None else services.better_scans.of_each(named)
+    return ok(better_scans=[_better_scans_fields(each) for each in known], notice=_better_scans_notice(known) or None)
 
 
 def _look_for_scans(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
     known = services.better_scans.look_for(arguments["artwork_ids"])
-    return ok(works=[_better_scans_fields(each) for each in known], notice=_better_scans_notice(known) or None)
+    return ok(better_scans=[_better_scans_fields(each) for each in known], notice=_better_scans_notice(known) or None)
 
 
 def _take_scan(services: Services, arguments: Mapping[str, Any]) -> dict[str, Any]:
@@ -700,7 +743,7 @@ def _propose_arrangement(services: Services, arguments: Mapping[str, Any]) -> di
     by = _arranged_by(arguments)
     if by is None:
         raise ServiceError("By hand is the order a curator gives, so there is none to propose. Choose year, school or subject.")
-    placings = arguments.get("placings") or []
+    placings = _placings(services, arguments)
     arrangement = services.display.propose_arrangement(by, placings=placings)
     works = {entry.artwork.id: entry for entry in services.catalogue.resolve_details(arrangement.order)}
     # The works still to be placed: for a school, those with none recorded. For a
@@ -713,6 +756,7 @@ def _propose_arrangement(services: Services, arguments: Mapping[str, Any]) -> di
         if arrangement.arranged_by is ArrangedBy.SUBJECT
         else list(arrangement.unplaced)
     )
+    refs = _refs(arrangement.order)
     return ok(
         proposal={
             "name": arguments.get("name"),
@@ -735,7 +779,7 @@ def _propose_arrangement(services: Services, arguments: Mapping[str, Any]) -> di
         },
         to_place=[
             {
-                "artwork_id": work_id,
+                "ref": refs[work_id],
                 "title": works[work_id].artwork.title,
                 "artist": None if (artist := works[work_id].artist) is None else artist.name,
                 "date": works[work_id].artwork.date_created,
@@ -745,6 +789,43 @@ def _propose_arrangement(services: Services, arguments: Mapping[str, Any]) -> di
         ],
         to_place_count=len(to_place),
     )
+
+
+#: The fewest characters of an id that stand for it in placings. An id has 36, and a model
+#: copies one for every work it places: a slip in a long call costs the whole of it. By
+#: eight, placing 64 works is a call of some 540 tokens (measured 2026-12-29).
+REF_CHARS: Final[int] = 8
+
+
+def _refs(work_ids: Sequence[str]) -> dict[str, str]:
+    """The opening characters of each id that tell it from the rest, as many for every one."""
+    length = REF_CHARS
+    while len({work_id[:length] for work_id in work_ids}) < len(set(work_ids)):
+        length += 1
+    return {work_id: work_id[:length] for work_id in work_ids}
+
+
+def _placings(services: Services, arguments: Mapping[str, Any]) -> list[str]:
+    """The placings a call gives, each work named by its whole id however the call named it."""
+    lines = arguments.get("placings") or []
+    if not lines:
+        return []
+    held = services.catalogue.matching_ids()
+
+    def whole(name: str) -> str:
+        if name in held or len(name) < REF_CHARS:
+            return name
+        meant = [work_id for work_id in held if work_id.startswith(name)]
+        if len(meant) > 1:
+            raise ServiceError(f"{name} is the start of {len(meant)} works' ids. Give more of the one you mean.")
+        return meant[0] if meant else name
+
+    written = []
+    for line in lines:
+        group, colon, names = line.rpartition(":")
+        # One with no colon is refused by the reader of placings, who says how to write one.
+        written.append(f"{group}: {', '.join(whole(each.strip()) for each in names.split(','))}" if colon else line)
+    return written
 
 
 def _arranged_by(arguments: Mapping[str, Any]) -> str | None:
@@ -778,7 +859,7 @@ def _create_theme(services: Services, arguments: Mapping[str, Any]) -> dict[str,
         name=arguments["name"],
         description=arguments.get("description"),
         arranged_by=_arranged_by(arguments),
-        placings=arguments.get("placings") or (),
+        placings=_placings(services, arguments),
     )
     return ok(theme=_theme_fields(theme))
 
@@ -2744,6 +2825,7 @@ BINDINGS: Final[Mapping[tuple[str, str], Binding]] = {
     ("art_catalogue", "archive"): _archive_artwork,
     ("art_catalogue", "restore"): _restore_artwork,
     ("art_catalogue", "retry_acquisition"): _retry_acquisition,
+    ("art_scans", "small"): _hanging_small,
     ("art_scans", "status"): _scans_status,
     ("art_scans", "look"): _look_for_scans,
     ("art_scans", "take"): _take_scan,

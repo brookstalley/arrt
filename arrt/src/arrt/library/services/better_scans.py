@@ -227,11 +227,7 @@ class BetterScanService:
         A work already being looked for is left to it. One that cannot be looked
         for says why, and does not stop the others.
         """
-        wanted = list(dict.fromkeys(artwork_ids))
-        if not wanted:
-            raise ServiceError("Name at least one work to look for better scans of.")
-        if len(wanted) > MAX_WORKS_ASKED:
-            raise ServiceError(f"At most {MAX_WORKS_ASKED} works can be looked for at once, and {len(wanted)} were named.")
+        wanted = _named(artwork_ids)
         askable = [artwork_id for artwork_id in wanted if self._cannot(artwork_id) is None]
         with self._lock:
             for artwork_id in askable:
@@ -287,6 +283,10 @@ class BetterScanService:
             silent=search.silent,
             looked_at=search.looked_at,
         )
+
+    def of_each(self, artwork_ids: Sequence[str]) -> Sequence[BetterScans]:
+        """`of` for each of these works, in the order given, once each."""
+        return [self.of(artwork_id) for artwork_id in _named(artwork_ids)]
 
     def searched(self) -> Sequence[BetterScans]:
         """Every work searched for since the server started, the latest asked for first."""
@@ -513,12 +513,12 @@ class BetterScanService:
         """Why no better scan of this work can be looked for, or `None` when one can."""
         artwork = self._catalogue.get_artwork(artwork_id).artwork
         if artwork.status is not ArtworkStatus.ACCEPTED:
-            return "It is archived. Restore it to look for a better scan."
+            return "Archived. Restore to look for a better scan."
         held = self._catalogue.get_original(artwork_id)
         if held is None or not self._on_disk(held.relative_path):
-            return "It has no picture here yet to compare a better one with."
+            return "No picture here yet to compare a better one with."
         if artwork.wikidata_qid is None:
-            return "It is not matched to Wikidata, so the museums cannot be asked for it. Match it, then look again."
+            return "Not matched to Wikidata, so the museums cannot be asked. Match on Wikidata, then look again."
         return None
 
     def _source_for(self, artwork_id: str, scan: BetterScan) -> str:
@@ -573,3 +573,13 @@ class BetterScanService:
 def _broke(search: _Search) -> None:
     search.state = SearchState.BROKE
     search.note = "The search met an error and stopped. Look again."
+
+
+def _named(artwork_ids: Sequence[str]) -> list[str]:
+    """The works a request names, once each, refusing none and too many."""
+    wanted = list(dict.fromkeys(artwork_ids))
+    if not wanted:
+        raise ServiceError("Name at least one work.")
+    if len(wanted) > MAX_WORKS_ASKED:
+        raise ServiceError(f"At most {MAX_WORKS_ASKED} works can be named at once, and {len(wanted)} were.")
+    return wanted

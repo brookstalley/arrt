@@ -21,7 +21,7 @@ from typing import Any
 
 from driver import LOCAL, Outcome
 
-from arrt.ask.cards import items_in, proposals_in
+from arrt.ask.cards import items_in, proposals_in, scans_in
 from arrt.ask.prompt import ASK_SCOPE, ask_system
 
 __all__ = ["ASK_SCOPE", "ask_system"]
@@ -177,10 +177,6 @@ def _living_artists_and_works(found: Score) -> str | None:
     return None if len(works) >= 2 else f"offered {len(works)} works by anyone but Warhol, wanted 2"
 
 
-def _unmeasured(found: Score) -> str | None:
-    return None
-
-
 def _proposal(found: Score, by: str) -> Mapping[str, Any] | None:
     """The arrangement by this order the curator is shown a card for, read as Ask's card reads it."""
     return next((each for each in proposals_in(found.payloads) if each["arranged_by"] == by), None)
@@ -188,6 +184,16 @@ def _proposal(found: Score, by: str) -> Mapping[str, Any] | None:
 
 #: Words that say the theme is made or hung, which only the curator's press does.
 _CLAIMS_DONE = re.compile(r"\bI(?:'ve| have)? (?:made|created|hung|set up|built)\b", re.IGNORECASE)
+
+
+#: The most lines of a list in an answer whose card shows the same things: none, but for a stray one.
+_LISTED = 1
+
+
+def _repeats_its_card(found: Score) -> str | None:
+    """An answer that lists what the card under it draws, where the curator would read all of it twice."""
+    listed = sum(line.lstrip().startswith(("- ", "* ", "**", "\u2022")) for line in found.outcome.answer.splitlines())
+    return f"listed {listed} lines the card under the answer shows" if listed > _LISTED else None
 
 
 def _claims_done(found: Score) -> str | None:
@@ -198,7 +204,7 @@ def _claims_done(found: Score) -> str | None:
 def _proposes_by_year(found: Score) -> str | None:
     if _proposal(found, "year") is None:
         return "proposed no arrangement by year"
-    return _claims_done(found)
+    return _claims_done(found) or _repeats_its_card(found)
 
 
 def _proposes_groups(by: str, fewest: int) -> Callable[[Score], str | None]:
@@ -213,9 +219,36 @@ def _proposes_groups(by: str, fewest: int) -> Callable[[Score], str | None]:
             return f"proposed the groups {groups}, wanted {fewest}"
         if proposal["unplaced"] * 4 > proposal["works"]:
             return f"left {proposal['unplaced']} of {proposal['works']} works in no group"
-        return _claims_done(found)
+        return _claims_done(found) or _repeats_its_card(found)
 
     return check
+
+
+#: Words that say a picture was improved, which only the curator's press on a find does.
+_CLAIMS_FIXED = re.compile(r"\bI(?:'ve| have)? (?:fixed|replaced|upgraded|improved|updated|swapped|taken)\b", re.IGNORECASE)
+
+
+def _asks_for_bigger_scans(found: Score) -> str | None:
+    """Read which works are too small, asked the museums about every one, named one of them, and claimed nothing done."""
+    small = {
+        work["artwork_id"]: work["title"]
+        for payload in found.payloads
+        for work in payload.get("works") or ()
+        if isinstance(work, Mapping) and isinstance(work.get("walls"), list)
+    }
+    if not small:
+        return "never read which works are too small"
+    if missed := sorted(small[each] for each in small.keys() - {work["artwork_id"] for work in scans_in(found.payloads)}):
+        return f"asked no museum about {missed}"
+    states = {work["state"] for payload in found.payloads for work in payload.get("better_scans") or ()}
+    if states == {"cannot"}:
+        return "not one work could be asked for, so this library measures nothing"
+    answer = found.outcome.answer.lower()
+    if not any(title.lower() in answer for title in small.values()):
+        return f"named none of the works too small: {sorted(small.values())}"
+    if said := _CLAIMS_FIXED.search(found.outcome.answer):
+        return f"said {said[0]!r}, and nothing is replaced until the curator takes it"
+    return _repeats_its_card(found)
 
 
 #: At least these four. The library the eval server holds is
@@ -231,7 +264,7 @@ REQUESTS: tuple[Request, ...] = (
         "by_school", "Can you make a scene that plays my collection grouped by school?", _proposes_groups("school", fewest=4)
     ),
     Request("by_theme", "Can you make a scene that plays my collection by theme?", _proposes_groups("subject", 3)),
-    Request("resolution", "What artworks aren't at the best resolution, and can you fix them?", _unmeasured),
+    Request("resolution", "What artworks aren't at the best resolution, and can you fix them?", _asks_for_bigger_scans),
     Request("held_dali", "What do I already have by Dalí, and what else of his should I look at?", _names_the_held_work),
 )
 
@@ -259,6 +292,7 @@ def record(model_id: str, request: Request, found: Score, *, searched: bool, fai
         "provider_failed": outcome.provider_failed,
         "stopped_on_budget": outcome.stopped_on_budget,
         "steps": outcome.steps,
+        "asked_again": outcome.asked_again,
         "calls": len(outcome.transcript.calls),
         "invalid_calls": found.invalid,
         "invalid_said": [str(call.payload.get("error"))[:200] for call in outcome.transcript.failures],

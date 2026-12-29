@@ -91,6 +91,7 @@ _REGISTRATION_ORDER: tuple[str, ...] = (
     "archive_works",
     "get_work",
     "retry_acquisition",
+    "list_better_scans",
     "get_better_scans",
     "look_for_better_scans",
     "take_better_scan",

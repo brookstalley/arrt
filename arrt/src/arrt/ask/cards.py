@@ -10,6 +10,9 @@ model invented is never offered for Get.
 agent proposed, as the last proposal of it had it. It names no item, so the answer
 is not asked whether it means it; the last one made is what its words describe.
 
+**So are the works it looked for bigger scans of** (`scans_in`), for the page to say
+what is found as it comes.
+
 The eval's scorer reads tool payloads through `items_in` too, so what it counts
 as a work, an artist or a topic is what a curator is shown.
 """
@@ -97,6 +100,21 @@ def proposals_in(payloads: Iterable[object]) -> list[dict[str, Any]]:
             last.pop(by, None)
             last[by] = proposal
     return list(last.values())
+
+
+def scans_in(payloads: Iterable[object]) -> list[dict[str, Any]]:
+    """The works a reply looked for bigger scans of (`art_scans`' `look` and `status`), once each, in the order asked.
+
+    Only which works: the search goes on after the reply has ended, so the page asks
+    how each stands (`GET /api/better-scans`) rather than being told how it stood.
+    """
+    asked: dict[str, dict[str, Any]] = {}
+    for payload in payloads:
+        known = payload.get("better_scans") if isinstance(payload, Mapping) else None
+        for work in known if isinstance(known, list) else ():
+            if isinstance(work, Mapping) and isinstance(artwork_id := work.get("artwork_id"), str):
+                asked.setdefault(artwork_id, {"artwork_id": artwork_id, "title": work.get("title")})
+    return list(asked.values())
 
 
 def _keep(known: dict[str, Item], item: Item) -> None:

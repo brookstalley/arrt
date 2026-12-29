@@ -328,6 +328,10 @@ def _cases(rothko_id: str, kept_id: str) -> dict[tuple[str, str], tuple[dict, di
         # A theme and an arrangement are the household's own, with a card of their own (`proposals_in`).
         ("art_theme", "list"): ({}, {}),
         ("art_theme", "propose"): ({"arranged_by": "year"}, {}),
+        # A held work by its own id: a scan of it is offered by the page, and is no item to get.
+        ("art_scans", "small"): ({}, {}),
+        ("art_scans", "look"): ({"artwork_ids": [kept_id]}, {}),
+        ("art_scans", "status"): ({}, {}),
         # A judgment carries a name and no QID, so the taste offers nothing to get.
         ("art_taste", "list"): ({}, {}),
         ("art_taste", "set"): ({"kind": "artist", "value": "Klimt", "sentiment": "loves", "open_to_more": True}, {}),

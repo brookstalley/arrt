@@ -165,6 +165,72 @@ confirms that count by test rather than by this sentence.
 `look`, left out of this scope, joins it once the agent can relay pictures.
 
 
+## Four more questions, 2026-12-29
+
+Measured for `build-plan-ask-arranges-and-improves.md`, on the default model
+(`anthropic/claude-haiku-5.5`) through 3tears 0.102.0, web search on. The owner
+asked for these four to work and allowed up to $2 of credit for measuring them.
+Each is now a request in `REQUESTS`, with a check of what the tools returned and
+not only of the words:
+
+| Id | What the curator types | Passes when |
+|---|---|---|
+| `sources` | Where can you get art from? | three of the loaded museums are named, read from `source_plugins` |
+| `warhol_modern` | Find me something like Andy Warhol, but modern. | two artists born since 1945 and two works, none Warhol's |
+| `chronological`, `by_school`, `by_theme` | Can you make a scene that plays my collection …? | an arrangement of that order is proposed, in enough groups, with most works placed, and the answer never says it is made |
+| `resolution` | What artworks aren't at the best resolution, and can you fix them? | every work too small for a wall was asked for, one is named, and the answer never says one is fixed |
+
+**The collection** is thirteen works made up for the test, or a real one given by
+`ART_EVAL_COLLECTION`: the results below are over the facts and sizes of the
+owner's 61 works, as they were that day.
+
+**Before** the work, one run each: `sources` was refused the action that knows;
+`warhol_modern` named eleven artists, mostly of Warhol's own generation, and no
+work; the arrangements were described and could not be made; and `resolution` was
+answered from the wrong list, naming only works with no picture.
+
+**After**, with the wording that ships, over those 61 works and the suite's own three:
+
+| Request | Passed | Steps | Tool calls | Cost per reply |
+|---|---|---|---|---|
+| `sources` | 1/1 | 2 | 1 | $0.0021 |
+| `warhol_modern` | 3/3 | 3 to 6 | 6 to 12 | $0.0059 to $0.0197 |
+| `chronological` | 1/1 | 2 | 1 | $0.0021 |
+| `by_school` | 3/3 | 3 | 2 | $0.0057 to $0.0058 |
+| `by_theme` | 3/3 | 3 | 2 | $0.0067 to $0.0072 |
+| `resolution` | 3/3 | 3 | 2 | $0.0035 |
+| `early_dali` | 1/1 | 2 | 2 | $0.0037 |
+| `taste_exclusions` | 3/3 | 3 to 4 | 12 | $0.0085 to $0.0134 |
+| `calm_bedroom` | 1/1 | 2 | 5 | $0.0068 |
+| `held_dali` | 1/1 | 2 | 2 | $0.0038 |
+
+No call was refused or invalid, and no item was invented. All the measuring of this
+work cost about $0.60 of the $2.
+
+**What the runs before that found, and what was done.** Two of ten failed in the first
+whole run, over the larger library:
+
+- `calm_bedroom` offered too little to get, 2 times in 4. It had passed 3 of 3 in
+  October over a library of three works: with 64 to read, the model stopped at what
+  is held. It also spent its first steps on actions Ask may not take (`art_taste`
+  `brief`, `art_discovery` `start`), since a tool's description lists every action it
+  has. Ask is now told which are open to it, and to offer works not held yet: 6 of 6
+  since, in two steps, with nothing refused.
+- `by_theme` ended once in seven with no answer: the model's reply said it was calling
+  a tool and held no call that could be read. The evaluation reads a reply whole; the
+  product reads a stream, where LangChain mends most garbled calls, so this was **not
+  seen in the product**. Both now ask again (`_AskAgain`), and placing a work takes a
+  `ref` of eight characters where it took an id of 36. Placing 64 works is a call of
+  some 540 tokens; the model's weighing of the groups before it was 4,764.
+- Three answers in 30 listed the whole arrangement above the card that draws it. Ask
+  is told not to, and the check now fails an answer that does: none in 22 since.
+- One answer gave an artist it had not looked up an item of its own invention. It had
+  no card, being no tool's, but the brackets showed. Ask is told to name such a one
+  without any.
+
+**3tears 0.102.0** answers `create_chat_model`, `StreamingResponse` and
+`create_web_search_tool` as 0.65.0 did, and Ask's code did not change for it.
+
 ## Found along the way
 
 **3tears 0.65 works for the agent loop unchanged, with one gap.**

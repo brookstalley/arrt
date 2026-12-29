@@ -67,6 +67,7 @@ from arrt.programming.manifest.builder import ManifestBuild
 from arrt.programming.reports import (
     SCREEN_MEMORY,
     SCREEN_REFRESH,
+    HangingSmall,
     Reports,
     SizeJudgement,
     ThemesSeen,
@@ -514,6 +515,10 @@ class DisplayService:
     def too_small_for_walls(self, theme_id: str) -> Mapping[str, Sequence[str]]:
         """For each of the theme's works too small for a wall hanging it, those walls' names, in name order."""
         return self._reports.too_small_for_walls(theme_id)
+
+    def hanging_small(self, sizes: Mapping[str, tuple[int, int]]) -> HangingSmall:
+        """Which works of these sizes would not fill every wall, and how much of each they fill (`Reports.hanging_small`)."""
+        return self._reports.hanging_small(sizes)
 
     def published_manifest_v2(self, wall_id: str) -> bytes | None:
         """The bytes of this wall's feed as last published, or None if nothing has been."""

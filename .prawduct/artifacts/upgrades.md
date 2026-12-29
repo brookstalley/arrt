@@ -63,6 +63,13 @@ four acts, for the work page's *A better scan* part, the
   (`data-model.md` § ReplacedOriginal), and changes places with the held one on a
   press. The mat stays through both.
 
+**Which works to ask about** is a question about walls, so the Library does not
+answer it. `art_scans`' `small` lists the works that do not fill a wall (a Player
+never enlarges one, so such a work hangs at its own size), and Ask, asked which
+works are not at their best, reads that list and looks for every work on it. The
+finds come in under its answer, each with the press or the comparison above. Ask
+itself takes nothing.
+
 **What it takes from the design below, and what it does not.** The increment,
 constraint 16, the old image kept until the next replacement and the mat kept
 are as designed. The same-picture gate is the comparison Arrt already had for
