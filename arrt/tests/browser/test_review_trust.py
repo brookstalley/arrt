@@ -1,11 +1,11 @@
 """Review says what it doesn't know, holds a verdict for Undo, and opens scans across the card.
 
-A card whose model note says no source confirms the work carries *Not
-confirmed*, and one nobody asked about *Unchecked*; neither ever reads as
-confirmed. The model's Markdown reaches the page as words and links, never as
-brackets and asterisks, and never as markup. A verdict waits a few seconds with
-Undo beside it before it is sent, because the server cannot take an acceptance
-back; leaving the page sends it rather than losing it.
+A card whose work nothing that was found names carries *Not confirmed*, and one
+there was nothing to check against *Unchecked*; neither ever reads as confirmed.
+The model's Markdown reaches the page as words and links, never as brackets and
+asterisks, and never as markup. A verdict waits a few seconds with Undo beside it
+before it is sent, because the server cannot take an acceptance back; leaving the
+page sends it rather than losing it.
 """
 
 import re
@@ -77,8 +77,10 @@ def test_each_confirmation_is_said_and_none_reads_as_confirmed(ui):
     expect(badge("unasked", "Unchecked")).to_have_text("? Unchecked", use_inner_text=True)
     expect(badge("invented", "Not confirmed")).to_have_text("? Not confirmed", use_inner_text=True)
     expect(footer("found")).not_to_contain_text(re.compile(r"onfirm|Unchecked"), use_inner_text=True)
-    expect(footer("unasked"), "unknown is not the model saying no").not_to_contain_text("Not confirmed", use_inner_text=True)
-    # The sentence only where the model said no; unknown claims neither way.
+    expect(footer("unasked"), "nothing to check against is not looking and finding none").not_to_contain_text(
+        "Not confirmed", use_inner_text=True
+    )
+    # The sentence only where sources were read and none names the work; unknown claims neither way.
     expect(_card(ui, "invented").locator(".note.not-confirmed")).to_have_text(
         re.compile(r"^No source the Get found"), use_inner_text=True
     )

@@ -22,8 +22,14 @@ import { el, fill } from "./render.js";
 const SMALL = 480;
 const LARGE = 2048;
 
-/* Where each copy of a scan's picture is, as `copiesOf` answers it, or null. */
+/* Whose a scan is, in words: the museum's, or `whose` for one that is no museum's to name,
+ * as the picture a work already has. */
+export const whoseOf = (scan) => scan.whose || museumName(scan.provider);
+
+/* Where each copy of a scan's picture is, as `copiesOf` answers it, or null. A scan that is
+ * not a candidate's says where its own are (`copies`). */
 function copiesOfScan(scan) {
+  if (scan && scan.copies) return scan.copies;
   if (!scan || !scan.preview_available) return null;
   const at = `/api/candidate-images/${encodeURIComponent(scan.image_id)}/preview`;
   const large = `${at}?size=large`;
@@ -168,7 +174,7 @@ export function scanStrip(card, scans, { showing, choose }) {
     const colour = el("span", { class: "scan-colour" });
     const button = el("button", { type: "button", class: "arrival-scan", "aria-pressed": scan === showing ? "true" : "false" }, [
       frame,
-      el("span", { class: "scan-whose", text: museumName(scan.provider) }),
+      el("span", { class: "scan-whose", text: whoseOf(scan) }),
       el("span", { class: "scan-size", text: sizeWords(scan, scans) }),
       colour,
       scan.shows_picture === false ? el("span", { class: "scan-another", text: ANOTHER_PICTURE }) : null,

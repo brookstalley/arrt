@@ -27,7 +27,7 @@ from types import ModuleType
 
 import httpx
 import pytest
-from fakes import a_work, a_work_list, spent, stored_awaiting_approval, works
+from fakes import a_work, a_work_list, an_image, spent, stored_awaiting_approval, works
 
 from arrt.library.acquisition.urls import UrlRefused
 from arrt.library.discovery.engine import (
@@ -389,8 +389,8 @@ def test_each_proposed_work_carries_the_engines_reason_for_it(runner, services):
         assert work.proposed_artist == "Salvador Dalí"
 
 
-def test_each_proposed_work_carries_the_engines_word_on_its_source(runner, services, engine):
-    """Through the runner, so a word the engine said and nobody stored fails here."""
+def test_each_proposed_work_carries_whether_a_source_names_it(runner, services, engine):
+    """Through the runner, so an answer the engine gave and nobody stored fails here."""
     engine.result = WorkList(
         works=(
             ProposedWork(title="The Elephants", rationale="Named in the search.", artist="Salvador Dalí", source_confirmed=True),
@@ -902,6 +902,134 @@ def test_a_cited_gallery_page_that_named_no_works_proposes_the_works_the_gallery
     assert sorted(gallery.CONTROL.found["gallery"]) == sorted(on_the_page[:24])
     assert {work.resolution_status for work in proposed} == {ResolutionStatus.RESOLVED}
     assert run.status is RunStatus.COMPLETED
+
+
+@pytest.mark.parametrize("credited", [True, False], ids=["the-page-credits-each", "the-page-is-the-artists"])
+def test_a_work_the_engine_named_and_the_gallery_lists_is_one_work_confirmed_by_the_page(
+    services, engine, settings, roster, gallery, credited
+):
+    """The excerpt named none of the page's works, which is why it was listed, so it cannot speak for one of them.
+
+    One work whether the listing credits it or leaves the artist to the page.
+    The works the engine named are stored before the gallery is asked, and the
+    pages its search read with them, so one that hangs, or a server stopped
+    meanwhile, costs neither. Run with no phase 2, whose finder would confirm the
+    work by its record.
+    """
+    [on_the_page, turned_down, *_] = re.findall(r'<span class="title">([^<]+)</span>', gallery.PAGE)
+    stored_when_asked = []
+
+    def list_works(page, artist, *, at_most):
+        [run] = services.discovery.list_runs(status=RunStatus.RESOLVING_WORKS)
+        stored_when_asked.extend(work.proposed_title for work in services.discovery.list_candidate_works(run.id))
+        stored_when_asked.extend(services.discovery.run_citations(run.id))
+        listed = roster.list_works(page, artist, at_most=at_most)
+        return listed if credited else tuple(replace(found, artist=None) for found in listed)
+
+    runner = DiscoveryRunner(
+        services.discovery,
+        services.spend,
+        engine,
+        settings.discovery_settings,
+        spawn=lambda work: work(),
+        check_page=Policy(),
+        list_works=list_works,
+    )
+    _, [rejected] = listed_run(
+        services, runner, engine, galleries=(), citations=(), works=(a_work(turned_down, artist="Iris Fennimore"),)
+    )
+    services.discovery.set_verdict(rejected.id, Verdict.REJECTED)
+
+    _, proposed = listed_run(
+        services,
+        runner,
+        engine,
+        galleries=(GalleryTarget(artist="Iris Fennimore", page_url=gallery.GALLERY_PAGE),),
+        citations=(gallery.GALLERY_PAGE,),
+        works=(
+            ProposedWork(title=on_the_page, artist="Iris Fennimore", rationale="Named.", source_confirmed=False),
+            ProposedWork(title=turned_down, artist="Iris Fennimore", rationale="Named.", source_confirmed=False),
+            ProposedWork(title="A Work Not Listed", artist="Iris Fennimore", rationale="Named.", source_confirmed=False),
+        ),
+    )
+
+    named = {work.proposed_title: work.source_confirmed for work in proposed if work.rationale == "Named."}
+    assert named == {on_the_page: True, "A Work Not Listed": False}
+    assert sorted(stored_when_asked) == sorted([on_the_page, "A Work Not Listed", gallery.GALLERY_PAGE])
+    titles = [work.proposed_title for work in proposed]
+    assert len(titles) == len(set(titles)) == 24, "the twenty-four listed, less the one turned down, and the one not listed"
+    assert {work.proposed_artist for work in proposed} == {"Iris Fennimore"}
+
+
+def an_uncrediting_runner(services, engine, settings, *, crediting=False, **listings) -> DiscoveryRunner:
+    """A runner whose galleries list these titles, by the last word of the artist's name, and credit nobody unless told."""
+
+    def list_works(page, artist, *, at_most):
+        listed = listings[artist.split()[-1].lower()]
+        return tuple(replace(an_image(title), artist=artist if crediting else None) for title in listed)
+
+    return DiscoveryRunner(
+        services.discovery,
+        services.spend,
+        engine,
+        settings.discovery_settings,
+        spawn=lambda work: work(),
+        check_page=Policy(),
+        list_works=list_works,
+    )
+
+
+def a_gallery_page(artist: str) -> GalleryTarget:
+    return GalleryTarget(artist=artist, page_url=f"https://gallery.example.org/{artist.rsplit(maxsplit=1)[-1].lower()}/works/")
+
+
+def test_a_listing_that_credits_nobody_is_the_work_stored_with_no_artist(services, engine, settings):
+    """A release up to v0.13.0 stored such a listing with none, and a model may name a work so: either is this work.
+
+    So a rejection of one holds, and one named by the model is not a second card.
+    """
+    runner = an_uncrediting_runner(services, engine, settings, fennimore=["Turned Down", "Named By Nobody", "Only Listed"])
+    page = a_gallery_page("Iris Fennimore")
+    _, [rejected] = listed_run(services, runner, engine, galleries=(), citations=(), works=(a_work("Turned Down", artist=None),))
+    services.discovery.set_verdict(rejected.id, Verdict.REJECTED)
+
+    _, proposed = listed_run(
+        services,
+        runner,
+        engine,
+        galleries=(page,),
+        citations=(page.page_url,),
+        works=(ProposedWork(title="Named By Nobody", rationale="Named.", source_confirmed=False),),
+    )
+
+    assert sorted((work.proposed_title, work.proposed_artist, work.source_confirmed) for work in proposed) == [
+        ("Named By Nobody", None, True),
+        ("Only Listed", "Iris Fennimore", True),
+    ]
+
+
+def test_a_listing_that_credits_the_artist_is_not_the_work_somebody_turned_down_with_no_artist(services, engine, settings):
+    """*Untitled* by nobody, rejected once, must not keep every *Untitled* a gallery credits out of Review."""
+    runner = an_uncrediting_runner(services, engine, settings, crediting=True, fennimore=["Untitled"])
+    page = a_gallery_page("Iris Fennimore")
+    _, [rejected] = listed_run(services, runner, engine, galleries=(), citations=(), works=(a_work("Untitled", artist=None),))
+    services.discovery.set_verdict(rejected.id, Verdict.REJECTED)
+
+    _, proposed = listed_run(services, runner, engine, galleries=(page,), citations=(page.page_url,))
+
+    assert [(work.proposed_title, work.proposed_artist) for work in proposed] == [("Untitled", "Iris Fennimore")]
+
+
+def test_two_artists_works_of_one_title_are_two_works_though_neither_page_credits_them(services, engine, settings):
+    runner = an_uncrediting_runner(services, engine, settings, fennimore=["Untitled"], marlow=["Untitled"])
+    pages = (a_gallery_page("Iris Fennimore"), a_gallery_page("Ada Marlow"))
+
+    _, proposed = listed_run(services, runner, engine, galleries=pages, citations=tuple(page.page_url for page in pages))
+
+    assert sorted((work.proposed_title, work.proposed_artist) for work in proposed) == [
+        ("Untitled", "Ada Marlow"),
+        ("Untitled", "Iris Fennimore"),
+    ]
 
 
 def test_a_gallery_page_that_is_not_one_the_search_cited_is_dropped_by_name(services, engine, settings, roster, gallery, caplog):

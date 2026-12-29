@@ -6,6 +6,13 @@ the answer decides which become cards; the tool payloads decide what each card
 says. A QID the answer names that no tool returned gets no card, so an item a
 model invented is never offered for Get.
 
+**A proposed arrangement is offered beside them** (`proposals_in`): each order the
+agent proposed, as the last proposal of it had it. It names no item, so the answer
+is not asked whether it means it; the last one made is what its words describe.
+
+**So are the works it looked for bigger scans of** (`scans_in`), for the page to say
+what is found as it comes.
+
 The eval's scorer reads tool payloads through `items_in` too, so what it counts
 as a work, an artist or a topic is what a curator is shown.
 """
@@ -77,6 +84,37 @@ def cards_for(answer: str, payloads: Iterable[object]) -> list[dict[str, Any]]:
         for item in items_in(payload).values():
             _keep(known, item)
     return [known[qid].card() for qid in qids_named(answer) if qid in known]
+
+
+def proposals_in(payloads: Iterable[object]) -> list[dict[str, Any]]:
+    """The arrangements a reply proposes (`art_theme(action='propose')`), the last of each order, as they were last made.
+
+    Of each order rather than of all, because one request can ask for several
+    ("by date, or by school?"), and the earlier proposals of one order are its
+    drafts: the works still to be placed are placed by proposing again.
+    """
+    last: dict[str, dict[str, Any]] = {}
+    for payload in payloads:
+        proposal = payload.get("proposal") if isinstance(payload, Mapping) else None
+        if isinstance(proposal, dict) and isinstance(by := proposal.get("arranged_by"), str):
+            last.pop(by, None)
+            last[by] = proposal
+    return list(last.values())
+
+
+def scans_in(payloads: Iterable[object]) -> list[dict[str, Any]]:
+    """The works a reply looked for bigger scans of (`art_scans`' `look` and `status`), once each, in the order asked.
+
+    Only which works: the search goes on after the reply has ended, so the page asks
+    how each stands (`GET /api/better-scans`) rather than being told how it stood.
+    """
+    asked: dict[str, dict[str, Any]] = {}
+    for payload in payloads:
+        known = payload.get("better_scans") if isinstance(payload, Mapping) else None
+        for work in known if isinstance(known, list) else ():
+            if isinstance(work, Mapping) and isinstance(artwork_id := work.get("artwork_id"), str):
+                asked.setdefault(artwork_id, {"artwork_id": artwork_id, "title": work.get("title")})
+    return list(asked.values())
 
 
 def _keep(known: dict[str, Item], item: Item) -> None:

@@ -74,7 +74,14 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Final, Literal
 
-from arrt.library.discovery.dedup import artist_key, credited_makers, same_tokens_reordered, title_key
+from arrt.library.discovery.dedup import (
+    artist_key,
+    credited_makers,
+    is_a_number,
+    names_nothing_in_particular,
+    same_tokens_reordered,
+    title_key,
+)
 from arrt.library.discovery.images import FoundImage, FoundPage, ImageQuery
 from arrt.library.discovery.pool import ImageSourcePool, SourcesNotAsked
 from arrt.library.registry import Registry, RegistryUnavailable
@@ -108,6 +115,20 @@ REORDERED_NAME: Final[float] = 0.75
 #: would have settled it. A record naming the culture that was asked for in the
 #: maker's place is not this case: it confirms that half, and is `CONFIDENT`.
 UNATTRIBUTED_RECORD: Final[float] = 0.6
+
+
+def names_the_work(confidence: float, *, title: str, artist: str | None) -> bool:
+    """Whether a record judged this sure names the work by its artist, as a search result does (`cited_works`).
+
+    Every judgement but `UNATTRIBUTED_RECORD`, whose record names no artist for
+    a work that has one. A name in another order is that artist's name. A work
+    with no artist is named by its title, unless that names nothing in
+    particular or is a number: some holder has an *Untitled*, by somebody.
+    """
+    if confidence <= UNATTRIBUTED_RECORD:
+        return False
+    return bool(artist and artist_key(artist)) or not (names_nothing_in_particular(title) or is_a_number(title))
+
 
 #: What a request writes after a people's name that the holder does not: "Moche
 #: culture" asks for the works a record attributes to "Moche".
@@ -188,6 +209,20 @@ class Resolution:
     #: nothing in one to judge (`FoundPage`), and what becomes of it is decided
     #: where the work's item is known.
     pages: tuple[FoundPage, ...] = ()
+    #: Whether any record named the work (`names_the_work`), one refused for having
+    #: no size included: it becomes no row, and it is still a record of the work.
+    named: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _Identity:
+    """Why a record is taken to be of the work, before anything is asked of its image."""
+
+    confidence: float
+    linked: bool
+    renamed: bool
+    agreement: Agreement | None
+    by_culture: bool
 
 
 class PhaseTwoEngine:
@@ -237,9 +272,15 @@ class PhaseTwoEngine:
         answer = self._sources.find_images(query, work_id=work_id)
         judged: list[JudgedImage] = []
         refusals: set[UnresolvedReason] = set()
+        named = False
         link = self.link(query)
         for found in answer.images:
-            outcome = self.judge(query, found, link)
+            identity = self._identify(query, found, link)
+            if isinstance(identity, UnresolvedReason):
+                refusals.add(identity)
+                continue
+            named = named or names_the_work(identity.confidence, title=query.title, artist=query.artist)
+            outcome = self._weigh(query, found, identity)
             if isinstance(outcome, UnresolvedReason):
                 refusals.add(outcome)
             else:
@@ -271,7 +312,7 @@ class PhaseTwoEngine:
                 "gone": list(answer.gone),
             },
         )
-        return Resolution(instances=judged, refusals=frozenset(refusals), pages=answer.pages)
+        return Resolution(instances=judged, refusals=frozenset(refusals), pages=answer.pages, named=named)
 
     def link(self, query: ImageQuery) -> WikidataLink:
         """The pages this work's Wikidata item records, to be asked once for every instance judged against it."""
@@ -300,6 +341,11 @@ class PhaseTwoEngine:
         spellings of a name, and about the record — and collapsing them is what
         left a run that resolved nothing unable to say anything about why.
         """
+        identity = self._identify(query, found, link)
+        return identity if isinstance(identity, UnresolvedReason) else self._weigh(query, found, identity)
+
+    def _identify(self, query: ImageQuery, found: FoundImage, link: WikidataLink) -> _Identity | UnresolvedReason:
+        """Why this record is of the work, or the gate that says it is not."""
         linked = False
         if title_key(query.title) != title_key(found.title):
             unlinked = link.unlinked(found.url)
@@ -367,6 +413,10 @@ class PhaseTwoEngine:
                     },
                 )
                 return UnresolvedReason.IDENTITY_REFUSED
+        return _Identity(confidence=confidence, linked=linked, renamed=renamed, agreement=agreement, by_culture=by_culture)
+
+    def _weigh(self, query: ImageQuery, found: FoundImage, identity: _Identity) -> JudgedImage | UnresolvedReason:
+        """The image of a record that is of the work, graded, or refused for having no size."""
         if found.estimated_width is None or found.estimated_height is None:
             # An instance whose size is unknown cannot be judged against the
             # minimum, and one recorded anyway is indistinguishable from one
@@ -388,17 +438,17 @@ class PhaseTwoEngine:
         )
         return JudgedImage(
             found=found,
-            confidence=confidence,
+            confidence=identity.confidence,
             quality_score=quality,
             rationale=_rationale(
                 found,
                 self.museum(found.provider),
-                confidence=confidence,
+                confidence=identity.confidence,
                 fit=fit,
-                linked=linked,
-                renamed=renamed,
-                agreement=agreement,
-                by_culture=by_culture,
+                linked=identity.linked,
+                renamed=identity.renamed,
+                agreement=identity.agreement,
+                by_culture=identity.by_culture,
             ),
             fit=fit,
         )

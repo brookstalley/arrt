@@ -525,6 +525,11 @@ def credited_makers(credit: str) -> tuple[str, ...]:
     Vollard, publisher" a role and "Louis Comfort Tiffany, Tiffany Studios" a firm.
     Taken alone, the name beside such a part could be another person's.
     """
+    return tuple(artist_key(name) for name in credited_names(credit))
+
+
+def credited_names(credit: str) -> tuple[str, ...]:
+    """The makers `credited_makers` reads out of a credit, as the credit writes each."""
     cleaned = clean_name(credit)
     if _carries_a_qualifier(cleaned):
         return ()
@@ -534,10 +539,9 @@ def credited_makers(credit: str) -> tuple[str, ...]:
         # One name, with nothing after it: the credit is the name, and the whole key compares it.
         return ()
     makers = [part for part in parts if "(" not in part]
-    keys = tuple(artist_key(maker) for maker in makers)
-    if not keys or not all(_names_a_person(maker, key) for key, maker in zip(keys, makers, strict=True)):
+    if not makers or not all(_names_a_person(maker, artist_key(maker)) for maker in makers):
         return ()
-    return keys
+    return tuple(makers)
 
 
 def _names_a_person(part: str, key: str) -> bool:
@@ -553,6 +557,40 @@ def _names_a_person(part: str, key: str) -> bool:
     if key in _NOT_A_PERSON_KEYS or (tokens[0] in _ARTICLES and len(tokens[1:]) == 1):
         return False
     return _NOT_A_NAME_WORDS.isdisjoint(tokens)
+
+
+def parted_name(artist: str) -> tuple[str, str] | None:
+    """The given names and the surname of the one person a credit names, as written, or `None` where it is not one.
+
+    For reading a page that names an artist in other words than the credit's
+    ("Lichtenstein's Whaam!", "Church, Frederic"), and never an identity: two
+    painters share a surname, so no key is made from it.
+
+    None for a credit of several makers, one an attribution qualifier or "after"
+    stands in ("Workshop of Rubens" is not Rubens), a firm, a single name, and a
+    name ending in its generation ("Jan Brueghel the Elder", "der Ältere", "Jr."),
+    which is what tells that artist from another of the surname. The surname is
+    the last word, a hyphenated one whole: "Taeuber-Arp" is not Arp.
+    """
+    name = _without_honours(_artist_alias(clean_name(artist)) or "")
+    parts = [part for part in _MAKER_SEPARATOR.split(name) if part.strip()]
+    if len(parts) != 1 or _carries_a_qualifier(name) or _AFTER.search(name) or not _names_a_person(name, _normalise(name)):
+        return None
+    words = name.split()
+    if any(_normalise(" ".join(words[-count:])) in _NOT_A_PERSON_KEYS for count in (1, 2)):
+        return None
+    given, last = " ".join(words[:-1]), words[-1]
+    return (given, last) if _normalise(given) and _normalise(last) else None
+
+
+def names_nothing_in_particular(title: str) -> bool:
+    """Whether a title is one of `_UNINFORMATIVE`, which an artist gives to many works: *Untitled*, *Study*."""
+    return title_key(title) in _UNINFORMATIVE
+
+
+def is_a_number(title: str) -> bool:
+    """Whether a title is a number and nothing else, as *1953* is, which any page writes for a date."""
+    return title_key(title).isdigit()
 
 
 def same_tokens_reordered(first: str, second: str) -> bool:

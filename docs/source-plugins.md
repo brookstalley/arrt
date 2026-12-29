@@ -204,7 +204,7 @@ At most one of each, in `SourceParts`:
   plugin whose `claims` takes the page, and only for a page a run's search cited
   that phase 1 named as an artist's page at a gallery whose excerpt named no
   works. It takes at most 24 of them, in the page's order, proposes each by its
-  title and artist, and phase 2 then asks the finders for each as for any
+  title and artist (the artist it asked for, where you name none), and phase 2 then asks the finders for each as for any
   proposed work, with the page among `query.pages`, so your `find_images` should
   find a listed work on the page it was listed on. 1.10 also added this method;
   a finder without it, as one written for 1.9, is never asked.

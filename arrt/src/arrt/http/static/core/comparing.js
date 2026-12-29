@@ -20,20 +20,19 @@
 import { ANOTHER_PICTURE } from "./badges.js";
 import { GLYPHS } from "./glyphs.js";
 import { calledOf } from "./label.js";
-import { museumName } from "./providers.js";
 import { copiesOf } from "./picture.js";
 import { el, fill } from "./render.js";
 import { setRoom } from "./room.js";
-import { asWork, besideWords, sizeWords, takenOf } from "./reproductions.js";
+import { asWork, besideWords, sizeWords, takenOf, whoseOf } from "./reproductions.js";
 import { finest, roomAtRest, zoomable } from "./zooming.js";
 
 /* *Swap* let go sooner than this was pressed and not held. */
 const HELD_MS = 280;
 
 /* `showing` is the scan to open on, `looks` what each looks like by id (`scanStrip`),
- * `keep(scan)` keeps the work by the one showing, `left(scan)` is told which that was on
- * closing, and `trigger` takes the focus back. */
-export function compare(card, scans, { showing, looks = new Map(), keep, left = () => {}, trigger = document.activeElement }) {
+ * `keep(scan)` keeps the work by the one showing, under `keepWords`, `left(scan)` is told
+ * which that was on closing, and `trigger` takes the focus back. */
+export function compare(card, scans, { showing, looks = new Map(), keep, keepWords = "Keep this one", left = () => {}, trigger = document.activeElement }) {
   const ended = new AbortController();
   const { signal } = ended;
   const taken = takenOf(scans);
@@ -52,12 +51,12 @@ export function compare(card, scans, { showing, looks = new Map(), keep, left = 
   };
   const words = el("div", { "aria-live": "polite" });
   const hint = el("p", { class: "comparing-hint", text: "Hold Swap to see the other, and let go to come back." });
-  const choices = scans.map((scan, index) => button(String(index + 1), `Scan ${index + 1}, ${museumName(scan.provider)}`, () => choose(index)));
+  const choices = scans.map((scan, index) => button(String(index + 1), `Scan ${index + 1}, ${whoseOf(scan)}`, () => choose(index)));
   const swap = button("Swap", "Swap with the other scan", null);
   const closer = button("+", "Closer", () => hands.closer());
   const further = button("−", "Further away", () => hands.further());
   const whole = button("Whole", "Whole picture", () => hands.rest());
-  const keeping = button("Keep this one", "Keep this one", () => finish(true));
+  const keeping = button(keepWords, keepWords, () => finish(true));
   const close = button("Close", "Close", () => finish(false));
   keeping.classList.add("comparing-keep");
   close.classList.add("looking-close");
@@ -70,7 +69,7 @@ export function compare(card, scans, { showing, looks = new Map(), keep, left = 
       layer.node = el("div", { class: "comparing-layer comparing-absent" }, [el("p", { text: "No picture of this scan" })]);
       return layer;
     }
-    layer.node = el("img", { class: "comparing-layer", alt: `${calledOf(work)}, from ${museumName(scan.provider)}`, draggable: "false" });
+    layer.node = el("img", { class: "comparing-layer", alt: `${calledOf(work)}, from ${whoseOf(scan)}`, draggable: "false" });
     layer.node.addEventListener("load", () => {
       // What came, and not what the museum says it holds: the two part where only a
       // smaller copy is given out.
@@ -114,7 +113,7 @@ export function compare(card, scans, { showing, looks = new Map(), keep, left = 
     fill(
       words,
       el("p", { class: "comparing-whose" }, [
-        el("strong", { text: museumName(scan.provider) }),
+        el("strong", { text: whoseOf(scan) }),
         scan === taken ? el("span", { class: "scan-taken" }, [el("span", { "aria-hidden": true, text: ` ${GLYPHS.picked} ` }), "Arrt would take this one"]) : null,
       ]),
       el("p", { class: "comparing-facts", text: [sizeWords(scan, scans), beside, scan.shows_picture === false ? ANOTHER_PICTURE : ""].filter(Boolean).join(". ") }),

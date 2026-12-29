@@ -18,7 +18,7 @@ from arrt.http.models import (
     WorkSelection,
 )
 from arrt.http.routes.common import API_PREFIX, selected_ids, services_of
-from arrt.http.routes.shapes import manifest_out, placement_out, theme_out, work_out
+from arrt.http.routes.shapes import arrangement_out, manifest_out, placement_out, theme_out, work_out
 from arrt.library.services.thumbnails import ThumbnailUnavailable
 from arrt.programming.display import UNSET, ThemePlacement
 from arrt.services.container import Services
@@ -40,13 +40,17 @@ def get_theme(request: Request, theme_id: str) -> ThemeDetailOut:
 
 @router.post("/themes")
 def create_theme(request: Request, body: CreateTheme) -> ThemeOut:
-    """Record a theme."""
-    return theme_out(services_of(request).display.add_theme(name=body.name, description=body.description))
+    """Record a theme; with `arranged_by`, one holding the whole collection and keeping it in that order."""
+    return theme_out(
+        services_of(request).display.add_theme(
+            name=body.name, description=body.description, arranged_by=body.arranged_by, placings=body.placings
+        )
+    )
 
 
 @router.post("/themes/{theme_id}")
 def edit_theme(request: Request, theme_id: str, body: EditTheme) -> ThemeOut:
-    """Change a theme's name, and its description and cover when the body names them.
+    """Change a theme's name, and its description, cover and order when the body names them.
 
     **`POST` rather than `PATCH`**, following this surface's own convention: it
     writes with `POST` and removes with `DELETE`, and one surface with two
@@ -59,8 +63,11 @@ def edit_theme(request: Request, theme_id: str, body: EditTheme) -> ThemeOut:
     """
     description = body.description if "description" in body.model_fields_set else UNSET
     cover = body.cover_work_id if "cover_work_id" in body.model_fields_set else UNSET
+    arranged_by = body.arranged_by if "arranged_by" in body.model_fields_set else UNSET
     return theme_out(
-        services_of(request).display.update_theme(theme_id, name=body.name, description=description, cover_work_id=cover)
+        services_of(request).display.update_theme(
+            theme_id, name=body.name, description=description, cover_work_id=cover, arranged_by=arranged_by
+        )
     )
 
 
@@ -160,8 +167,10 @@ def activate_theme(request: Request, theme_id: str, body: HangTheme) -> Manifest
 def _theme_detail(services: Services, theme_id: str) -> ThemeDetailOut:
     """A theme with its works, in curated order."""
     theme = services.display.get_theme(theme_id)
+    arrangement = services.display.arrangement_of(theme_id)
     return ThemeDetailOut(
         theme=theme_out(theme),
+        arrangement=None if arrangement is None else arrangement_out(arrangement),
         # Two calls composed, as the MCP binding composes them: Programming's
         # order, and the Library's account of each work.
         works=[work_out(entry) for entry in services.survey.survey_works(services.display.theme_work_ids(theme_id))],

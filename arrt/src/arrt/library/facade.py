@@ -20,6 +20,7 @@ from typing import Final
 
 from arrt.library.dimensions import Units
 from arrt.library.events import WorkChange, WorkChanged, WorkChangedHandler
+from arrt.library.movements import is_a_reason
 from arrt.library.readiness import (
     Media,
     PlayableWork,
@@ -78,6 +79,7 @@ __all__ = [
     "EventKind",
     "LibraryFacade",
     "Media",
+    "OrderingFacts",
     "Playability",
     "PlayableWork",
     "ProgrammingAct",
@@ -87,6 +89,19 @@ __all__ = [
     "WorkChanged",
     "WorkChangedHandler",
 ]
+
+
+@dataclass(frozen=True, slots=True)
+class OrderingFacts:
+    """What a theme can put a work in order by: plain values, as a response body would carry them."""
+
+    title: str
+    #: The first year its date states; None where it states none (`library/dates.py`).
+    year: int | None = None
+    #: The movements recorded of it that two pictures can share (`library/movements.py`).
+    schools: tuple[str, ...] = ()
+    #: What it is recorded as depicting, and its genre.
+    subjects: tuple[str, ...] = ()
 
 
 class LibraryFacade:
@@ -136,6 +151,22 @@ class LibraryFacade:
             answers[work_id] = None if detail is None else label_of(detail.artwork, detail.artist, units=units)
         return answers
 
+    def ordering_facts(self, work_ids: Iterable[str]) -> dict[str, OrderingFacts]:
+        """What each of these works can be ordered by, keyed by id: two reads, however many works.
+
+        An id the catalogue does not hold is absent, unlike in `playable`: there
+        is nothing to order it by, and the caller says what becomes of it.
+        """
+        return {
+            work_id: OrderingFacts(
+                title=known.title,
+                year=None if known.date is None else known.date.first,
+                schools=tuple(name for name in known.movements if is_a_reason(name)),
+                subjects=known.subjects,
+            )
+            for work_id, known in self._catalogue.known_of(list(dict.fromkeys(work_ids))).items()
+        }
+
     def accepted_work_ids(self) -> Sequence[str]:
         """Every work in circulation, oldest first.
 
@@ -143,6 +174,10 @@ class LibraryFacade:
         which works exist, here, rather than reading the Library's tables.
         """
         return self._catalogue.accepted_work_ids()
+
+    def held_work_ids(self) -> frozenset[str]:
+        """Every work the Library holds, archived ones included."""
+        return self._catalogue.matching_ids()
 
     def destinations(self, work_ids: Iterable[str]) -> dict[str, str | None]:
         """Where each accepted work was sent: a theme id, or None for the default theme.

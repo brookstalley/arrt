@@ -97,7 +97,7 @@ _EXPECTED_SCHEMA = {
     # `is_hidden`, which marks a selection hung on a wall rather than a theme.
     # `rotation_interval_seconds` and `shuffle` went to `walls` on 2026-10-13
     # (`migrations.carry_rotation_to_walls`): a theme has an order and no pace.
-    "themes": {"id", "name", "description", "created_at", "is_default", "is_hidden", "cover_work_id"},
+    "themes": {"id", "name", "description", "created_at", "is_default", "is_hidden", "cover_work_id", "arranged_by", "holds_all"},
     # Which works the default theme has been offered, so each is offered once.
     "default_theme_offers": {"artwork_id", "offered_at"},
     # The works kept off every wall, and the history of every act: both new
@@ -192,7 +192,7 @@ _EXPECTED_SCHEMA = {
         "model_id",
         "chosen_at",
     },
-    "theme_memberships": {"theme_id", "artwork_id", "position", "added_at"},
+    "theme_memberships": {"theme_id", "artwork_id", "position", "added_at", "placed_in"},
     # The acquisition queue's memory of the works it owes a fetch or a
     # preparation (2026-10-02). A new table, so it reaches an older file by
     # `CREATE TABLE IF NOT EXISTS` and the legacy-file test below holds it to that.
@@ -219,6 +219,25 @@ _EXPECTED_SCHEMA = {
         # Nullable, widened onto an older file at open; a release from before
         # it neither reads nor clears it (`data-model.md` § AcquisitionQueue).
         "failure_kind",
+        # Whether the fetch it names may only better the image held. Widened with a
+        # default, so an older file's rows read as an ordinary fetch, as they were.
+        "better_only",
+    },
+    # The works a curator took out of a theme that holds the whole collection. A new
+    # table, which an older release ignores; its rows go with their theme.
+    "theme_removals": {"theme_id", "artwork_id", "removed_at"},
+    # The image a work held before its last replacement. A new table, so a file
+    # from before it gains it on open and an older release ignores it.
+    "replaced_originals": {
+        "artwork_id",
+        "source_id",
+        "relative_path",
+        "width",
+        "height",
+        "byte_size",
+        "content_hash",
+        "fetch_status",
+        "replaced_at",
     },
     # The tables below were in the file before they were listed here; the check
     # is exact, not a subset. Each is an addition an

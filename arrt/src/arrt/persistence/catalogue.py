@@ -37,6 +37,7 @@ from arrt.persistence.records import (
     Original,
     QueuedAcquisition,
     Rendition,
+    ReplacedOriginal,
     Source,
     VocabularyKind,
     WorkFacet,
@@ -442,6 +443,14 @@ class CatalogueStore(Protocol):
 
     def update_original(self, original: Original) -> None:
         """Overwrite a stored master image with this one. Raises if the id is absent."""
+        ...
+
+    def get_replaced_original(self, artwork_id: str) -> ReplacedOriginal | None:
+        """The image the work held before the one it holds now, or None if none is kept."""
+        ...
+
+    def set_replaced_original(self, replaced: ReplacedOriginal) -> None:
+        """Keep this as the image the work held before, in place of any kept already."""
         ...
 
     def original_sizes(self) -> Mapping[str, tuple[int, int]]:

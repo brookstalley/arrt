@@ -18,7 +18,7 @@ last_validated: null
 >   StoredSetting.
 > - **Programming:** Theme (a theme is what *playlist* named in the re-architecture,
 >   and the contract's one `playlist` field keeps that name), ThemeMembership,
->   ThemeAssignment, DefaultThemeOffer, WorkExclusion, AskedWork, Wall, Client,
+>   ThemeAssignment, DefaultThemeOffer, ThemeRemoval, WorkExclusion, AskedWork, Wall, Client,
 >   Display, LabelOutput, Reported screen, Showing and Scene (`scenes`, `scene_pins`).
 > - **Player:** TvBinding, which is Arrt Player's and not in this repository's code
 >   (its section below stays as the record of what the per-device norm keeps out).
@@ -747,6 +747,27 @@ source of it is one whose record was not read, or after 180 days.
 | `had` | JSON array of field names | required | The facts known to have held a value. One of them found empty was emptied by someone, and is never filled again. A fact typed and taken out between two passes is not known to have been there. |
 | `from_item` | JSON object, field name to value | nullable | What was learned through `wikidata_qid`, as it was written, so that it can be told from what a person wrote and taken back when the item is corrected (§ Artwork, Filled facts). Null ⇒ nothing. Added 2026-12-24. |
 
+### ReplacedOriginal
+
+> **Library-owned, in the catalogue file** (table `replaced_originals`, added
+> 2026-12-29 for `upgrades.md` § What is built). A new table, so no migration was
+> needed; a work replaced before it has no row.
+
+The image a work held before the one it holds now, so a replacement can be undone.
+**One a work, not a history**: the next replacement takes its place, and going back
+makes the two change places, so going back twice changes nothing.
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `artwork_id` | UUID | PK, FK → Artwork | One row per work. |
+| `source_id`, `relative_path`, `width`, `height`, `byte_size`, `content_hash`, `fetch_status` | | as in Original | The image as its Original recorded it. `relative_path` is never the held Original's: a file replaced in place could not be gone back to. |
+| `replaced_at` | datetime | required | When it stopped being the one held. |
+
+A row is written when a whole held image is replaced by one with other bytes. An
+image with missing tiles is not kept, nor one whose file is gone. **Its file goes
+when its row does**, but for a file acquisition did not name itself: one the 2024
+library brought may be the only copy there is, so it stays on the disk with no row.
+
 ### AcquisitionQueue
 
 > **Library-owned, in the catalogue file** (table `acquisition_queue`, added
@@ -771,12 +792,14 @@ prepared. So the table holds only the works still owing something:
 | `failures` | integer | required, default 0, ≥ 0 | Attempts that failed in a row since the last success or Retry, **under the retry rule of the last one** (since wave 2b, 2026-11-20): a failure under a different rule than the one before starts it again at 1 (`AcquisitionQueue._record_failure`). The retry schedule and "gave up" (four) are read from it (Q32, Q34). No migration: a row an older release wrote reads by the `outcome` it carries, and one already given up by a count that other rules raised stays given up until a Retry, since nothing recorded tells it apart. Failures that alternate between could-not-be-asked and a scheduled failure are never given up: each scheduled one is retried after an hour. |
 | `next_try_at` | datetime | nullable | When the work may next be tried (Q32). Null means now, or never once the queue has given up; `failures` says which. |
 | `detail` | string | nullable | Why the last attempt failed, in the words acquisition or preparation gave (Q33). |
-| `source_id` | UUID | FK → Source, nullable | The source the next fetch must use, when a Retry named one (Q35). Cleared once a fetch from it has been made. |
+| `source_id` | UUID | FK → Source, nullable | The source the next fetch must use, when a Retry named one (Q35). Cleared once a fetch from it has been made. *(Since 2026-12-29)* a Retry that names none keeps it, for a work that holds an image: that fetch is what is being retried. **The image held is prepared before the fetch**, since naming a source replaces a row that may have owed that; and a start that finds the work owing a preparation makes this row due again, whatever it was waiting for, or a source that never answers would keep the work off every wall. Where the held image's own file is gone, a start puts the fetch of that in this row's place. |
 | `outcome` | enum | nullable | *Added in wave 2b (2026-11-20, Chunk 32), as are the three below; each widened onto an older file, shape generation unchanged.* The last failed fetch's `FetchOutcome`. With `plugin`, it decides when the work is tried again (`RETRY_RULES`, `arrt/src/arrt/library/acquisition/queue.py`: `unasked` on the queue's next pass and never given up; `faulted` once Arrt next loads its plugins; `none_held` and `link_gone` settled until the work's Wikidata item changes; `failed` on the 1 h, 1 d, 3 d schedule, then given up) and the group Activity › Queue lists it under. Null on a row from before, tried on the schedule as before. |
 | `plugin` | string | nullable | Which plugin said `outcome`. |
 | `settled_qid` | string | nullable | The work's Wikidata item when an answer settled it (`none_held`, `link_gone`): the settled rule reads it against the work's item now. |
 | `failed_at` | datetime | nullable | When the last failure was recorded, the give-up included; cleared by a Retry; the row goes with a success. Null on a row written before the column, which the health model reads as "not recorded" and never guesses (`failed_fetches.age_unknown`). |
 | `failure_kind` | enum | nullable | *Widened onto an older file, shape generation unchanged.* What kind of failure the last one was (`FailureKind`, `arrt/src/arrt/persistence/records.py`: the source could not be reached, refused, had nothing there or failed (HTTP 4xx, 404/410, 5xx), the image was too large, empty or unreadable, its address was refused, it redirected in a way the transport does not follow, the bytes could not be written to this server's own folder, its tiles failed or timed out, no fetch path or source or primary, preparation failed, or something unexpected). A direct fetch's kind is named only by a match on what was raised and where (`direct.py`): a failure no rule names, a fault of this server's own code or wiring among them, is `unexpected`, never `unreachable`). Set only when `outcome` is null or `failed`, the failures the schedule retries: a classified outcome is its own group already. Activity › Queue groups such failures by kind and `plugin` (`KIND_CAUSES`, `queue.py`), so works whose words differ only in an address or a size are one cause. It never decides when a work is tried again; `outcome` does. Null on a row from before the column, or one a later release wrote a kind into that this one does not know: grouped by its words, as before. A release older than the column, run after a rollback, leaves the value of a failure it rewrites as it was, since its upsert names the columns it knows; the value is read only for grouping. |
+
+| `better_only` | boolean | required, default false | *Widened onto an older file, shape generation unchanged (2026-12-29).* The fetch `source_id` names was asked for as a better scan of the image held: it replaces that image only if it is whole and longer on its long edge (constraint 16). Set only with `source_id`, and cleared with it, so it holds over a failed try, a restart and a Retry that names no source. |
 
 > **What counts as a failure.** A fetch that records one (`Source.last_fetch_status
 > = failed`), a refusal about the work itself (no source, or several and none
@@ -894,6 +917,21 @@ naming and grouping concept, not an accounts concept.
 | `is_default` | boolean | not null, default false; at most one true (partial unique index `themes_one_default`) | Whether new works join this theme (Q16). Written only by *make default*, which moves the mark in one transaction, so a rename or any other update cannot clear it. A theme carrying it cannot be deleted; renaming it keeps it. *Built 2026-10-01.* |
 | `is_hidden` | boolean | not null, default false; set at creation, never changed | A **selection**: works the curator hung on one wall by choosing them (`DisplayService.hang_selection`). Left off the Themes index and every theme picker (`survey_themes`, `theme_counts`); a wall hanging one reads as *a selection*. Its name is made up (`Selection for <wall> (<id head>)`) because names are unique. *Built 2026-10-07, `build-plan-walls-work-and-trust.md` Chunk 04.* |
 | `cover_work_id` | UUID | nullable | The work that stands for the theme. Must be in the theme and not archived when set; cleared when that work leaves the theme or is archived (restoring it does not bring the cover back). |
+| `arranged_by` | enum? | `year` \| `school` \| `subject` | *(2026-12-29.)* What the theme **keeps itself in order by**. Null ⇒ by hand, the order the curator gave it. |
+| `holds_all` | boolean | not null, default false | *(2026-12-29.)* Whether every work in circulation belongs in it, beside the theme the work was sent to: each joins as it is accepted or restored, and at a start, unless a curator took it out (**ThemeRemoval**). Set where a theme is made with an order, which holds the whole collection; cleared by choosing *By hand*. |
+
+> **A theme that keeps itself in order** *(the owner, 2026-12-29: an arranged show
+> "keeps itself up to date")*. Its positions are derived from the Library's facts
+> (`programming/arranging.py`, the one rule for what is proposed, made and kept) and
+> are written again whenever a fact of one of its works changes, a work joins or
+> leaves, or the server starts; nobody moves a work in it by hand, and a request to is refused in
+> words that say how to end the arrangement. Works stand in groups, one group for an
+> order by year; groups follow one another by the middle year of their works; a
+> group's works stand by year, then title. What is unknown goes last: a work with no
+> year in its group, a group with no years, then the works no group takes. A work in
+> several schools stands in the one most of the theme's works are in. The builder's
+> rules, told to the owner and not objected to: hanging one sets the wall's `shuffle`
+> to false, and another wall setting may be chosen after.
 
 > **A selection is a theme with a flag, not a new kind of source** *(the owner
 > confirmed the decision, 2026-10-07)*. The manifest, the readiness facade, the
@@ -944,8 +982,9 @@ Join entity. Explicit rather than implicit so ordering can be curated.
 |---|---|---|---|
 | `theme_id` | UUID | FK → Theme, PK part | |
 | `artwork_id` | UUID | FK → Artwork, PK part | |
-| `position` | integer | nullable | Curator-defined order, dense from zero. Null ⇒ the curator has said nothing about where this work goes, and it sorts after the placed ones. Reachable only by asking for it on a *move* — an add places the work. |
+| `position` | integer | nullable | Curator-defined order, dense from zero. Null ⇒ the curator has said nothing about where this work goes, and it sorts after the placed ones. Reachable only by asking for it on a *move* — an add places the work. In a theme with `arranged_by` it is worked out, never chosen. |
 | `added_at` | datetime | auto | |
+| `placed_in` | string | nullable | *(2026-12-29.)* The group Ask put the work in, in a theme kept in order by school or subject. **Ask's judgement for this theme alone, never written to the work**: a recorded school wins over it, and choosing another order forgets it. |
 
 > **Q1.**
 
@@ -1002,6 +1041,26 @@ restore or restart.
 > for every work already in the catalogue, because those works predate the
 > default and were placed by hand. The guard is what the file holds, as for every
 > migration here: works present and no offers at all.
+
+### ThemeRemoval
+
+> **Programming-owned** (table `theme_removals`, added 2026-12-29). `artwork_id` is
+> an opaque work id with no foreign key (seam rule 3).
+
+A work a curator took out of a theme that holds the whole collection
+(`Theme.holds_all`), by any of the three ways a work leaves one. Such a theme takes in
+whatever it lacks each time a work is announced and at every start, so without this
+record it would take that work back. **DefaultThemeOffer** cannot answer for it: that
+row says a work was offered once, ever, and a work archived when the theme was made was
+offered long before and never held.
+
+| Field | Type | Constraints | Description |
+|---|---|---|---|
+| `theme_id` | UUID | PK, FK → Theme, deleted with it | The theme it was taken out of. |
+| `artwork_id` | UUID | PK; not a foreign key | The work. |
+| `removed_at` | datetime | required | When it last was. |
+
+A work put back by hand is a member, which is asked first, so its row is left.
 
 ### WorkExclusion
 
@@ -1697,7 +1756,7 @@ candidates provenance.
 | `kind` | enum | required | `discovery` \| `resolve` \| `get`. A `resolve` run is phase 2 only — the re-search behind `resolve_images`. A `get` run is phase 2 only over works the curator chose by their Wikidata items (`build-plan-get-and-ask.md` Chunk 03); it has no parent and no intent, is priced at nothing, and is never supplemented. See below. |
 | `parent_run_id` | UUID | nullable, FK → DiscoveryRun | Set on `resolve` runs: the run that originally proposed these works. Null on `discovery` runs. |
 | `intent_text` | text | required for `kind='discovery'`, else nullable | The curator's natural-language intent, verbatim. A `resolve` run has no intent of its own — it inherits the parent's. |
-| `strategy` | text | nullable | The interpreted plan, for explaining results. **Written by the phase-1 engine when the work list settles (2026-08-02)** — it is the model's own account of how the intent was read, so it cannot exist before the intent has been read, and a run still in `resolving_works` honestly has none. Deliberately not composed from configuration, which would describe the deployment rather than the reading. |
+| `strategy` | text | nullable | The interpreted plan, for explaining results. **Written with the search's pages once the phase-1 engine answers, before any work it named (2026-08-02)** — it is the model's own account of how the intent was read, so it cannot exist before the intent has been read, and a run still in `resolving_works` honestly has none. Deliberately not composed from configuration, which would describe the deployment rather than the reading. |
 | `initiated_by` | enum | required | `web_ui` \| `web_ui_agent` \| `mcp_client` \| `unattended`. Which surface started this run. `unattended` (2026-11-09) is Arrt itself with nobody watching; its runs' spend is what the month's unattended allowance counts (`nonfunctional-requirements.md` § Cost Constraints). |
 | `status` | enum | required | `resolving_works` \| `awaiting_approval` \| `resolving_images` \| `completed` \| `failed` \| `declined` \| `cancelled` \| `halted_by_budget` \| `interrupted`. See State Machines. |
 | `estimated_cost_usd` | decimal | nullable | Phase-2 estimate, computed from the phase-1 work count. |
@@ -1791,7 +1850,7 @@ artworks.
 | `artwork_id` | UUID | FK → Artwork, nullable | Set on acceptance. |
 | `proposed_title` | string | required | As phase 1 named it; may be wrong or invented. |
 | `proposed_artist` | string | nullable | |
-| `rationale` | text | required | Why the model matched this work to the intent — **for a proposed work.** On an offered one no model reasoned about it, and this carries a fixed sentence saying the collection volunteered it. **A work a gallery listed** (phase 1 named an artist at a gallery whose cited page's excerpt named no works, and the plugin claiming the page listed it, `source-plugins.md` § Versioning and errors, 1.10) is a `proposed` work whose title and artist are the gallery's, with `source_confirmed` true, and this says where it was listed: "Listed on `<host>`'s page for `<artist>`, which the search cited and whose excerpt named no works." No column marks one; the rationale is the record. It deliberately holds no fact about the browse query: that is per-*query*, and folding it in here is what made one run print the same thirty-word sentence on twelve cards (issue #95). **Q5.** |
+| `rationale` | text | required | Why the model matched this work to the intent — **for a proposed work.** On an offered one no model reasoned about it, and this carries a fixed sentence saying the collection volunteered it. **A work a gallery listed** (phase 1 named an artist at a gallery whose cited page's excerpt named no works, and the plugin claiming the page listed it, `source-plugins.md` § Versioning and errors, 1.10) is a `proposed` work whose title and artist are the gallery's (the artist whose page it is, where the listing credits none), with `source_confirmed` true, and this says where it was listed: "Listed on `<host>`'s page for `<artist>`, which the search cited and whose excerpt named no works." No column marks one; the rationale is the record. It deliberately holds no fact about the browse query: that is per-*query*, and folding it in here is what made one run print the same thirty-word sentence on twelve cards (issue #95). **Q5.** |
 | `offered_for_artist` | string | nullable | The browse query that produced an offered work — the **run's** spelling of the artist, which is what `proposed_artist` carries on the works the run named, so the two halves of a group can be counted against each other. Null on a proposed work, which no query produced. **Null does not mean proposed**: an offered row written before this column carries null too, and `provenance` remains the only thing that says which a work is. |
 | `offered_artist_matched` | integer | nullable | How many works that query matched in the collection. **The collection's holdings, never capped by `offered_works_per_run`** — the per-run bound is what a reader reconciles it against, so capping it here would collapse the comparison `product-brief.md` requires (telling one-of-four-hundred from one-of-one). Null under the same conditions as `offered_for_artist`. |
 | `offered_by` | string | nullable | The source (provider id) that offered an offered work, recorded at the offer. Kept on the work rather than read off its scans, because the scan an offer arrives with can be turned down and another museum's found. Null on proposed and chosen works, and on offers recorded before 2026-10-08. |
@@ -1803,7 +1862,7 @@ artworks.
 | `verdict` | enum | required | `pending` \| `accepted` \| `rejected` \| `wanted`. See State Machines. `wanted` was `awaiting_better_image` until 2026-10-02 (`build-plan-after-review.md` Chunk 03); a migration on open rewrites stored rows, and nothing reads the old spelling. **Q36, Q37.** |
 | `rejected_reason` | text | nullable | Optional curator note. |
 | `decided_at` | datetime | nullable | |
-| `source_confirmed` | boolean | nullable | Phase 1's word on a work it **proposed**: true when a search result it was given names the work by its artist, false when none does (the structured output's `source_found`). True on a work a gallery listed, whose own page names it (see `rationale`). Null when it said nothing, on every work proposed before it was asked (widened without backfill), and on every chosen or offered work, which no model named. Read through the derived **`confirmation`** (`confirmed` \| `unconfirmed` \| `unknown`): a chosen or offered work is `confirmed` by where it came from, a proposed one only on phase 1's true, and a null is `unknown`, never confirmed. The review listing orders confirmed, unknown, unconfirmed within each resolution group (#276, `build-plan-walls-work-and-trust.md` Chunk 08). |
+| `source_confirmed` | boolean | nullable | Whether a source names a work phase 1 **proposed** by its artist. True when a search result it was given does, read off the page's title and excerpt (`library/discovery/cited_works.py`, #478); when a gallery's own page lists the work (see `rationale`), named by the model as well or not; and once a search finds a record that names it (`phase_two.names_the_work`: its title or its linked page, and its artist in whatever order the name is written; a work with no artist by its title alone, unless that names nothing in particular or is a number), whether or not the curator keeps that scan or the record gives the image a size. A record that names no artist for a work that has one does not. False when none has. **Never the model's word**: its `source_found` is counted in the log and not stored. Null when the run was given no search result with words in it, when no page can be read for the title (a number, or an *Untitled* by nobody), on every work proposed before the column existed (widened without backfill), and on every chosen or offered work, which no model named. A work proposed after the column and before #478 keeps the model's word, because a run keeps its pages' addresses and not their excerpts, so nothing is left to read again. Read through the derived **`confirmation`** (`confirmed` \| `unconfirmed` \| `unknown`): a chosen or offered work is `confirmed` by where it came from, a proposed one only on true, and a null is `unknown`, never confirmed. The review listing orders confirmed, unknown, unconfirmed within each resolution group (#276, `build-plan-walls-work-and-trust.md` Chunk 08). |
 | `keep` | boolean | nullable, null reads false | The curator asked to keep the work as they chose it (`POST /api/gets` with `keep`, 2026-12-23), so a search that finds a confirmed scan at or above the quality minimum accepts it (`DiscoveryService.record_resolution`). On the work and not its run, because it can be asked of one work of a Get already under way. A kept work whose run ended without settling it, any way but by being cancelled, is searched for again at the next start, unless a museum asked to be left alone and that time is not over (`left_alone_until`). Asking again after cancelling is a new wish. |
 | `not_kept_because` | enum | nullable | Why the latest search left such a work for review: `doubtful_match` \| `below_minimum` \| `size_unknown` \| `not_found` \| `not_asked` \| `turned_down` \| `already_held` \| `another_picture` \| `not_compared` \| `looked_again` (the last three since 2026-12-24: no scan large enough shows the picture Wikidata names for the work; nothing could be said of any; or nothing is wrong with the scan, and the work was looked for again while it waited in New arrivals with one to judge. **No search accepts such a work**: it was put to the curator, and their answer may be in its Undo time. Wanting it gives it back to the searches). `below_minimum` says that the best copy that shows the picture is too small, and stands before `not_asked`: such a copy settles the work (`unresolved`, `below_floor`) though a source could not be asked, since it can be kept today and the work is then the curator's to judge. Null until a search settles it, on a work never asked to be kept, and once it is accepted. **It is the last finished search's answer**: while a work is being looked for again it says what the search before made of it, whenever Keep was pressed, and stands if this one never finishes. What a search finds of a work and what that settles are written together or not at all, so one cut short leaves the work as it was. A pending work carrying one counts as waiting in New arrivals even with no image, since it was promised. |
 | `not_asked_of` | json array | nullable, null reads empty | The image sources, by provider id, that could not be asked about the work in its latest search, where that left it unsettled (2026-12-24, `build-plan-second-walk.md` Chunk 01). Told only of a work asked to be kept (`told_not_asked_of`). It is recorded of any other too, since *Keep* can come later while the Get goes on: the work is then told of it, and promised a search, as if it had been asked for before. Emptied when a search settles it, and for a work nobody asked to keep when another begins. |
@@ -2606,7 +2665,8 @@ reachable (`source-plugins.md` § Sightings). Written when a search finds a page
 ### RunCitation
 
 A page a discovery run's phase-1 web search read (`source-plugins.md` § Pages a
-search read). Written once, when phase 1 closes, and never changed. Table
+search read). Written once, before any work phase 1 named, and never changed: a run stopped
+after its works are stored has its pages for a later search of them. Table
 `run_citations`.
 
 | Field | Type | Constraints | Description |
@@ -3353,7 +3413,11 @@ transaction that fails (`persistence/durable.py`).
     must not either. Without it `Original.fetch_status` and `Source.last_fetch_status`
     are written and displayed while no decision reads them, and the tool tip on
     `retry_acquisition` promising that a retry is safe is true only for the failure
-    case it happens to name.
+    case it happens to name. **A fetch asked for as a better scan** (`better_only`,
+    2026-12-29) **is held to more: it replaces nothing unless it is whole and longer
+    on its long edge than the image held**, partial or not. An ordinary re-fetch still
+    compares no sizes, since moving a work to another holder's smaller file is a
+    curator's choice.
 17. **A work carries a given (`kind`, `value`) facet at most once, enforced by the
     `work_facets_once_per_work` unique index.** *(Added 2026-08-12 with the
     entity.)* A work is Baroque once. **Load-bearing rather than tidy:** the number

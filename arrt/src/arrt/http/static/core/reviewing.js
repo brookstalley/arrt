@@ -85,21 +85,21 @@ function provenanceBadge(work) {
 
 /* Whether a source confirms the work exists, one entry per `confirmation`
  * (`data-model.md` § CandidateWork). A model asked for works can name a
- * plausible one that does not exist, so a card never reads as a match the
- * model itself doubted.
+ * plausible one that does not exist, so a card never reads as a match where
+ * nothing that was found names the work.
  *
  *   `confirmed` draws nothing: a work the search found, the curator chose, or a
  *   collection offered is the ordinary case, and a badge on every card is one a
  *   reader learns to stop looking at.
- *   `unconfirmed`: the model said no source it was given names the work.
- *   `unknown`: nothing was asked or said, so the card claims neither way.
+ *   `unconfirmed`: no search result, gallery's page or holder's record names it.
+ *   `unknown`: there was nothing to check it against, so the card claims neither way.
  *
  * The vocabulary test holds the keys to the enum, so a fourth state fails by
  * name rather than drawing as its raw token. */
 const CONFIRMATION_MARKS = {
   confirmed: null,
   unconfirmed: [GLYPHS.unknown, "Not confirmed", "No source the Get found names this work by this artist. It may not exist."],
-  unknown: [GLYPHS.unknown, "Unchecked", "Nothing was asked to confirm this work exists."],
+  unknown: [GLYPHS.unknown, "Unchecked", "There was nothing to check this work against."],
 };
 
 function confirmationBadge(work) {

@@ -410,6 +410,22 @@
   min-height: 2.75rem;
 }
 
+.arrange-order {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.arrange-order label {
+  color: var(--text-muted);
+}
+
+.table-group {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
 /* The gaps are inside the tiles, so there is no place on the table that is no tile's and
    a dragged picture always has somewhere to land. */
 .light-table {
@@ -630,7 +646,8 @@
   margin-bottom: 0.6rem;
 }
 
-.tray-one[hidden] {
+.tray-one[hidden],
+.tray-one [hidden] {
   display: none;
 }
 

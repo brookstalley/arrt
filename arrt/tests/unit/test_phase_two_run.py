@@ -27,7 +27,16 @@ from arrt.library.services.pictures import PictureStore
 from arrt.library.services.previews import PreviewCache
 from arrt.library.services.runner import DiscoveryRunner
 from arrt.library.sources.names import museum_name
-from arrt.persistence.discovery_records import InitiatedBy, ResolutionStatus, RunStatus, SearchOutcome, SourceSearch, Verdict
+from arrt.persistence.discovery_records import (
+    Confirmation,
+    InitiatedBy,
+    ResolutionStatus,
+    RunStatus,
+    SearchOutcome,
+    SourceSearch,
+    UnresolvedReason,
+    Verdict,
+)
 from arrt.persistence.records import AcquisitionMethod, SourceClass
 from arrt.services.container import Services
 from arrt.services.errors import ServiceError
@@ -134,6 +143,20 @@ def test_a_work_no_museum_holds_lands_unresolved_and_is_reported(services, engin
     # Reported, not dropped: the run still knows about it.
     results = services.discovery.run_results(run_id)
     assert [candidate.id for candidate in results.unresolved] == [work.id]
+
+
+def test_a_record_with_no_size_is_no_scan_to_offer_and_still_confirms_the_work_it_names(services, engine, runner, museum):
+    """Through the runner, so what the search saw and the store cannot is what this measures."""
+    named, not_held = a_work("The Elephants"), a_work("The Persistence of Memory")
+    engine.result = WorkList(works=(replace(named, source_confirmed=False), replace(not_held, source_confirmed=False)))
+    museum.holdings = {"The Elephants": (an_image("The Elephants", width=None, height=None),)}
+
+    works = services.discovery.list_candidate_works(start(runner).id)
+
+    assert {(work.proposed_title, work.unresolved_reason, work.confirmation) for work in works} == {
+        ("The Elephants", UnresolvedReason.SIZE_UNKNOWN, Confirmation.CONFIRMED),
+        ("The Persistence of Memory", UnresolvedReason.NOT_HELD, Confirmation.UNCONFIRMED),
+    }
 
 
 def test_a_mixed_run_reports_both_outcomes_and_still_completes(services, engine, runner, museum):

@@ -17,6 +17,7 @@
  * and names reach the page through `el`'s `text`; the only link out is built from a QID
  * checked against `Q` and digits, never from a URL. */
 
+import { thumbnailOf } from "../core/addresses.js";
 import { api, apiLines } from "../core/api.js";
 import { noPicture, workName } from "../core/badges.js";
 import { counted, number } from "../core/counting.js";
@@ -423,7 +424,7 @@ function topicSelection(heldWorks, grid, themes, name) {
 
 function heldCard(work) {
   const shown = work.image.available
-    ? el("img", { src: `/api/works/${encodeURIComponent(work.artwork_id)}/thumbnail`, alt: "", loading: "lazy" })
+    ? el("img", { src: thumbnailOf(work.artwork_id), alt: "", loading: "lazy" })
     : noPicture(work.image.note);
   return el("li", { class: "card", "data-artwork": work.artwork_id }, [
     el("div", { class: "card-image" }, [shown]),

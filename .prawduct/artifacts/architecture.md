@@ -294,7 +294,9 @@ convenience would otherwise make that split a migration.
 > **Rule 4 migrated 2026-09-30** (wave 2b Chunk 02). The Library announces
 > `work.accepted`, `work.archived`, `work.image_changed`, `work.mat_changed` and,
 > since backlog wave 2 (2026-12-22, #126), `work.label_changed` (a commentary
-> written) through `library/events.py`, only after the change commits
+> written) and, since 2026-12-29, `work.facts_changed` (a movement or a subject recorded
+> or withdrawn, which no label prints and which moves the work in a theme kept in
+> order by it) through `library/events.py`, only after the change commits
 > (`CatalogueStore.after_commit`). *(Since 2026-11-19 an announcement names every
 > work one commit changed the same way, `WorkChanged.work_ids`, so a bulk archive of
 > fifty works reaches Programming once: it reconciles every wall once and writes
@@ -1070,15 +1072,15 @@ Asked of Heresay first, both filed 2026-12-24 with the owner's word:
 (1) https://github.com/brookstalley/hearsay/issues/627, open: a way in for tells already
 sent, each with its key and its answer. Arrt keeps what it sent for a replay (owner,
 2026-11-26), and TellQueue takes a tell only as waiting.
-(2) https://github.com/brookstalley/hearsay/issues/628, closed as done the same day, though
-in no published client yet (0.12.0 is the latest): a refusal of the product as a whole must
-hold the sender. In 0.12.0 it holds, with why and when it tries again, only where the key,
+(2) https://github.com/brookstalley/hearsay/issues/628, done, and released in 0.13.0, which
+Arrt pins since 2026-12-28 (its changelog says so; Arrt has not run its queue): a refusal of
+the product as a whole must hold the sender. In 0.12.0 it held, with why and when it tries again, only where the key,
 the contract or the role is refused. Measured against a mock: audience_not_allowed refuses
 every waiting tell at its first try, with the sender still sending; reader_not_allowed is
 counted against each tell, as reader_unknown, and refuses it after some tries. Once the
 cause is mended and the refused are sent again, fetches whose searches were refused go
 without them for good.
-The change waits for a client release that has both. Every code Arrt stops on
+The change waits for a client release that has both, so for (1), still open on 2026-12-28. Every code Arrt stops on
 (`SENDER_REFUSED`) is to be compared with what that release does before it.
 Arrt's to do in the same change: show a held sender, and refused tells, as the trouble in
 the top bar (owner, 2026-11-29); keep the backfill's record of each page, and whether an

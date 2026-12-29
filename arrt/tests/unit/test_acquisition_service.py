@@ -1077,6 +1077,116 @@ class TestARetryNeverLowersTheQualityOfWhatIsHeld:
         assert service.get_original(work.id).fetch_status is FetchStatus.OK
 
 
+class TestTheImageAWorkHadBefore:
+    """An image replaced is kept with its file, one deep, and only where there is something to go back to."""
+
+    @pytest.fixture
+    def work(self, service):
+        work, _ = _work_with_source(service, method=AcquisitionMethod.DEZOOMIFY, url="https://www.artic.edu/iiif/2/abc/info.json")
+        return work.id
+
+    @staticmethod
+    def _files(acq_settings) -> set[tuple[int, int]]:
+        """The size of every image on the disk, so a file nobody names is seen."""
+        found = set()
+        for path in acq_settings.originals_path.glob("*"):
+            with Image.open(path) as image:
+                found.add(image.size)
+        return found
+
+    def test_only_a_whole_image_of_other_bytes_is_kept(self, service, acq_settings, work):
+        endings = _Tiles(_gappy(120, 90), _whole(200, 150), _whole(200, 150), _whole(400, 300))
+        acquisition = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=endings)
+
+        acquisition.acquire(work)
+        acquisition.acquire(work)
+        assert service.replaced_original(work) is None, "an image with gaps in it is nothing to go back to"
+        assert self._files(acq_settings) == {(200, 150)}
+        acquisition.acquire(work)
+        assert service.replaced_original(work) is None, "nor is the very image that replaced it"
+        assert self._files(acq_settings) == {(200, 150)}
+        acquisition.acquire(work)
+        assert (service.replaced_original(work).width, service.get_original(work).width) == (200, 400)
+        assert self._files(acq_settings) == {(200, 150), (400, 300)}
+
+    def test_no_file_is_left_that_the_catalogue_does_not_name(self, service, acq_settings, work):
+        """Through replacements, a going back, and the same bytes fetched again."""
+        sizes = [(200, 150), (400, 300), (800, 600), (800, 600), (300, 225)]
+        acquisition = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_Tiles(*(_whole(*size) for size in sizes)))
+
+        for _ in sizes[:3]:
+            acquisition.acquire(work)
+        assert self._files(acq_settings) == {(400, 300), (800, 600)}
+        acquisition.acquire(work)
+        assert self._files(acq_settings) == {(400, 300), (800, 600)}
+        service.exchange_original(work)
+        acquisition.acquire(work)
+
+        named = {service.get_original(work).width, service.replaced_original(work).width}
+        assert {width for width, _ in self._files(acq_settings)} == named == {300, 400}
+
+    def test_going_back_while_a_scan_is_fetched_loses_neither_image(self, service, acq_settings, work):
+        first, second, third = _whole(200, 150), _whole(400, 300), _whole(800, 600)
+
+        class _AndGoesBack(_Tiles):
+            def __call__(self, *args, **kwargs):
+                fetched = super().__call__(*args, **kwargs)
+                if len(self.calls) == 3:
+                    service.exchange_original(work)
+                return fetched
+
+        acquisition = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_AndGoesBack(first, second, third))
+        for _ in range(3):
+            acquisition.acquire(work)
+
+        assert service.get_original(work).width == 800
+        before = service.replaced_original(work)
+        assert before.width == 200, "the image held when the third arrived"
+        assert acquisition.on_disk(before.relative_path)
+
+    def test_a_file_acquisition_never_named_stays_on_the_disk(self, service, acq_settings, work):
+        """What the 2024 library brought may be the only copy there is."""
+        brought = acq_settings.originals_path / "Hopper - Nighthawks.jpg"
+        brought.parent.mkdir(parents=True, exist_ok=True)
+        brought.write_bytes(_jpeg_bytes(100, 75))
+        service.record_original(
+            artwork_id=work, source_id=service.list_sources(work)[0].id, path=str(brought.relative_to(acq_settings.art_root)),
+            width=100, height=75, byte_size=brought.stat().st_size, content_hash="brought", fetch_status=None,
+        )  # fmt: skip
+        acquisition = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_Tiles(_whole(200, 150), _whole(400, 300)))
+
+        acquisition.acquire(work)
+        assert service.replaced_original(work).width == 100
+        acquisition.acquire(work)
+
+        assert service.replaced_original(work).width == 200
+        assert brought.is_file()
+
+    @pytest.mark.parametrize(
+        ("held", "arrives", "replaced"),
+        [
+            (_whole(200, 150), _whole(201, 150), True),
+            (_whole(200, 150), _whole(200, 180), False),
+            (_whole(200, 150), _whole(160, 120), False),
+            (_whole(200, 150), _gappy(400, 300), False),
+            # Without `better_only` this one replaces it (the class above).
+            (_gappy(200, 150), _gappy(400, 300), False),
+        ],
+        ids=["bigger", "no longer on its long edge", "smaller", "bigger with gaps", "gaps in place of gaps"],
+    )
+    def test_a_better_scan_is_whole_and_bigger_or_nothing_changes(self, service, acq_settings, work, held, arrives, replaced):
+        acquisition = _acquisition(service, acq_settings, _serves(b""), fetch_tiles=_Tiles(held, arrives))
+        acquisition.acquire(work)
+        before = service.get_original(work)
+
+        result = acquisition.acquire(work, source_id=before.source_id, better_only=True)
+
+        assert result.outcome is (AcquisitionOutcome.ACQUIRED if replaced else AcquisitionOutcome.KEPT_HELD)
+        assert (service.get_original(work) != before) is replaced
+        assert (service.replaced_original(work) is not None) is replaced
+        assert len(self._files(acq_settings)) == (2 if replaced else 1)
+
+
 class TestResolvingTheTileTargetBeforeFetching:
     """The seam that shipped broken: what a source records vs. what gets fetched.
 

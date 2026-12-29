@@ -1,6 +1,6 @@
 [project]
 name = "arrt"
-version = "0.13.0"
+version = "0.14.0"
 description = "Curation plane — discovery, acquisition, catalogue, and the MCP + HTTP surfaces."
 # Held by the 3tears packages Ask's agent depends on, each of which declares the
 # same floor. What holds it is stated once, in `project-preferences.md` §
@@ -49,18 +49,19 @@ dependencies = [
     # Ask's agent (`arrt/ask/`). Pinned exactly: 3tears is alpha, its README
     # says the public API can shift between minor versions, and its packages
     # release in lockstep (each pins its siblings to the same minor). Verified
-    # 2026-10-08 against 0.65.0 from PyPI in a clean interpreter:
-    # `create_chat_model(model_id, api_key=, provider=)` returns a binding that
+    # 2026-12-29 against 0.102.0 from PyPI, by Ask's own suites and the model
+    # evaluation: `create_chat_model(model_id, api_key=, provider=)` returns a
+    # binding that
     # LangChain's `create_agent` accepts. models gives the OpenRouter binding,
     # langgraph the stream events Ask's reply is written in, agent-tools the web
     # search over SearXNG. agent-tools declares agent-memory (pgvector), audit
     # and a NATS client; the tools Ask uses touch none of them at runtime, and
     # `test_ask_needs_no_infrastructure.py` fails by name the day one does.
     # **The reply's cost is OpenRouter's own `response_metadata["cost"]`**:
-    # 3tears' `UsageTracker` records `cost_usd=None` for these models at 0.65.
-    "3tears-models==0.65.0",
-    "3tears-langgraph==0.65.0",
-    "3tears-agent-tools==0.65.0",
+    # what 3tears' `UsageTracker` totals is its own estimate, from list prices.
+    "3tears-models==0.102.0",
+    "3tears-langgraph==0.102.0",
+    "3tears-agent-tools==0.102.0",
     # Imported by name: `create_agent` and its call-limit middleware, and the
     # message and tool types. Both arrive through 3tears too; declared because
     # this code imports them, and unpinned because 3tears' own pins decide them.
@@ -69,15 +70,15 @@ dependencies = [
     # What Arrt tells Heresay (`library/heresay/`). The queue builds each payload
     # with the client's own `wire()`, so what `python -m arrt heresay --show`
     # prints is what the sender will send. Arrt follows Heresay's current
-    # release, which states the contract minor production serves; a client older
-    # than that is refused at connect. Pinned to one commit, as Heresay asks of
+    # release, which states the contract minor production serves; a client that
+    # states a newer one refuses the service at connect. Pinned to one commit, as Heresay asks of
     # its consumers, and as GitHub's archive of it rather than `git+https`,
     # because the image's stages install no git and uv fetches an archive over
     # HTTPS and hashes it in `uv.lock`. Where it comes from is
     # `[tool.uv.sources]`, since hatchling refuses a URL here. The client has a
     # durable queue and sender of its own (`TellQueue`, `Sender`), which Arrt does
     # not use yet: `architecture.md` § Communication & Boundaries says why.
-    "heresay-client==0.12.0",
+    "heresay-client==0.13.0",
     # The zone database a wall's dark hours are read in (`zoneinfo`). The
     # standard library reads the system's, which a slim container need not
     # carry; this package is zoneinfo's own fallback, so the household's zone
@@ -221,7 +222,7 @@ python-preference = "only-managed"
 arrt-contract = { path = "../contract", editable = true }
 # One commit of the client, as GitHub's archive of it (see its entry above).
 # The repository keeps the service's old name.
-heresay-client = { url = "https://github.com/brookstalley/hearsay-client/archive/dbac254caaf3f3c54be04e6396a998cad598fefd.tar.gz" }
+heresay-client = { url = "https://github.com/brookstalley/hearsay-client/archive/29d01a59c846b6d9e348c884c245db6c1df57a7c.tar.gz" }
 
 [build-system]
 requires = ["hatchling"]

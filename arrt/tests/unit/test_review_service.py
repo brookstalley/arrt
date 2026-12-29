@@ -19,6 +19,7 @@ from PIL import Image
 from registry_scenes import a_proposal
 
 from arrt.http.routes.shapes import candidate_card_out
+from arrt.library.discovery.phase_two import UNATTRIBUTED_RECORD
 from arrt.library.registry import CommonsFile, RegistryWork
 from arrt.library.services.previews import INLINE_MAX_EDGE_PX, inline_preview
 from arrt.library.services.review import MAX_REVIEW_LIMIT
@@ -513,10 +514,11 @@ def test_within_each_group_a_work_no_source_confirms_sorts_after_the_ones_a_sour
 
     Titled against the order wanted, so the title order alone would fail it; the
     unresolved work is confirmed, so an order by confirmation alone would fail it too.
+    Each scan's record names no artist: one that did would confirm its work itself.
     """
     for title, said in (("Alpha", False), ("Beta", None), ("Gamma", True)):
-        found = propose(title, source_confirmed=said)
-        add_image(found)
+        found = propose(title, proposed_artist="Agnes Martin", source_confirmed=said)
+        add_image(found, confidence=UNATTRIBUTED_RECORD)
         discovery.record_resolution(found.id)
     missing = propose("Aardvark", source_confirmed=True)
     discovery.record_resolution(missing.id)

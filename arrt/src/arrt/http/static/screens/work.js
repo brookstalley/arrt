@@ -32,6 +32,7 @@
 import { acquisitionLine } from "../core/acquiring.js";
 import { attempt, readFirst } from "../core/acting.js";
 import { api } from "../core/api.js";
+import { betterScans } from "../core/better.js";
 import { facts, fitBadge, noPicture, pixelSize, statusBadge, table } from "../core/badges.js";
 import { confirmAct } from "../core/confirm.js";
 import { listed, number } from "../core/counting.js";
@@ -59,7 +60,7 @@ import { wallLinks } from "../core/places.js";
 import { FETCH_WORDS, museumName, RIGHTS_WORDS } from "../core/providers.js";
 import { firstReason } from "../core/reasons.js";
 import { isQid, named, namedOne, personLink, wikidataLink } from "../core/registry.js";
-import { captioned, el, emphasised, fill, meanwhile, render, whileAsking } from "../core/render.js";
+import { captioned, el, emphasised, fill, keyboard, meanwhile, render, whileAsking } from "../core/render.js";
 import { room, setRoom } from "../core/room.js";
 import { backRow, becomes, link, redirect, setTitle } from "../core/router.js";
 import { scanAsPicture, watchLook } from "../core/scans.js";
@@ -277,6 +278,8 @@ function shownWork(detail) {
  * beside it the way to the other walls. */
 function paint(detail, visit, { focus = null, under = null, said: saying = "" } = {}) {
   const { generation, among } = visit;
+  // Before anything the visit keeps is moved into the new page: its note may be being written in.
+  const keyboardBack = keyboard();
   const work = shownWork(detail);
   const archived = work.status !== "accepted";
   const seen = work.image.available;
@@ -323,6 +326,7 @@ function paint(detail, visit, { focus = null, under = null, said: saying = "" } 
       { label: "Edit…", act: (trigger) => editWork(trigger, page) },
       // The choices are tried on the picture, so opening them leaves both in the window.
       mats ? { label: "Change the mat…", act: (trigger) => mats.open(trigger).then(() => frame.scrollIntoView({ block: "nearest" })) } : null,
+      seen && !archived ? { label: "Look for a better scan", act: (trigger) => visit.better.look(trigger) } : null,
       { label: "Match on Wikidata…", act: (trigger) => matchOnWikidata(trigger, page) },
       archived ? null : { label: "Archive…", act: (trigger) => archive(trigger, page) },
     ].filter(Boolean),
@@ -346,6 +350,8 @@ function paint(detail, visit, { focus = null, under = null, said: saying = "" } 
   around = room(work.mat, [backRow(), frame, said, mats ? mats.node : null].filter(Boolean), { class: "room-work work-room" });
   paintPlacements(page, { said: saying });
 
+  // It outlives a repaint, and the picture may be another by then: it reads the page's own.
+  visit.better = visit.better || betterScans({ work: () => visit.page.work, changed: () => repicture(visit) });
   visit.note = visit.note || noteField({ artworkId: work.artwork_id, title: work.title, text: detail.note, at: detail.note_updated_at });
   visit.size = visit.size || howBig(work);
   visit.life = visit.life || lifeOf(work);
@@ -355,6 +361,7 @@ function paint(detail, visit, { focus = null, under = null, said: saying = "" } 
   render(
     generation,
     around,
+    visit.better.node,
     el("div", { class: "work-about" }, [
       about(detail),
       visit.size,
@@ -370,6 +377,7 @@ function paint(detail, visit, { focus = null, under = null, said: saying = "" } 
     visit.elsewhere,
     record(detail),
   );
+  keyboardBack();
   // Only if the paint actually landed. `render` declines a paint whose navigation has
   // been superseded, and focusing a control that was never put on the page would move
   // the keyboard onto a detached node. The first act the label shows: *Hang…* is there
@@ -378,6 +386,15 @@ function paint(detail, visit, { focus = null, under = null, said: saying = "" } 
   const first = [page.hang, restoring, page.add].find((control) => control && !control.closest("[hidden]") && !control.disabled);
   const target = focus === "primary" ? first : focus === "more" ? page.more : null;
   if (target && document.contains(target)) target.focus();
+}
+
+/* Another picture is the one it holds: the page is drawn again from what the server has. */
+async function repicture(visit) {
+  try {
+    paint(await api(workPath(visit.page.work.artwork_id)), visit);
+  } catch (failure) {
+    console.warn(`The new picture could not be drawn: ${failure.message}`);
+  }
 }
 
 /* In the picture's place while there is none: what is happening to it, and when, from

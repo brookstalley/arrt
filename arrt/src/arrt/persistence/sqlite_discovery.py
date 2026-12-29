@@ -211,9 +211,9 @@ CREATE TABLE IF NOT EXISTS candidate_works (
     -- The Wikidata item a chosen work was asked for by. Null on proposed and
     -- offered works, which no item named; nullable so widening reaches older files.
     wikidata_qid           TEXT,
-    -- Phase 1's word on whether a source it was given confirms a work it
-    -- proposed: 1, 0, or null for no word. Nullable so widening reaches older
-    -- files, whose proposals read as unconfirmed-or-not unknown, never confirmed.
+    -- Whether a source names a work phase 1 proposed by its artist: 1, 0, or
+    -- null where there was none to check. Nullable so widening reaches older
+    -- files, whose proposals read as unknown, never confirmed.
     source_confirmed       INTEGER,
     resolution_status  TEXT NOT NULL,
     unresolved_reason  TEXT,

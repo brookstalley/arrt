@@ -14,6 +14,9 @@
  * sent one after another, because each is a place in the order the one before left.
  * One that fails puts back the last order the server gave and drops those behind it.
  *
+ * **A theme that keeps itself in order is not moved by hand**, so nothing here moves a
+ * work while one of the orders is chosen; *By hand* leaves the works where they stand.
+ *
  * Choosing, taking out and archiving are `core/selecting.js`'s, as on every list. */
 
 import { attempt, reportElsewhere } from "./acting.js";
@@ -45,6 +48,21 @@ const COUNTS = "one two three four five six seven eight nine ten eleven twelve t
  * the words would be longer than the number is worth. */
 function placed(at, many) {
   return many <= ORDINALS.length ? `${ORDINALS[at]} of ${COUNTS[many - 1]}` : `${number(at + 1)} of ${number(many)}`;
+}
+
+/* What a theme can keep itself in order by, as its page says it; by hand is null. */
+export const ORDERS = { year: "By year", school: "By school", subject: "By subject" };
+
+/* The group each work stands in, by its id, for a theme kept in order by school or
+ * subject: its name, and that Ask put it there where the work's own record does not. */
+export function groupsOf(arrangement) {
+  const said = new Map();
+  for (const group of (arrangement && arrangement.groups) || []) {
+    if (!group.name) continue;
+    const placed = new Set(group.placed);
+    for (const id of group.work_ids) said.set(id, placed.has(id) ? `${group.name}, placed by Ask` : group.name);
+  }
+  return said;
 }
 
 /* The work a theme is shown by: the one chosen for it, else the first with a picture. */
@@ -166,6 +184,7 @@ export function arrange({ theme, detail, themes, generation, leave }) {
   let order = [];
   let given = [];
   let tooSmall = {};
+  let groups = new Map();
   let chosen = [];
   // False while the table is being laid, when every tile added would redraw the tray.
   let laid = false;
@@ -227,7 +246,9 @@ export function arrange({ theme, detail, themes, generation, leave }) {
    * what a wall will make of it. */
   function marksOf(work, cover) {
     const small = tooSmall[work.artwork_id] || [];
+    const group = groups.get(work.artwork_id);
     return [
+      group ? el("span", { class: "table-group", text: group }) : null,
       cover && cover.artwork_id === work.artwork_id ? el("span", { class: "badge badge-cover" }, [el("span", { text: "cover" })]) : null,
       work.status === "archived" ? el("span", { class: "badge" }, [el("span", { class: "glyph", text: GLYPHS.refused, "aria-hidden": true }), el("span", { text: "archived" })]) : null,
       // With no picture there is no size to judge, and its place says there is none.
@@ -246,8 +267,11 @@ export function arrange({ theme, detail, themes, generation, leave }) {
   /* Take the server's account of the theme, whole. */
   function adopt(answer) {
     laid = false;
-    Object.assign(theme, { cover_work_id: answer.theme.cover_work_id });
+    const { cover_work_id, arranged_by, holds_all } = answer.theme;
+    Object.assign(theme, { cover_work_id, arranged_by, holds_all });
     tooSmall = answer.too_small_for || {};
+    groups = groupsOf(answer.arrangement);
+    sayOrder();
     const present = new Set(answer.works.map((work) => work.artwork_id));
     for (const [id, tile] of tiles) {
       if (present.has(id)) continue;
@@ -303,6 +327,10 @@ export function arrange({ theme, detail, themes, generation, leave }) {
   /* `to` is the place it ends up in, counted from nought; `control` is what a failure is
    * said beside. */
   function move(id, to, control) {
+    if (theme.arranged_by) {
+      said.textContent = `${theme.name} keeps itself in order. Choose By hand to move a work.`;
+      return;
+    }
     const from = order.indexOf(id);
     const place = Math.min(order.length - 1, Math.max(0, to));
     if (place === from) return;
@@ -411,12 +439,43 @@ export function arrange({ theme, detail, themes, generation, leave }) {
     onclick: () => more.setAttribute("aria-expanded", tray.toggleAttribute("data-more") ? "true" : "false"),
   });
   // A finger drags only what it has chosen (`drag`), so it is told to choose first.
-  const hint = window.matchMedia("(pointer: coarse)").matches ? "Choose a picture to move it." : "Drag a picture to move it, or choose one.";
+  const byHand = window.matchMedia("(pointer: coarse)").matches ? "Choose a picture to move it." : "Drag a picture to move it, or choose one.";
+  const hint = el("p", { class: "tray-hint" });
   const tray = el("div", { class: "tray", role: "region", "aria-label": "Arrange" }, [
     said,
     single,
-    el("div", { class: "tray-line" }, [el("p", { class: "tray-hint", text: hint }), selection.bar, more, done]),
+    el("div", { class: "tray-line" }, [hint, selection.bar, more, done]),
   ]);
+
+  // -- what it keeps itself in order by ----------------------------------------------------
+
+  const ordering = el("select", { id: "arrange-by", class: "fact-picker", "data-focus-key": "arrange-by" }, [
+    el("option", { value: "", text: "By hand" }),
+    ...Object.entries(ORDERS).map(([value, text]) => el("option", { value, text })),
+  ]);
+  const orderSaid = el("p", { class: "muted", role: "status" });
+  ordering.addEventListener("change", () => {
+    const wanted = ordering.value || null;
+    // After any move still on its way, which the new order would otherwise refuse.
+    sending = keeping(
+      sending.then(() =>
+        attempt(ordering, "change the order", () => api(at, { method: "POST", body: JSON.stringify({ name: theme.name, arranged_by: wanted }) }), {
+          then: () => reread(),
+        }).then((done) => {
+          if (!done) sayOrder();
+        }),
+      ),
+    );
+  });
+
+  function sayOrder() {
+    ordering.value = theme.arranged_by || "";
+    orderSaid.textContent = theme.arranged_by
+      ? `It keeps itself in this order${theme.holds_all ? ", and works you keep join it" : ""}.`
+      : "This is the order of the show.";
+    hint.textContent = theme.arranged_by ? "Choose a picture to take it out or make it the cover." : byHand;
+    for (const control of [earlier, later, send]) control.hidden = Boolean(theme.arranged_by);
+  }
 
   function settle() {
     for (const [id, tile] of tiles) tile.item.toggleAttribute("data-chosen", tile.box.checked && works.has(id));
@@ -468,7 +527,7 @@ export function arrange({ theme, detail, themes, generation, leave }) {
   list.addEventListener("pointerdown", (event) => {
     const id = under(event.target);
     if (!id || event.button !== 0 || !event.isPrimary) return;
-    if (event.pointerType !== "mouse" && !tiles.get(id).box.checked) return;
+    if (theme.arranged_by || (event.pointerType !== "mouse" && !tiles.get(id).box.checked)) return;
     drag(id, event);
   });
 
@@ -572,7 +631,7 @@ export function arrange({ theme, detail, themes, generation, leave }) {
     node: el("section", { class: "arrange" }, [
       heading,
       fields.node,
-      el("div", { class: "arrange-line" }, [el("p", { class: "muted", text: "This is the order of the show." }), add]),
+      el("div", { class: "arrange-line" }, [el("div", { class: "arrange-order" }, [el("label", { for: "arrange-by", text: "Order" }), ordering, orderSaid]), add]),
       list,
       none,
       tray,

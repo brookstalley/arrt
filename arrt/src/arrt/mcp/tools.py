@@ -24,6 +24,7 @@ what it takes, and what a good call looks like; `bindings.py` says which
 service method answers it, and the service method does the work.
 """
 
+from dataclasses import replace
 from datetime import timedelta
 from typing import Final
 
@@ -38,7 +39,7 @@ from arrt.library.services.settings import SETTINGS
 from arrt.library.services.survey import FIT_BANDS
 from arrt.mcp.registry import Action, Param, RegistryError, ToolRecord
 from arrt.persistence.discovery_records import AffinityDerivation, AffinitySentiment, RunKind, RunStatus
-from arrt.persistence.records import ArtworkStatus, EventKind, VocabularyKind
+from arrt.persistence.records import ArrangedBy, ArtworkStatus, EventKind, VocabularyKind
 from arrt.programming.display import (
     DEFAULT_SHUFFLE,
     IN_ORDER,
@@ -1253,8 +1254,8 @@ ART_REVIEW: Final = ToolRecord(
                 ),
                 (
                     "Within each of those, `confirmation` orders the rows: `confirmed` (a source names the "
-                    "work), then `unknown` (the model said nothing), then `unconfirmed` (the model said no "
-                    "source it was given names it). A work that is not confirmed may be a title the model "
+                    "work by its artist), then `unknown` (there was nothing to check it against), then `unconfirmed` "
+                    "(no source found names it). A work that is not confirmed may be a title the model "
                     "invented; check it before accepting."
                 ),
                 (
@@ -1539,6 +1540,27 @@ _POSITION = Param(
     minimum=0,
 )
 
+#: `hand` is the curator's own order, which create gives a theme that names none.
+_ARRANGED_BY = Param(
+    name="arranged_by",
+    type="string",
+    description=(
+        "What the theme keeps itself in order by. year is by date; school groups by movement and subject by what works "
+        "show, each group in date order and the groups by their middle year. hand is the curator's own order."
+    ),
+    choices=(*(member.value for member in ArrangedBy), "hand"),
+)
+
+_PLACINGS = Param(
+    name="placings",
+    type="array",
+    items="string",
+    description=(
+        "Which group to put works in, one string a group: 'Night: <ref>, <ref>', a work's ref in to_place or its "
+        "artwork_id. For this theme only, and marked as placed by you. Placing never overrides a recorded school."
+    ),
+)
+
 #: One description across both tools, because it is the same wall id on every
 #: action. Required wherever it appears: an action that guessed the wall would
 #: be worse here than on the web surface, where at least a confirmation dialog
@@ -1627,17 +1649,43 @@ ART_THEME: Final = ToolRecord(
             ),
         ),
         Action(
+            name="propose",
+            description="Show every work in the Library arranged by year, school or subject. Writes nothing.",
+            example="art_theme(action='propose', arranged_by='school')",
+            params=(
+                replace(_ARRANGED_BY, required=True),
+                _PLACINGS,
+                Param(name="name", type="string", description="What to call it, if it is made."),
+            ),
+            tips=(
+                (
+                    "to_place lists the works to put in a group, by ref: for school those with none recorded, for subject "
+                    "every work, since recorded subjects are too particular to group by. Decide each one's group, then "
+                    "propose again with placings. Works left unplaced come last."
+                ),
+                "action='create' with the same arranged_by, placings and name makes exactly what this showed.",
+            ),
+        ),
+        Action(
             name="create",
             description="Create a theme. It hangs nowhere until art_display(action='activate') puts it on a wall.",
             example="art_theme(action='create', name='American Modernists')",
             params=(
                 Param(name="name", type="string", description="What to call the theme. Must be unique.", required=True),
                 Param(name="description", type="string", description="Optional note about what the theme is for."),
+                _ARRANGED_BY,
+                _PLACINGS,
+            ),
+            tips=(
+                (
+                    "With arranged_by it holds every work in the Library in that order, and each work accepted later joins it "
+                    "and takes its place. See it first with action='propose'."
+                ),
             ),
         ),
         Action(
             name="update",
-            description="Change a theme's name, description or cover. Omitted fields are left alone.",
+            description="Change a theme's name, description, cover or order. Omitted fields are left alone.",
             example="art_theme(action='update', theme_id='<a theme_id>', name='Winter light')",
             params=(
                 _THEME_ID,
@@ -1651,8 +1699,14 @@ ART_THEME: Final = ToolRecord(
                         "does the work leaving the theme or being archived."
                     ),
                 ),
+                _ARRANGED_BY,
             ),
             tips=(
+                (
+                    "While a theme keeps itself in order, works cannot be moved in it by hand; hanging it sets the wall to "
+                    "play in order. arranged_by='hand' leaves the works where they stand and stops new ones joining by "
+                    "themselves."
+                ),
                 (
                     "A theme has an order and is never shuffled. How long each work stays up and whether it "
                     "plays shuffled are the wall's: art_display(action='set_playback')."
@@ -2791,6 +2845,112 @@ _WATCH_SPENDS = (
     "review card said to, and say what you wrote."
 )
 
+ART_SCANS: Final = ToolRecord(
+    name="art_scans",
+    title="Better scans",
+    summary=(
+        "Find a bigger scan of a work already held, take it in place of the work's picture, and go back. As the work's "
+        "page does: More › Look for a better scan."
+    ),
+    read_only=False,
+    # Nothing is lost: the picture replaced is kept, and `go_back` holds it again.
+    destructive=False,
+    # `look` asks every image source, and `take` fetches from one.
+    open_world=True,
+    actions=(
+        Action(
+            name="small",
+            description="List the works whose picture is too small to fill a wall, the smallest first.",
+            example="art_scans(action='small')",
+            tips=(
+                (
+                    "A work is never enlarged, so one of these hangs at its own size, smaller than its wall could show it. "
+                    "fills_percent is how much of the wall it fills along its longer side; a wall it fills is left out."
+                ),
+                "Every work not listed fills every wall judged, so a bigger scan of it would look no different there.",
+                "Up to 100 are listed; total counts them all, and held counts the works with a picture.",
+            ),
+        ),
+        Action(
+            name="status",
+            description="Say what the search for bigger scans of works already held has found.",
+            example="art_scans(action='status', artwork_ids=['<an artwork_id>'])",
+            params=(
+                Param(
+                    name="artwork_ids",
+                    type="array",
+                    items="string",
+                    description="The works, at most 100. Omit it for those searched for since the server started.",
+                ),
+            ),
+            tips=(
+                (
+                    "Asks nothing of anybody. state is not_looked, looking (ask again soon), looked, cannot (note says "
+                    "why) or broke. looked with no scans means nothing bigger was found; silent names the sources that did "
+                    "not answer, and left_out counts bigger pictures that show something else or gave nothing to tell by."
+                ),
+                (
+                    "A scan is listed when its long edge is at least a fifth longer than the held picture's. progress is "
+                    "offered, coming, failed or not_better; not_better means what came back was no bigger, and nothing was "
+                    "replaced."
+                ),
+                "earlier is the picture the work held before its last replacement; action='go_back' holds it again.",
+            ),
+        ),
+        Action(
+            name="look",
+            description="Ask every museum for bigger scans of works already held. Free; returns at once.",
+            example="art_scans(action='look', artwork_ids=['<an artwork_id>'])",
+            params=(
+                Param(
+                    name="artwork_ids",
+                    type="array",
+                    items="string",
+                    description="The works to look for, at most 100.",
+                    required=True,
+                ),
+            ),
+            tips=(
+                "The asking goes on after the call, a minute or so a work: action='status' says how it stands.",
+                "A work needs its picture and a Wikidata item to be asked for; one without says so and stops no other.",
+                "Nothing is fetched or replaced: action='take' does that, one scan at a time.",
+            ),
+        ),
+        Action(
+            name="take",
+            description="Fetch one bigger scan in place of a work's picture. Returns at once.",
+            example="art_scans(action='take', artwork_id='<an artwork_id>', key='<a key from action=status>')",
+            params=(
+                _ARTWORK_ID,
+                Param(name="key", type="string", description="The scan's key, from action='status'.", required=True),
+                Param(
+                    name="compared",
+                    type="boolean",
+                    description=(
+                        "True only when the curator has looked at the two pictures together and says they are the same. "
+                        "Required when the scan's needs_comparing is true. Defaults to false."
+                    ),
+                ),
+            ),
+            tips=(
+                (
+                    "The curator compares them on the work's page, under A better scan; do not pass compared=true on your "
+                    "own judgement."
+                ),
+                "The picture is replaced only if what comes back is whole and bigger; the mat colour stays.",
+                "The picture replaced is kept until the next replacement: action='go_back' holds it again.",
+            ),
+        ),
+        Action(
+            name="go_back",
+            description="Hold again the picture a work held before its last replacement.",
+            example="art_scans(action='go_back', artwork_id='<an artwork_id>')",
+            params=(_ARTWORK_ID,),
+            tips=("The two change places, so calling it again brings the newer one back. Free, and the mat colour stays.",),
+        ),
+    ),
+)
+
 ART_WATCHES: Final = ToolRecord(
     name="art_watches",
     title="Art watches",
@@ -3013,6 +3173,7 @@ TOOLS: Final[tuple[ToolRecord, ...]] = (
     ART_TASTE,
     ART_SETTINGS,
     ART_WATCHES,
+    ART_SCANS,
     ART_SPEND,
     ART_WANDER,
 )

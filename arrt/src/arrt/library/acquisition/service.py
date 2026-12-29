@@ -53,7 +53,7 @@ from arrt.library.sources.loading import PluginFaulted, Route
 from arrt.library.sources.names import museum_name
 from arrt.library.sources.reading import FetchLocator, JpegTiles, LocatorKind
 from arrt.logs import scrub
-from arrt.persistence.records import AcquisitionMethod, FailureKind, FetchOutcome, FetchStatus, Source
+from arrt.persistence.records import AcquisitionMethod, FailureKind, FetchOutcome, FetchStatus, Original, Source
 from arrt.services.errors import ServiceError
 
 log = logging.getLogger(__name__)
@@ -62,6 +62,10 @@ log = logging.getLogger(__name__)
 #: title is not unique, not stable, and not a filename — the 2024 tree keyed files
 #: by title and could not hold two works with the same name.
 _FILENAME: Final[str] = "{artwork_id}.jpg"
+
+#: What an image that replaces a whole one is called: by its own bytes too, so the
+#: one it replaces keeps its file and can be gone back to.
+_REPLACEMENT_FILENAME: Final[str] = "{artwork_id}-{content_hash:.16}.jpg"
 
 
 class SourcePluginUnavailable(RuntimeError):
@@ -197,7 +201,8 @@ class AcquisitionOutcome(Enum):
     PARTIAL = "partial"
     FAILED = "failed"
     #: The fetch worked and was refused anyway, because promoting it would have
-    #: lowered the quality of the image the work already holds. Distinct from
+    #: lowered the quality of the image the work already holds, or because it was
+    #: asked for as a better scan and is not one. Distinct from
     #: `FAILED` on purpose: the source answered correctly, and recording this as a
     #: failure would put a `failed` status on a working source and send whoever
     #: reads it to a museum that is fine.
@@ -236,6 +241,26 @@ class AcquisitionResult:
         it" are different questions, and only the second one has callers.
         """
         return self.outcome in (AcquisitionOutcome.ACQUIRED, AcquisitionOutcome.PARTIAL)
+
+
+def size_held(offered: tuple[int, int], method: AcquisitionMethod, *, ceiling: int) -> tuple[int, int]:
+    """The size a scan offered at this one is held at, under the `ceiling` a side (`tile_max_pixels`).
+
+    A tiled image is kept at sizes that halve, and the fetch assembles the largest that
+    fits: 9,043 px came back at 4,521 (Chicago's *Silver Sun*, 2026-12-29). Any other is
+    fetched whole and reduced to the ceiling itself, which is done only to a JPEG: one in
+    another format is refused when it comes (`REDUCIBLE`), and no source says beforehand
+    which it will send.
+    """
+    width, height = offered
+    longest = max(width, height)
+    if longest <= ceiling:
+        return offered
+    if method is AcquisitionMethod.DEZOOMIFY:
+        while max(width, height) > ceiling:
+            width, height = width // 2, height // 2
+        return width, height
+    return round(width * ceiling / longest), round(height * ceiling / longest)
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,6 +346,11 @@ class AcquisitionService:
         #: author's tests whatever the private methods here are called.
         self._fetch_tiles = fetch_tiles
 
+    @property
+    def max_side(self) -> int:
+        """The most pixels a side an image is held at (`size_held`)."""
+        return self._settings.tile_max_pixels
+
     def on_disk(self, relative_path: str) -> bool:
         """Whether a file a row records, relative to the art root, is there: what a restore without its images lacks."""
         return (self._settings.art_root / relative_path).is_file()
@@ -333,21 +363,25 @@ class AcquisitionService:
         """
         return sweep_tile_cache(self._settings.tile_cache_path, keep=keep, now=now)
 
-    def acquire(self, artwork_id: str, *, source_id: str | None = None) -> AcquisitionResult:
+    def acquire(self, artwork_id: str, *, source_id: str | None = None, better_only: bool = False) -> AcquisitionResult:
         """Fetch this work's image and record what came back.
 
         `source_id` names which source to use; omitting it takes the work's
         primary, and a work with no primary source is a refusal rather than a
         guess — "which of these is the right one" is exactly the judgement
         acceptance already made, and re-making it here could silently disagree.
+
+        `better_only` is a fetch asked for as a better scan of the image held:
+        what comes back replaces it only if it is whole and bigger, whatever its
+        source said of its size.
         """
         try:
-            return self._acquire(artwork_id, source_id=source_id)
+            return self._acquire(artwork_id, source_id=source_id, better_only=better_only)
         except DEPLOYMENT_FAULTS as exc:
             _journal_deployment_fault(exc, artwork_id=artwork_id)
             raise
 
-    def _acquire(self, artwork_id: str, *, source_id: str | None = None) -> AcquisitionResult:
+    def _acquire(self, artwork_id: str, *, source_id: str | None, better_only: bool) -> AcquisitionResult:
         source = self._select_source(artwork_id, source_id=source_id)
 
         # Before anything is fetched, and before the URL is even looked at: a disk
@@ -368,7 +402,12 @@ class AcquisitionService:
             )
         if route.reader is not None:
             return self._acquire_read(
-                source, plugin=route.plugin or "", declared=route.museum, read=route.reader.read, destination=destination
+                source,
+                plugin=route.plugin or "",
+                declared=route.museum,
+                read=route.reader.read,
+                destination=destination,
+                better_only=better_only,
             )
         if source.provider and not route.plugin:
             # Fetched as recorded: no installed plugin claims this URL. Ordinary
@@ -387,7 +426,7 @@ class AcquisitionService:
                 url = check_fetchable(source.url, resolve=self._resolve)
             except UrlRefused as exc:
                 return self._record_failure(source, f"the source URL was refused: {exc}", kind=FailureKind.URL_REFUSED)
-            return self._acquire_tiled(source, url=url, destination=destination)
+            return self._acquire_tiled(source, url=url, destination=destination, better_only=better_only)
         if source.acquisition_method is AcquisitionMethod.DIRECT_HTTP:
             # Checked here rather than before the dispatch, and the difference is
             # not tidiness. `Source.url` identifies the object and is *not*
@@ -402,7 +441,7 @@ class AcquisitionService:
                 url = check_fetchable(source.url, resolve=self._resolve)
             except UrlRefused as exc:
                 return self._record_failure(source, f"the source URL was refused: {exc}", kind=FailureKind.URL_REFUSED)
-            return self._acquire_direct(source, url=url, destination=destination)
+            return self._acquire_direct(source, url=url, destination=destination, better_only=better_only)
         # `api` is a declared method with no producer: nothing in this deployment
         # records a source that carries it, because the one museum client in the
         # product resolves to tiled URLs. Saying so is the honest answer — a path
@@ -423,6 +462,7 @@ class AcquisitionService:
         declared: str | None,
         read: Callable[[str], FetchLocator],
         destination: Path,
+        better_only: bool,
     ) -> AcquisitionResult:
         """Fetch a source whose URL a loaded plugin's reader claims, the way the reader says.
 
@@ -480,8 +520,10 @@ class AcquisitionService:
                 },
             )
         if locator.kind is LocatorKind.TILES:
-            return self._acquire_tiled(source, url=url, destination=destination, jpeg=locator.jpeg, headers=locator.headers)
-        return self._acquire_direct(source, url=url, destination=destination)
+            return self._acquire_tiled(
+                source, url=url, destination=destination, better_only=better_only, jpeg=locator.jpeg, headers=locator.headers
+            )
+        return self._acquire_direct(source, url=url, destination=destination, better_only=better_only)
 
     def _acquire_tiled(
         self,
@@ -489,6 +531,7 @@ class AcquisitionService:
         *,
         url: str,
         destination: Path,
+        better_only: bool,
         jpeg: JpegTiles | None = None,
         headers: Sequence[tuple[str, str]] = (),
     ) -> AcquisitionResult:
@@ -525,16 +568,18 @@ class AcquisitionService:
             content_hash=_hash_file(result.path),
             status=status,
             detail=result.detail,
+            better_only=better_only,
         )
-        if recorded.acquired and result.outcome is TileOutcome.COMPLETE:
+        if recorded.outcome is not AcquisitionOutcome.FAILED and result.outcome is TileOutcome.COMPLETE:
             # After the image is held, not before: a promotion that fails on
             # unreadable bytes leaves the work wanting a retry, and the tiles are
             # what makes that retry cheap. Reclaimed only when there is genuinely
-            # nothing left to resume.
+            # nothing left to resume, as when every tile came and the image was
+            # no better than the one held.
             reclaim_tile_cache(tile_cache)
         return recorded
 
-    def _acquire_direct(self, source: Source, *, url: str, destination: Path) -> AcquisitionResult:
+    def _acquire_direct(self, source: Source, *, url: str, destination: Path, better_only: bool) -> AcquisitionResult:
         result = direct_fetch(
             url,
             destination=destination,
@@ -551,6 +596,7 @@ class AcquisitionService:
             content_hash=result.content_hash,
             status=FetchStatus.OK,
             detail=result.detail,
+            better_only=better_only,
         )
 
     def _record_success(
@@ -563,6 +609,7 @@ class AcquisitionService:
         content_hash: str | None,
         status: FetchStatus,
         detail: str,
+        better_only: bool,
     ) -> AcquisitionResult:
         """Promote a staged fetch to the held original, or discard it and say why.
 
@@ -584,6 +631,11 @@ class AcquisitionService:
         the surface recommends retrying after a partial result. So quality is
         compared here, and a result that would lower it is discarded with the held
         image untouched.
+
+        **A whole image is never overwritten.** What replaces it is given a file
+        of its own, and the one replaced is kept, row and file, until the next
+        replacement, so a scan that turns out worse to look at can be gone back
+        from (`CatalogueService.exchange_original`).
         """
         assert staged is not None  # noqa: S101 -- guarded by `usable` above
         assert content_hash is not None  # noqa: S101 -- guarded by `usable` above
@@ -597,38 +649,9 @@ class AcquisitionService:
         # The fine outcome of a fetch that held an image is its coarse status by
         # another name (`FetchOutcome.OK`, `PARTIAL_TILES`).
         fetched = FetchOutcome(status.value)
-        if refusal := self._would_lower_quality(source.artwork_id, incoming=status):
+        if refusal := self._would_lower_quality(source.artwork_id, incoming=status, better_only=better_only):
             _discard(staged)
-            # The attempt is recorded even though its bytes are thrown away. It
-            # happened, and `last_fetch_status` means the source's *most recent*
-            # attempt — so skipping it would leave `sources` showing a fetch date
-            # that predates the retry a curator was just told to make, and this
-            # outcome's own notice sends them to that read.
-            #
-            # Recording it cannot weaken the guard, and the reason is the whole
-            # point of the new column: the comparison reads `Original.fetch_status`
-            # — a fact about the held bytes — while this writes only the `Source`
-            # row. The two were one field before, which is exactly how a partial
-            # came to overwrite a complete master.
-            self._catalogue.record_fetch(source.id, status=status, outcome=fetched)
-            log.info(
-                "kept the held original for %s: %s",
-                source.artwork_id,
-                refusal,
-                extra={
-                    "event": "acquisition.kept_held",
-                    "artwork_id": source.artwork_id,
-                    "provider": source.provider,
-                    "outcome": str(status),
-                },
-            )
-            return AcquisitionResult(
-                artwork_id=source.artwork_id,
-                source_id=source.id,
-                outcome=AcquisitionOutcome.KEPT_HELD,
-                detail=refusal,
-                fetch_outcome=fetched,
-            )
+            return self._kept_held(source, status=status, refusal=refusal)
         try:
             bounded = self._bounded(staged=staged, destination=destination)
         except Image.DecompressionBombError:
@@ -691,19 +714,19 @@ class AcquisitionService:
             content_hash = _hash_file(staged)
             detail = f"{detail}; reduced from {bounded.reduced_from} to the {self._settings.tile_max_pixels} px ceiling"
 
-        # The staged file is whole and synced (both fetch paths sync it), so this
-        # is the last step of the shared writer: rename, then sync the directory.
-        atomic.promote(staged, destination)
-        relative = str(destination.relative_to(self._settings.art_root))
-        self._catalogue.record_original(
-            artwork_id=source.artwork_id,
-            source_id=source.id,
-            path=relative,
-            width=width,
-            height=height,
-            byte_size=byte_size,
-            content_hash=content_hash,
-            fetch_status=status,
+        held = self._held_on_disk(source.artwork_id)
+        if better_only and held is not None and max(width, height) <= max(held.width, held.height):
+            _discard(staged)
+            return self._kept_held(
+                source,
+                status=status,
+                refusal=(
+                    f"the scan came back {width}×{height}, no bigger than the {held.width}×{held.height} image this work "
+                    "holds; the held image is kept and nothing was replaced"
+                ),
+            )
+        relative = self._hold(
+            source, held, staged, destination, width=width, height=height, size=byte_size, digest=content_hash, status=status
         )
         self._catalogue.record_fetch(source.id, status=status, outcome=fetched)
         if not source.is_primary:
@@ -742,6 +765,101 @@ class AcquisitionService:
             fetch_outcome=fetched,
         )
 
+    def _held_on_disk(self, artwork_id: str) -> Original | None:
+        """The image the work holds, when its file is there; a row that outlived its file protects nothing."""
+        held = self._catalogue.get_original(artwork_id)
+        return held if held is not None and self.on_disk(held.relative_path) else None
+
+    def _hold(
+        self,
+        source: Source,
+        held: Original | None,
+        staged: Path,
+        destination: Path,
+        *,
+        width: int,
+        height: int,
+        size: int,
+        digest: str,
+        status: FetchStatus,
+    ) -> str:
+        """Make the staged image the one the work holds, and answer its path under the art root.
+
+        In place of an image with missing tiles, of the very same bytes, or of
+        none on the disk, nothing is kept: there is nothing there to go back to.
+        In place of any other the image replaced is kept with its file, and the
+        one kept until now makes way: its file goes, unless acquisition never
+        named it.
+        """
+        keeps = held is not None and held.fetch_status is not FetchStatus.PARTIAL_TILES and held.content_hash != digest
+        before = self._catalogue.replaced_original(source.artwork_id)
+        if keeps or (before is not None and before.relative_path == self._relative(destination)):
+            destination = destination.with_name(_REPLACEMENT_FILENAME.format(artwork_id=source.artwork_id, content_hash=digest))
+        # The staged file is whole and synced (both fetch paths sync it), so this
+        # is the last step of the shared writer: rename, then sync the directory.
+        atomic.promote(staged, destination)
+        original = self._catalogue.record_original(
+            artwork_id=source.artwork_id,
+            source_id=source.id,
+            path=self._relative(destination),
+            width=width,
+            height=height,
+            byte_size=size,
+            content_hash=digest,
+            fetch_status=status,
+            keep_replaced=keeps,
+        )
+        # What the catalogue names is read again: somebody may have gone back to the
+        # earlier image while this one was fetched, and its file is then the one kept.
+        after = self._catalogue.replaced_original(source.artwork_id)
+        named = {original.relative_path} | ({after.relative_path} if after is not None else set())
+        for path in {each.relative_path for each in (held, before) if each is not None} - named:
+            # Only a file acquisition named itself. One the 2024 library brought
+            # may be the only copy there is, so it stays on the disk, unnamed.
+            if Path(path).name.startswith(source.artwork_id):
+                _discard(self._settings.art_root / path)
+        return original.relative_path
+
+    def _relative(self, path: Path) -> str:
+        """A file's path as the catalogue records it, from the art root."""
+        return str(path.relative_to(self._settings.art_root))
+
+    def _kept_held(self, source: Source, *, status: FetchStatus, refusal: str) -> AcquisitionResult:
+        """A fetch that came back and was refused: record that it happened, and that the held image stays.
+
+        The attempt is recorded even though its bytes are thrown away. It
+        happened, and `last_fetch_status` means the source's *most recent*
+        attempt — so skipping it would leave `sources` showing a fetch date
+        that predates the retry a curator was just told to make, and this
+        outcome's own notice sends them to that read.
+
+        Recording it cannot weaken the guard, and the reason is the whole
+        point of the new column: the comparison reads `Original.fetch_status`
+        — a fact about the held bytes — while this writes only the `Source`
+        row. The two were one field before, which is exactly how a partial
+        came to overwrite a complete master.
+        """
+        fetched = FetchOutcome(status.value)
+        self._catalogue.record_fetch(source.id, status=status, outcome=fetched)
+        log.info(
+            "kept the held original for %s: %s",
+            source.artwork_id,
+            refusal,
+            extra={
+                "event": "acquisition.kept_held",
+                "artwork_id": source.artwork_id,
+                "provider": source.provider,
+                "outcome": str(status),
+            },
+        )
+        return AcquisitionResult(
+            artwork_id=source.artwork_id,
+            source_id=source.id,
+            outcome=AcquisitionOutcome.KEPT_HELD,
+            detail=refusal,
+            fetch_outcome=fetched,
+        )
+
     def _bounded(self, *, staged: Path, destination: Path) -> _Bounded | str:
         """The staged image held to the pixel ceiling, or why it cannot be: one rule for both fetch routes.
 
@@ -776,7 +894,7 @@ class AcquisitionService:
         _discard(staged)
         return _Bounded(staged=reduced, header=header, reduced_from=served)
 
-    def _would_lower_quality(self, artwork_id: str, *, incoming: FetchStatus) -> str | None:
+    def _would_lower_quality(self, artwork_id: str, *, incoming: FetchStatus, better_only: bool) -> str | None:
         """Say why this result must not replace the held original, or nothing.
 
         Only the complete/partial distinction is read. Pixel count deliberately is
@@ -787,7 +905,8 @@ class AcquisitionService:
         Two partial results replace each other freely. Neither is authoritative,
         the second may hold more tiles than the first, and no tile count survives
         into either row to compare — so the only honest options are to allow it or
-        to freeze the work at its first partial forever.
+        to freeze the work at its first partial forever. A better scan
+        (`better_only`) is a whole one, so there a partial replaces neither.
         """
         if incoming is not FetchStatus.PARTIAL_TILES:
             return None
@@ -807,7 +926,9 @@ class AcquisitionService:
             # holding nothing at all.
             return None
         if held.fetch_status is FetchStatus.PARTIAL_TILES:
-            return None
+            return (
+                "the scan came back with missing tiles; the held image is kept and nothing was replaced" if better_only else None
+            )
         # `None` lands here with `OK`, and that is the protective reading rather
         # than an oversight: a row written before the column existed cannot be told
         # apart from a complete one, and treating it as partial would let exactly

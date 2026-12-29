@@ -424,6 +424,8 @@ def a_theme(**overrides) -> ThemeOut:
         "is_default": False,
         "hidden": False,
         "cover_work_id": None,
+        "arranged_by": None,
+        "holds_all": False,
     }
     return ThemeOut(**(fields | overrides))
 

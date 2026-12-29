@@ -154,6 +154,82 @@ def test_a_reply_shows_what_it_looked_at_its_answer_its_cards_and_its_cost(ui, a
     expect(turn.locator(".ask-ending")).to_have_text("This reply cost $0.0024.", use_inner_text=True)
 
 
+PROPOSE = "art_theme"
+
+
+@pytest.fixture
+def arranged(service):
+    """The suite's three works given movements and years, so an arrangement has something to go by: their ids, by title."""
+    ids = {entry.artwork.title: entry.artwork.id for entry in service.list_artworks().entries}
+    assert len(ids) == 3, ids
+    first, second, third = sorted(ids)
+    service.record_facet(artwork_id=ids[first], kind="movement", value="Impressionism", derivation="sourced")
+    service.record_facet(artwork_id=ids[second], kind="movement", value="Impressionism", derivation="sourced")
+    return {"recorded": [ids[first], ids[second]], "left": ids[third]}
+
+
+def test_a_proposed_arrangement_is_made_by_the_curator_s_press_and_then_hung(ui, services, ask_model, arranged, a_player_shows):
+    wall = services.display.survey_walls()[0].wall
+    a_player_shows(wall.id)
+    placings = [f"Pop art: {arranged['left']}"]
+    ask_model.replies += [
+        calls((PROPOSE, {"action": "propose", "arranged_by": "school", "placings": placings, "name": "Schools"})),
+        says("It runs through two schools; I placed one work myself."),
+    ]
+    ui.open("#ask")
+    ui.page.wait_for_selector("#ask-words")
+
+    ask(ui, "Can you make a scene that plays my collection grouped by school?")
+
+    card = ui.page.get_by_role("region", name="A theme of your collection, by school")
+    expect(card.locator(".ask-proposal-facts")).to_have_text("3 works · in order by school")
+    groups = card.locator(".ask-proposal-groups li")
+    expect(groups).to_have_count(2)
+    expect(groups.filter(has_text="Impressionism")).to_contain_text("2 works")
+    expect(groups.filter(has_text="Impressionism")).not_to_contain_text("placed by Ask")
+    expect(groups.filter(has_text="Pop art")).to_contain_text("1 work · all placed by Ask")
+    assert services.display.list_themes() == [], "nothing is made until it is pressed"
+
+    card.get_by_label("Name").fill("My schools")
+    card.get_by_role("button", name="Make this theme").click()
+
+    expect(card.get_by_role("status").first).to_have_text("Made: My schools")
+    expect(card.get_by_role("link", name="My schools")).to_be_focused()
+    [theme] = services.display.list_themes()
+    assert (theme.name, theme.arranged_by, theme.holds_all) == ("My schools", "school", True)
+    assert services.display.arrangement_of(theme.id).unplaced == ()
+
+    card.get_by_role("button", name=f"Hang it on {wall.name}").click()
+    expect(card.locator(".hung-said")).to_contain_text(f"My schools is hung on {wall.name}.")
+    assert [each.wall.id for each in services.display.survey_walls() if each.hanging and each.hanging.id == theme.id] == [wall.id]
+
+    away_and_back(ui)
+    expect(card.get_by_role("link", name="My schools")).to_be_visible()
+    expect(card.get_by_role("button", name="Make this theme")).to_have_count(0)
+
+
+def test_a_proposal_whose_name_is_taken_says_so_and_can_be_named_again(ui, services, ask_model):
+    services.display.add_theme(name="Through time")
+    ask_model.replies += [
+        calls((PROPOSE, {"action": "propose", "arranged_by": "year", "name": "Through time"})),
+        says("From the oldest to the newest."),
+    ]
+    ui.open("#ask")
+    ui.page.wait_for_selector("#ask-words")
+    ask(ui, "In chronological order?")
+    card = ui.page.get_by_role("region", name="A theme of your collection, by year")
+
+    card.get_by_role("button", name="Make this theme").click()
+
+    expect(card.locator(".error-text, .act-failure, [role='alert']").first).to_contain_text("Through time")
+    expect(card.get_by_label("Name")).to_have_value("Through time")
+    assert len(services.display.list_themes()) == 1
+
+    card.get_by_label("Name").fill("From the start")
+    card.get_by_role("button", name="Make this theme").click()
+    expect(card.get_by_role("status").first).to_have_text("Made: From the start")
+
+
 def test_a_work_card_gets_into_the_default_theme_with_nothing_beside_its_get(ui, services, ask_model):
     """No *Add to* and no tier on a poster (the owner, 2026-10-09): the Get sends
     no `theme_id`, and the sentence it leaves names where the work went. The

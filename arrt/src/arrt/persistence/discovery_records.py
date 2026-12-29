@@ -170,17 +170,20 @@ class Confirmation(StrEnum):
     """Whether anything outside the model confirms a proposed work exists, as the review card says it.
 
     A model asked for works will occasionally name a plausible one that does not
-    exist, and its own note may say it found no source while the card's badges
-    and Accept read as a match. This is what the card marks *Not confirmed*.
+    exist, while the card's badges and Accept read as a match. This is what the
+    card marks *Not confirmed*. **Never the model's word**, which it gives for
+    nearly every work, found or not.
     """
 
-    #: A source confirms it: phase 1's search found it, the curator chose it by
-    #: its Wikidata item, or a wired collection offered it from its holdings.
+    #: A source confirms it: a page phase 1's search returned names it by its
+    #: artist, a gallery's own page lists it, a holder's record matches its title
+    #: and artist, the curator chose it by its Wikidata item, or a wired
+    #: collection offered it from its holdings.
     CONFIRMED = "confirmed"
-    #: Phase 1 named it and said no source it was given confirms it.
+    #: Phase 1 named it, and no source found so far does.
     UNCONFIRMED = "unconfirmed"
-    #: Phase 1 named it and said nothing either way: every work proposed before
-    #: the model was asked, and any answer that left the field out.
+    #: Phase 1 named it with no search result to check it against: a run that
+    #: did not search, and every work proposed before this was recorded.
     UNKNOWN = "unknown"
 
     @property
@@ -492,9 +495,12 @@ class CandidateWork:
     unresolved_reason: UnresolvedReason | None = None
     rejected_reason: str | None = None
     decided_at: datetime | None = None
-    #: What phase 1 said of a work it proposed: true when a source it was given
-    #: confirms the work, false when none does. `None` when it said nothing, and
-    #: on every chosen or offered work, which no model named.
+    #: Whether a source names a work phase 1 proposed by its artist: true when a
+    #: page its search returned does, a gallery's own page lists it, or a holder's
+    #: record matches both; false when none has yet. `None` when there was nothing
+    #: to check it against, and on every chosen or offered work, which no model
+    #: named. A work proposed before sources were read for this carries the model's
+    #: word instead, since the pages it was given were not kept to be read again.
     source_confirmed: bool | None = None
     #: The curator asked to keep this work when choosing it, so a search that
     #: finds a confirmed scan at or above the minimum accepts it. On the work
@@ -541,8 +547,8 @@ class CandidateWork:
 
         A chosen work is a Wikidata item and an offered one a collection's own
         holding, so each is confirmed by where it came from. A proposed work is
-        confirmed only on phase 1's word, and an absent word is `UNKNOWN`, never
-        confirmed.
+        confirmed only by a source that names it, and one nothing was checked
+        against is `UNKNOWN`, never confirmed.
         """
         if self.provenance is not WorkProvenance.PROPOSED:
             return Confirmation.CONFIRMED

@@ -70,6 +70,26 @@ class SizeJudgement:
 
 
 @dataclass(frozen=True, slots=True)
+class HangingSmall:
+    """Which works do not fill a wall they could hang on, and how much of it each fills.
+
+    A Player never enlarges a work, so one smaller than a wall's box hangs at its
+    own size with more mat around it: a bigger scan of it would hang bigger, and
+    one of a work that fills the box would look no different.
+    """
+
+    #: Each judged wall's screen, by its name.
+    screens: Mapping[str, tuple[int, int]]
+    #: The walls nothing was judged for, by name: no Player has reported a screen lately.
+    unjudged: Sequence[str]
+    #: Whether no wall was judged, so works were judged against `ASSUMED_SCREEN`, under no wall's name.
+    assumed: bool
+    #: Each work that does not fill every judged wall, with the share of each it does
+    #: not fill, the smallest first. The assumed screen's name is empty.
+    works: Mapping[str, Mapping[str, float]]
+
+
+@dataclass(frozen=True, slots=True)
 class ThemesSeen:
     """Every theme with the walls hanging it, who shows each wall and each such wall's sizes, from one reading.
 
@@ -475,6 +495,23 @@ class Reports:
             for work_id in judgement.too_small:
                 found.setdefault(work_id, []).append(name)
         return {work_id: sorted(names) for work_id, names in found.items()}
+
+    def hanging_small(self, sizes: Mapping[str, tuple[int, int]]) -> HangingSmall:
+        """Which works of these sizes would not fill every wall (`HangingSmall`), hung there now or not."""
+        walls = {wall.name: self._largest_screen_of(wall) for wall in self._store.list_walls()}
+        screens = {name: screen for name, screen in walls.items() if screen is not None}
+        works: dict[str, dict[str, float]] = {}
+        for work_id, size in sizes.items():
+            for name, screen in (screens or {"": adequacy.ASSUMED_SCREEN}).items():
+                share = adequacy.share_filled(screen, size)
+                if share < 1:
+                    works.setdefault(work_id, {})[name] = share
+        return HangingSmall(
+            screens=screens,
+            unjudged=sorted(set(walls) - set(screens)),
+            assumed=not screens,
+            works=dict(sorted(works.items(), key=lambda entry: (min(entry[1].values()), entry[0]))),
+        )
 
     def _record_screen(self, wall_id: str, document: Mapping[str, Any], now: datetime | None = None) -> None:
         """Keep the screen size a minor 2 heartbeat reports, and forget sizes too old to count.

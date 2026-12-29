@@ -31,6 +31,7 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any, Final
 
+from arrt.library.discovery.cited_works import SearchResults
 from arrt.library.discovery.dedup import clean_name
 from arrt.library.discovery.engine import (
     BudgetExhausted,
@@ -253,7 +254,7 @@ class OpenRouterEngine:
         if not isinstance(parsed, dict):
             raise EngineFailure(f"Phase 1 answered with {type(parsed).__name__}, not an object.", spend=spend)
 
-        works = _read_works(parsed.get("works"))
+        works = _read_works(parsed.get("works"), SearchResults(completion.citations))
         galleries = _read_galleries(parsed.get("galleries"))
         log.info(
             "phase 1 called the model",
@@ -263,6 +264,8 @@ class OpenRouterEngine:
                 "searched": completion.searched,
                 "citations": len(completion.citations),
                 "works_returned": len(works),
+                "works_named_by_a_source": sum(work.source_confirmed is True for work in works),
+                "works_claimed_sourced": sum(work.source_claimed is True for work in works),
                 "galleries_returned": len(galleries),
                 "taste_lines_told": len(request.taste.splitlines()),
                 "rejected_told": len(request.rejected),
@@ -351,7 +354,7 @@ def _unknown_spend(failed: CostUnknown) -> EngineSpend:
 _clean_name = clean_name
 
 
-def _read_works(raw: object) -> tuple[ProposedWork, ...]:
+def _read_works(raw: object, results: SearchResults) -> tuple[ProposedWork, ...]:
     """Turn the answer's work entries into proposals, dropping what is unusable.
 
     An entry with no title or no rationale is dropped rather than failing the
@@ -359,6 +362,10 @@ def _read_works(raw: object) -> tuple[ProposedWork, ...]:
     a whole list of good works over one malformed row — but each drop is logged,
     because a run that proposed twelve works from an answer naming thirteen is a
     discrepancy somebody should be able to account for.
+
+    **Whether a source confirms each is read off the search's results, never off
+    the answer** (`cited_works`). The answer's `source_found` is carried beside it to
+    be counted, and decides nothing.
     """
     if not isinstance(raw, list):
         return ()
@@ -375,15 +382,15 @@ def _read_works(raw: object) -> tuple[ProposedWork, ...]:
                 extra={"event": "engine.work_dropped", "work_title": title, "has_rationale": bool(rationale)},
             )
             continue
-        # Read only as a boolean: a missing or malformed answer is no word, which
-        # the card shows as unknown rather than as either verdict.
-        found = entry.get("source_found")
+        # Read only as a boolean: a missing or malformed answer is no word.
+        claimed = entry.get("source_found")
         works.append(
             ProposedWork(
                 title=title,
                 rationale=rationale,
                 artist=artist or None,
-                source_confirmed=found if isinstance(found, bool) else None,
+                source_confirmed=results.name(title=title, artist=artist or None),
+                source_claimed=claimed if isinstance(claimed, bool) else None,
             )
         )
     return tuple(works)

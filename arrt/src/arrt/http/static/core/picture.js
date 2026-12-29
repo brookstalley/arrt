@@ -16,6 +16,7 @@
  * `standsForIt(work)` is whether a work Wikidata lists has a picture to put up alone, for
  * its topic or its artist or as a way in. */
 
+import { thumbnailOf, wholeOf } from "./addresses.js";
 import { noPicture } from "./badges.js";
 import { calledOf } from "./label.js";
 import { el, fill } from "./render.js";
@@ -61,15 +62,15 @@ export function copiesOf(work) {
     };
   }
   if (!work.artwork_id || !work.image || !work.image.available) return null;
-  const at = `/api/works/${encodeURIComponent(work.artwork_id)}`;
-  const large = `${at}/thumbnail?size=large`;
+  const small = thumbnailOf(work.artwork_id);
+  const large = thumbnailOf(work.artwork_id, { large: true });
   return {
-    src: `${at}/thumbnail`,
+    src: small,
     // A copy is so many pixels on its longer edge, and `srcset` counts across: a
     // picture whose shape nobody has said is counted as if it were a wide one.
-    srcset: `${at}/thumbnail ${pixels ? within(pixels, SMALL).width : SMALL}w, ${large} ${pixels ? within(pixels, LARGE).width : LARGE}w`,
+    srcset: `${small} ${pixels ? within(pixels, SMALL).width : SMALL}w, ${large} ${pixels ? within(pixels, LARGE).width : LARGE}w`,
     large,
-    full: `${at}/picture`,
+    full: wholeOf(work.artwork_id),
     pixels: pixels && within(pixels, FULL),
   };
 }

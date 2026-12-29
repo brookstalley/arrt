@@ -116,6 +116,29 @@ export function standing(control) {
   return control.dataset.focusKey ? keyed(control.dataset.focusKey) : null;
 }
 
+/* Note where the keyboard is on the page, and answer what puts it back there once the page
+ * has been drawn again.
+ *
+ * For a control another has replaced, that is the one under its key. For one the page kept,
+ * it is itself: being moved into the new page drops the keyboard as surely as being replaced
+ * does, and a field is given back its caret too, since somebody may be in the middle of a
+ * word. So a page that keeps a field through a repaint calls this before it moves the field,
+ * and what this answers after its `render`, by when `render` has nothing left to note. */
+export function keyboard() {
+  const view = document.getElementById("view");
+  const on = !state.arriving && view.contains(document.activeElement) ? document.activeElement : null;
+  const caret = on && typeof on.selectionStart === "number" ? [on.selectionStart, on.selectionEnd, on.selectionDirection] : null;
+  const scrolled = on ? on.scrollTop : 0;
+  return () => {
+    const still = standing(on);
+    if (!still || still === document.activeElement) return;
+    still.focus({ preventScroll: true });
+    if (still !== on) return;
+    if (caret) on.setSelectionRange(...caret);
+    on.scrollTop = scrolled;
+  };
+}
+
 /* Write a view's nodes to the page, unless the curator has moved on.
  *
  * `generation` is `state.nav` as it stood when this paint began, and passing it
@@ -145,10 +168,9 @@ export function render(generation, ...nodes) {
   }
   if (generation !== state.nav) return;
   const view = document.getElementById("view");
-  const on = !state.arriving && view.contains(document.activeElement) ? document.activeElement : null;
+  const back = keyboard();
   fill(view, ...nodes);
-  const still = on && !on.isConnected ? standing(on) : null;
-  if (still) still.focus({ preventScroll: true });
+  back();
   const does = first;
   first = null;
   if (does) does();

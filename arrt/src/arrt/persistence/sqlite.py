@@ -38,6 +38,7 @@ from arrt.persistence.errors import StorageError
 from arrt.persistence.folding import search_fold, surname_fold
 from arrt.persistence.records import (
     AcquisitionMethod,
+    ArrangedBy,
     Artist,
     Artwork,
     ArtworkPage,
@@ -61,6 +62,7 @@ from arrt.persistence.records import (
     QueuedAcquisition,
     Rendition,
     RenditionKind,
+    ReplacedOriginal,
     RightsStatus,
     Scene,
     SceneLifetime,
@@ -207,7 +209,12 @@ CREATE TABLE IF NOT EXISTS themes (
     is_hidden                 INTEGER NOT NULL DEFAULT 0,
     -- The work that stands for the theme; no REFERENCES, as for every work id
     -- Programming holds opaquely.
-    cover_work_id             TEXT
+    cover_work_id             TEXT,
+    -- What the theme keeps itself in order by (`ArrangedBy`); null for one in
+    -- the order a curator gave it. An older release reads neither this nor
+    -- `holds_all`, and shows the theme in the order last written.
+    arranged_by               TEXT,
+    holds_all                 INTEGER NOT NULL DEFAULT 0
 );
 
 -- New works join the default theme, and there is at most one. "At most", not
@@ -364,6 +371,22 @@ CREATE TABLE IF NOT EXISTS originals (
     fetch_status   TEXT
 );
 
+-- The image a work held before the one in `originals`: one a work, kept until the
+-- next replacement so that one can be undone. A row and its file go together, and
+-- its path is never the held one's. A table of its own, so `originals` still holds
+-- one row a work and an older release, which ignores this table, goes on reading it.
+CREATE TABLE IF NOT EXISTS replaced_originals (
+    artwork_id     TEXT PRIMARY KEY REFERENCES artworks(id),
+    source_id      TEXT NOT NULL REFERENCES sources(id),
+    relative_path  TEXT NOT NULL,
+    width          INTEGER NOT NULL,
+    height         INTEGER NOT NULL,
+    byte_size      INTEGER NOT NULL CHECK (byte_size > 0),
+    content_hash   TEXT NOT NULL,
+    fetch_status   TEXT,
+    replaced_at    TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS renditions (
     id                   TEXT PRIMARY KEY,
     artwork_id           TEXT NOT NULL REFERENCES artworks(id),
@@ -413,6 +436,8 @@ CREATE TABLE IF NOT EXISTS theme_memberships (
     artwork_id  TEXT NOT NULL REFERENCES artworks(id),
     position    INTEGER,
     added_at    TEXT NOT NULL,
+    -- The group Ask put the work in, for this theme alone.
+    placed_in   TEXT,
     PRIMARY KEY (theme_id, artwork_id)
 );
 
@@ -445,6 +470,17 @@ CREATE TABLE IF NOT EXISTS reported_screens (
 CREATE TABLE IF NOT EXISTS default_theme_offers (
     artwork_id  TEXT PRIMARY KEY,
     offered_at  TEXT NOT NULL
+);
+
+-- The works a curator took out of a theme that holds the whole collection, which would
+-- otherwise take each back the next time it was announced. `artwork_id` is opaque, as
+-- above. The rows go with their theme by the file's own rule, so a release that knows
+-- nothing of this table can still delete one.
+CREATE TABLE IF NOT EXISTS theme_removals (
+    theme_id    TEXT NOT NULL REFERENCES themes(id) ON DELETE CASCADE,
+    artwork_id  TEXT NOT NULL,
+    removed_at  TEXT NOT NULL,
+    PRIMARY KEY (theme_id, artwork_id)
 );
 
 -- The works a curator said not to show again on any wall. Filtered out of every
@@ -542,6 +578,9 @@ CREATE INDEX IF NOT EXISTS history_events_by_wall ON history_events(wall_id, occ
 -- failure was recorded, the one given up on included. `failure_kind`, widened the
 -- same way, is what kind of failure a scheduled one was: what Queue groups it by
 -- in place of its words, which carry per-work detail. No retry rule reads it.
+-- `better_only`, widened with a default, is whether the fetch from `source_id` may
+-- replace the held image only with a bigger one; a release from before it makes that
+-- fetch without the check.
 CREATE TABLE IF NOT EXISTS acquisition_queue (
     artwork_id   TEXT PRIMARY KEY REFERENCES artworks(id),
     failures     INTEGER NOT NULL DEFAULT 0 CHECK (failures >= 0),
@@ -552,7 +591,8 @@ CREATE TABLE IF NOT EXISTS acquisition_queue (
     plugin       TEXT,
     settled_qid  TEXT,
     failed_at    TEXT,
-    failure_kind TEXT
+    failure_kind TEXT,
+    better_only  INTEGER NOT NULL DEFAULT 0
 );
 
 -- What was last asked to fill a work's empty facts, or an artist's: the item the
@@ -1180,6 +1220,13 @@ class SqliteCatalogue(TableAdapter):
     def update_original(self, original: Original) -> None:
         self._update("originals", BY_ID, _original_row(original), subject=f"original for artwork {original.artwork_id!r}")
 
+    def get_replaced_original(self, artwork_id: str) -> ReplacedOriginal | None:
+        return self._get("replaced_originals", {"artwork_id": artwork_id}, _replaced)
+
+    def set_replaced_original(self, replaced: ReplacedOriginal) -> None:
+        # `update`: a work keeps one, and the next replacement is what drops it.
+        self._store.upsert("replaced_originals", _replaced_row(replaced), pk=_BY_ARTWORK, on_conflict="update")
+
     def original_sizes(self) -> Mapping[str, tuple[int, int]]:
         rows = self._store.select_rows('SELECT o."artwork_id" AS id, o."width" AS width, o."height" AS height FROM originals o')
         return {row["id"]: (int(row["width"]), int(row["height"])) for row in rows}
@@ -1233,7 +1280,7 @@ class SqliteCatalogue(TableAdapter):
         rows = self._store.select_rows(
             'SELECT a."id" AS work_id, a."wikidata_qid" AS work_qid, o."id" IS NOT NULL AS held, q."artwork_id" AS queued_id, '
             'q."failures", q."next_try_at", q."detail", q."source_id", '
-            'q."outcome", q."plugin", q."settled_qid", q."failed_at", q."failure_kind" '
+            'q."outcome", q."plugin", q."settled_qid", q."failed_at", q."failure_kind", q."better_only" '
             "FROM artworks a "
             'LEFT JOIN originals o ON o."artwork_id" = a."id" '
             'LEFT JOIN acquisition_queue q ON q."artwork_id" = a."id" '
@@ -1446,6 +1493,19 @@ class SqliteCatalogue(TableAdapter):
             subject=f"the default theme's offer of artwork {artwork_id!r}",
             key=("artwork_id",),
         )
+
+    def record_removal(self, theme_id: str, artwork_id: str, removed_at: datetime) -> None:
+        # `update`: a work put back by hand and taken out again was removed when it last was.
+        self._store.upsert(
+            "theme_removals",
+            {"theme_id": theme_id, "artwork_id": artwork_id, "removed_at": to_iso(removed_at)},
+            pk=("theme_id", "artwork_id"),
+            on_conflict="update",
+        )
+
+    def removed_work_ids(self, theme_id: str) -> set[str]:
+        rows = self._store.select_rows("SELECT artwork_id FROM theme_removals WHERE theme_id = ?", (theme_id,))
+        return {row["artwork_id"] for row in rows}
 
     def offered_work_ids(self) -> set[str]:
         return {row["artwork_id"] for row in self._store.scan("default_theme_offers")}
@@ -1808,6 +1868,20 @@ def _original_row(original: Original) -> dict[str, Any]:
     }
 
 
+def _replaced_row(replaced: ReplacedOriginal) -> dict[str, Any]:
+    return {
+        "artwork_id": replaced.artwork_id,
+        "source_id": replaced.source_id,
+        "relative_path": replaced.relative_path,
+        "width": replaced.width,
+        "height": replaced.height,
+        "byte_size": replaced.byte_size,
+        "content_hash": replaced.content_hash,
+        "fetch_status": None if replaced.fetch_status is None else replaced.fetch_status.value,
+        "replaced_at": to_iso(replaced.replaced_at),
+    }
+
+
 def _queued_row(entry: QueuedAcquisition) -> dict[str, Any]:
     return {
         "artwork_id": entry.artwork_id,
@@ -1820,6 +1894,7 @@ def _queued_row(entry: QueuedAcquisition) -> dict[str, Any]:
         "settled_qid": entry.settled_qid,
         "failed_at": to_iso(entry.failed_at),
         "failure_kind": None if entry.failure_kind is None else str(entry.failure_kind),
+        "better_only": int(entry.better_only),
     }
 
 
@@ -1865,6 +1940,8 @@ def _theme_row(theme: Theme) -> dict[str, Any]:
         # writes it, so saving a theme leaves the mark where it is.
         "is_hidden": int(theme.hidden),
         "cover_work_id": theme.cover_work_id,
+        "arranged_by": None if theme.arranged_by is None else theme.arranged_by.value,
+        "holds_all": int(theme.holds_all),
     }
 
 
@@ -1874,6 +1951,7 @@ def _membership_row(membership: ThemeMembership) -> dict[str, Any]:
         "artwork_id": membership.artwork_id,
         "position": membership.position,
         "added_at": to_iso(membership.added_at),
+        "placed_in": membership.placed_in,
     }
 
 
@@ -2040,6 +2118,20 @@ def _original(row: Mapping[str, Any]) -> Original:
     )
 
 
+def _replaced(row: Mapping[str, Any]) -> ReplacedOriginal:
+    return ReplacedOriginal(
+        artwork_id=row["artwork_id"],
+        source_id=row["source_id"],
+        relative_path=row["relative_path"],
+        width=row["width"],
+        height=row["height"],
+        byte_size=row["byte_size"],
+        content_hash=row["content_hash"],
+        fetch_status=None if row["fetch_status"] is None else FetchStatus(row["fetch_status"]),
+        replaced_at=require_datetime(row["replaced_at"], "replaced_at"),
+    )
+
+
 def _queued(row: Mapping[str, Any]) -> QueuedAcquisition:
     return QueuedAcquisition(
         artwork_id=row["artwork_id"],
@@ -2053,6 +2145,7 @@ def _queued(row: Mapping[str, Any]) -> QueuedAcquisition:
         settled_qid=row.get("settled_qid"),
         failed_at=from_iso(row.get("failed_at")),
         failure_kind=FailureKind.read(row.get("failure_kind")),
+        better_only=bool(row.get("better_only")),
     )
 
 
@@ -2099,6 +2192,8 @@ def _theme(row: Mapping[str, Any]) -> Theme:
         is_default=bool(row["is_default"]),
         hidden=bool(row["is_hidden"]),
         cover_work_id=row["cover_work_id"],
+        arranged_by=None if row["arranged_by"] is None else ArrangedBy(row["arranged_by"]),
+        holds_all=bool(row["holds_all"]),
     )
 
 
@@ -2219,4 +2314,5 @@ def _membership(row: Mapping[str, Any]) -> ThemeMembership:
         artwork_id=row["artwork_id"],
         added_at=require_datetime(row["added_at"], "added_at"),
         position=row["position"],
+        placed_in=row["placed_in"],
     )

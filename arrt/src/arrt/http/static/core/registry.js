@@ -10,6 +10,7 @@
  * value used as a URL is an image the server has already checked is a Commons
  * file. Links out are built here from a QID, never from a URL the registry gave. */
 
+import { thumbnailOf } from "./addresses.js";
 import { GLYPHS } from "./glyphs.js";
 import { listed, number } from "./counting.js";
 import { el } from "./render.js";
@@ -151,7 +152,7 @@ export function markInOption(work) {
  * Never worked out here from `held_artwork_ids`: the first held work of a row
  * may be the one with no master while a later one has it. */
 function heldRowPicture(work) {
-  return work.pictured_artwork_id ? workPicture("held", `/api/works/${encodeURIComponent(work.pictured_artwork_id)}/thumbnail`) : null;
+  return work.pictured_artwork_id ? workPicture("held", thumbnailOf(work.pictured_artwork_id)) : null;
 }
 
 /* A listed work's picture on its own, in the image style of its state, for a
@@ -188,7 +189,7 @@ export function reviewMark(inReview, { inOption = false } = {}) {
  * master, else nothing, so no request goes out for one the server would
  * refuse (`work.image.available`, as the listing reports it). */
 export function heldPicture(work) {
-  return work.image && work.image.available ? workPicture("held", `/api/works/${encodeURIComponent(work.artwork_id)}/thumbnail`) : null;
+  return work.image && work.image.available ? workPicture("held", thumbnailOf(work.artwork_id)) : null;
 }
 
 /* A picture in the image style of a state. In a frame, which carries the

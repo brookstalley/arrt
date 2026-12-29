@@ -37,6 +37,10 @@ RELATIVE_MAT_WIDTH: Final[float] = 0.06
 BOTTOM_WEIGHT: Final[float] = 1.15
 #: Below this share of the box, along the work's longer reach, a work is too small.
 TOO_SMALL_SHARE: Final[float] = 0.5
+#: The screen a work is judged against while no wall's has been reported: a 4K
+#: television's, which is what a Frame is. The builder's choice, and every answer
+#: that used it says so.
+ASSUMED_SCREEN: Final[tuple[int, int]] = (3840, 2160)
 
 
 def box(screen: tuple[int, int]) -> tuple[int, int]:
@@ -47,11 +51,16 @@ def box(screen: tuple[int, int]) -> tuple[int, int]:
     return max(1, width - 2 * side), max(1, height - side - bottom)
 
 
-def too_small(screen: tuple[int, int], work: tuple[int, int]) -> bool:
-    """Whether a work of this many pixels fills less than half of this screen's box."""
+def share_filled(screen: tuple[int, int], work: tuple[int, int]) -> float:
+    """How much of this screen's box a work of this many pixels fills along its longer reach: 1 when it fills it."""
     box_width, box_height = box(screen)
     width, height = work
-    return max(width / box_width, height / box_height) < TOO_SMALL_SHARE
+    return min(1.0, max(width / box_width, height / box_height))
+
+
+def too_small(screen: tuple[int, int], work: tuple[int, int]) -> bool:
+    """Whether a work of this many pixels fills less than half of this screen's box."""
+    return share_filled(screen, work) < TOO_SMALL_SHARE
 
 
 def _round_half_up(value: float) -> int:

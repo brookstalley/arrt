@@ -19,7 +19,7 @@
 
 import { attempt, readFirst, reportElsewhere } from "../core/acting.js";
 import { api } from "../core/api.js";
-import { allKept, arrange, coverOf, hasPicture } from "../core/arranging.js";
+import { allKept, arrange, coverOf, groupsOf, hasPicture, ORDERS } from "../core/arranging.js";
 import { chooser } from "../core/choosing.js";
 import { confirmAct } from "../core/confirm.js";
 import { counted, listed, number } from "../core/counting.js";
@@ -71,9 +71,13 @@ function sized(node, title) {
   return node;
 }
 
+/* Whether a work joins it by being kept. */
+const joinedBy = (theme) => theme.is_default || theme.holds_all;
+
 /* Said on both pages, because it is about where kept works go rather than about either. */
 function noDefaultNote(placements) {
-  if (!placements.length || placements.some((entry) => entry.theme.is_default)) return null;
+  // One that holds the whole collection takes in what is kept too.
+  if (!placements.length || placements.some(({ theme }) => joinedBy(theme))) return null;
   return el("p", {
     class: "muted no-default",
     text: "No theme is the default, so works you keep join no theme. Make one the default to have them land there.",
@@ -115,7 +119,7 @@ function lineOf({ theme, hanging_on: walls, work_count: count, picture_ids: pict
   return [
     count ? counted(count, "work") : "Nothing in it yet",
     count && !pictured.length ? " · no pictures yet" : null,
-    theme.is_default ? " · Works you keep join it" : null,
+    joinedBy(theme) ? " · Works you keep join it" : null,
     ...(walls.length ? [" · Hanging on ", ...wallLinks(walls)] : []),
   ];
 }
@@ -255,13 +259,15 @@ function addressed(themeId, arranging) {
 function showTheme(detail, listing, generation) {
   const { theme, works } = detail;
   const whole = isWhole(theme);
+  const groups = groupsOf(detail.arrangement);
   const cover = coverOf(theme, works);
   const pictured = works.filter(hasPicture);
   const where = el("span");
   const note = el("div");
   const facts = el("p", { class: "show-facts page-facts theme-facts" }, [
     works.length ? counted(works.length, "work") : "Nothing in it yet",
-    theme.is_default ? " · Works you keep join it" : null,
+    theme.arranged_by ? ` · In order ${ORDERS[theme.arranged_by].toLowerCase()}` : null,
+    joinedBy(theme) ? " · Works you keep join it" : null,
     where,
   ]);
 
@@ -315,7 +321,7 @@ function showTheme(detail, listing, generation) {
     works.length
       ? el("section", { class: whole ? "show-works show-whole" : "show-works" }, [
           el("h2", { class: "visually-hidden", text: whole ? "Works" : "Works, in order" }),
-          ...inPages(works, generation, { height: TALL, numbered: !whole, name: whole ? "Works" : "Works in order", why: (work) => remark(work, detail.too_small_for || {}) }),
+          ...inPages(works, generation, { height: TALL, numbered: !whole, name: whole ? "Works" : "Works in order", why: (work) => remark(work, detail.too_small_for || {}, groups.get(work.artwork_id)) }),
         ])
       : null,
     note,
@@ -334,11 +340,12 @@ function showTheme(detail, listing, generation) {
   });
 }
 
-/* What is worth knowing about a work before it hangs, where there is something. */
-function remark(work, tooSmall) {
-  if (work.status === "archived") return "Archived, so no wall shows it";
+/* What is worth knowing about a work before it hangs, where there is something: the group
+ * it stands in, and what keeps it off a wall or small on one. */
+function remark(work, tooSmall, group = null) {
   const small = tooSmall[work.artwork_id] || [];
-  return small.length ? `Too small for ${listed(small)}` : null;
+  const doubt = work.status === "archived" ? "Archived, so no wall shows it" : small.length ? `Too small for ${listed(small)}` : null;
+  return [group, doubt].filter(Boolean).join(" · ") || null;
 }
 
 /* A show's works as a hang, a page at a time: the rest as its end nears, or by *Show

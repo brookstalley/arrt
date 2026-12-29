@@ -100,7 +100,10 @@ identifier.**
   while that work's kept look names it: another work's key, a refused find's (which
   has none), or an expired look's is a 404. The picture comes from the store,
   re-encoded as above. No route takes a URL from the client, and a source's `url`
-  reaches the page as text only.
+  reaches the page as text only. A better scan of a held work is the same
+  (`/api/works/{id}/better-scans/{key}/picture`, 2026-12-29), and so is taking one:
+  the request names a key, and the address fetched is the one the server's own last
+  search recorded, through the fetch policy every acquisition is under.
 
 **Retroactive:** yes. Every page the client has today already conforms, which
 the sink test confirms on the day it lands. The museum clients' text (titles,
@@ -788,7 +791,11 @@ disclosure worth worrying about:
 can try to steer the answer: the realistic worst case § Prompt Injection names,
 reached through Ask. It stops at the same place. Ask's tools read, with one
 write (`ASK_SCOPE`): `art_taste`'s `set`, which records a `stated` judgment. The
-agent cannot get, hang or change any art, and cannot delete anything. **A steered
+agent cannot get, hang or change any art, and cannot delete anything. **It can propose a theme**
+(`art_theme`'s `propose`, since 2026-12-29), which writes nothing: the curator sees its name, its
+groups and how many works Ask placed in each, and makes it with a press or not. What a steered page
+could reach that way is a group's name, a model's words of at most `GROUP_NAME_CHARS` characters,
+drawn as text, in a theme the curator chose to make. **A steered
 page could make it write or overwrite a judgment** the curator never stated
 (since 2026-11-08, `agents-and-memory.md` ruling 1). That is accepted, knowing
 that a judgment is not only stored: it is told, verbatim, to every later Ask

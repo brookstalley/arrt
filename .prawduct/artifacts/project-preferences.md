@@ -39,9 +39,9 @@ Developer preferences for how code is written in this project. Captured during d
     at once, the fourth recurrence for a Python-version claim specifically. What
     holds it today (**since 2026-10-08**): Ask's agent put `3tears-models`,
     `3tears-langgraph` and `3tears-agent-tools` in the default install
-    (`build-plan-ask-agent.md`), and every 3tears package at the pinned 0.65.0
-    declares `Requires-Python: >=3.14` (read from the installed metadata,
-    twelve packages). So a default dependency holds the floor again, and
+    (`build-plan-ask-agent.md`), and every 3tears package at the pinned release
+    declares `Requires-Python: >=3.14` (read from the installed metadata, of
+    0.102.0 on 2026-12-29). So a default dependency holds the floor again, and
     lowering it would mean dropping 3tears. Between 2026-08-02 and that date
     nothing in the default install required 3.14, and lowering it was an
     available decision. The split's other two legs (hardware-pinned display
@@ -253,7 +253,7 @@ Developer preferences for how code is written in this project. Captured during d
 
 - **Branching**: feature-branches (default: feature-branches — create a branch for medium+ work, direct commits to protected branches only for trivial fixes; set to "direct" for solo projects where committing to main is OK)
 - **Protected branches**: main, develop (branches that should not receive direct commits unless branching is "direct")
-- **PR creation**: wait_for_user (default: wait_for_user — only create PRs when explicitly asked; set to "automatic" to create PRs after Critic review passes)
+- **PR creation**: automatic — the owner, 2026-12-28; a deploy and a release are still asked for each time (default: wait_for_user — only create PRs when explicitly asked; set to "automatic" to create PRs after Critic review passes)
 - **PR merge**: automatic — the owner, 2026-11-08: "Please always just merge" (default: wait_for_user — present the PR for user review before merging; set to "automatic" to merge after CI passes and review is clean)
 - **PR merge strategy**: merge commit (default: merge commit — `gh pr merge --merge`; preserves each commit's identity so a reused branch's merge-base stays correct and the review/PR gates don't re-review already-merged work; set to "squash" for one linear commit per PR, or "rebase" — with either, branches are single-use: delete after merge and never reuse, because the rewritten history strands a reused branch's merge-base)
 - **Commit attribution**: none (default: none — no `Co-Authored-By`, `Signed-off-by`, or "Generated with …" trailers on commits or PR bodies; set to "co-authored" to add a Claude `Co-Authored-By` trailer)

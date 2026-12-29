@@ -66,6 +66,7 @@ from arrt.library.registry import Registry
 from arrt.library.registry.pictures import SmallPictures
 from arrt.library.registry.wikipedia import Encyclopedia
 from arrt.library.services.artists import ArtistService
+from arrt.library.services.better_scans import BetterScanService
 from arrt.library.services.beyond import BeyondService
 from arrt.library.services.catalogue import CatalogueService, machine_now, new_id
 from arrt.library.services.collection import CollectionService
@@ -319,6 +320,9 @@ class Services:
     #: before any Get and kept in memory. Over the same sources and judge as a
     #: Get's run, so what it shows is what a Get would find.
     look: LookService
+    #: Better scans of works already held: looked for through `look`, fetched
+    #: through `acquisition_queue`, and gone back from.
+    better_scans: BetterScanService
     #: Topics: the library's, from the facet rows, and a topic's registry
     #: sections. Over the same registry as `artists`.
     topics: TopicService
@@ -697,6 +701,15 @@ class Services:
             day=lambda: now().astimezone(zone()).date(),
         )
         survey = SurveyService(catalogue_service, thumbnail_service, quality_profile, acquisition=acquisition_queue)
+        look = LookService(
+            works=registry_works,
+            discovery=discovery_service,
+            pool=pool,
+            judge=judge,
+            pictures=pictures,
+            witness=witness,
+            now=now if look_now is None else look_now,
+        )
         collection = CollectionService(catalogue)
         return cls(
             catalogue=catalogue_service,
@@ -732,14 +745,16 @@ class Services:
                 catalogue, registry, kept=kept, wanted=discovery_service, awaiting=discovery_service, pictures=catalogue_service
             ),
             get=GetService(store=catalogue, discovery=discovery_service, runner=runner_service, registry=registry),
-            look=LookService(
+            look=look,
+            better_scans=BetterScanService(
+                catalogue=catalogue_service,
                 works=registry_works,
-                discovery=discovery_service,
-                pool=pool,
-                judge=judge,
+                look=look,
                 pictures=pictures,
-                witness=witness,
-                now=now if look_now is None else look_now,
+                queue=acquisition_queue,
+                art_root=thumbnails.art_root,
+                max_side=acquisition_service.max_side,
+                now=now,
             ),
             topics=topic_service,
             topic_sweep=topic_sweep,
@@ -802,7 +817,9 @@ class Services:
         with a theme hung and none on disk, so a lost announcement delays a
         correction until the next reconcile (the start's, or `FeedsJob`'s: the
         first scheduler pass, then every sixth) rather than leaving it undone. A
-        lost addition reaches the wall at its next roll.
+        lost addition reaches the wall at its next roll. A theme that keeps
+        itself in order is put back in it, for a year or a school whose
+        announcement was lost.
         """
         self.discovery.reconcile()
         # After discovery's own repairs, so the verdicts it reads are settled.
@@ -835,7 +852,11 @@ class Services:
         self.display.catch_up_offers()
         # For an archive whose announcement was lost, as above.
         self.display.drop_archived_covers()
+        # For a year or a school whose announcement was, and for a rule this
+        # release orders by differently from the last. Inside the walls' guard
+        # below, since it publishes.
         try:
+            self.display.keep_in_order()
             self.display.reconcile()
         except OSError:
             # A manifest that cannot be rewritten (a full disk, a directory gone

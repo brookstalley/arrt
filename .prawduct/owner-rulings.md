@@ -4,6 +4,62 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-29: v0.14.0 is released and goes to the NAS, and a bug in Prawduct is reported
+
+With #488 merged, the builder put two numbered asks, each with a recommended yes, and the owner answered "Yes to all":
+
+1. Release this as v0.14.0 and put it on the NAS: yes, both. The question said v0.13.0 can still open the catalogue if we
+   need to go back.
+2. Report to Prawduct that a review was recorded as clean before its second reviewer's four findings came in: yes, on the
+   terms in the question, that the owner is shown the exact text before anything is sent.
+
+## 2026-12-29: Ask answers where art comes from, arranges the collection, and finds better scans
+
+The owner asked for the chat to handle four things: "where can you get art from"; "find me something like Andy Warhol, it
+modern"; "can you make a scene that plays my collection in chronological order / by theme / grouped by school"; and "what
+artworks aren't at the best resolution, and can you fix them". The builder put three numbered asks, each with a recommended
+answer, and the owner answered "1 yes keep ip to date", "2 yes please do", "3. Yes please":
+
+1. **An arranged show keeps itself up to date**: a work that comes in later takes its place by year or school.
+2. **Image upgrades are built, in the small version** the builder recommended: a bigger scan is looked for when somebody
+   asks, checked to show the same picture, and the old file is kept so it can be undone. A museum's own scan is taken on the
+   curator's press; from any other source the two are compared by the curator first. The question offered "a small version, or
+   all of #177" and recommended small; "yes please do" is read as the recommendation. It takes #177 out of its parking of
+   2026-10-02 for that much; its scheduler (#178) stays parked.
+3. **Up to $2 of OpenRouter credit** to measure these questions on Ask's real model. A ceiling for this work, not a
+   standing allowance.
+
+Told to the owner as the builder's own choices, and not objected to: Ask proposes and the curator presses; works with no
+recorded school or subject are placed by Ask in that show only, marked as its placing; "it modern" is read as "but
+contemporary"; 3tears moves to its current release first.
+
+## 2026-12-28: v0.13.0 is deployed without a Smithsonian key, and pull requests open without asking
+
+The builder put four numbered asks, each with a recommended yes, and the owner answered "Yes to all. Where do I get a
+Smithsonian key":
+
+1. Deploy v0.13.0 to the NAS though it has no `SMITHSONIAN_API_KEY`: yes. The Smithsonian source declines until a key is
+   set; the question says the owner means to get one.
+2. Open the pull request for #478: yes. It names two wrong confirmations left in on purpose ("de Kooning, Elaine" for a
+   work by Willem de Kooning, "Raphael Soyer" for one by Raphael), told to the owner in the same message as theirs to
+   overrule.
+3. Pull requests open without asking from now on: yes. `PR creation` in `project-preferences.md` is `automatic`. Deploys
+   and releases are still asked for each time.
+4. Dismiss Prawduct's advisory on the size of `.prawduct/project-state.yaml`: yes.
+
+## 2026-12-28: v0.13.0 goes to the NAS, #478 is next, and there is a new Heresay client
+
+With v0.13.0 released, the builder asked two things and the owner answered "Yes to all. And there's a new heresay client
+out":
+
+1. Deploy v0.13.0 to the NAS: yes, as it was put to them, which was to check first what the NAS runs and its settings, and
+   to stop before changing anything if something is missing.
+2. #478 is built next.
+3. The refresh of testament's block in `AGENTS.md`, offered in the same message for the next branch, is read as covered by
+   "all".
+4. The new client is news and not an order; what it means is the ruling of 2026-11-29, that Arrt uses Heresay's current
+   client.
+
 ## 2026-12-28: the redesign stands, v0.13.0 is released, and contract 1.4.0 is tagged
 
 The builder reported where the work stood and ended with five numbered asks. The owner answered each:
@@ -13,7 +69,8 @@ The builder reported where the work stood and ended with five numbered asks. The
    does not show it matted as on a wall): "all good, these are all improvements". So departures 1, 2, 4, 5 and 6 of
    2026-12-23, below, are the owner's rulings now and no longer wait for a veto.
 2. Asked whether the builder may prepare and release v0.13.0, with a deploy to the NAS "a separate yes": "Yes please
-   do". It is not permission to deploy.
+   do". It is not permission to deploy. Released the same day by `release-plan-v0.13.0.md`: PR #484 merged into `main`
+   (`f32c3b9e`), tag `v0.13.0`, `main` merged back into `develop`.
 3. Asked whether to tag `contract-v1.4.0` with it: "yes please do".
 4. Asked whether to add Prawduct's missing session-file entry to `.gitignore`: "tes", read as yes.
 5. Asked whether to remove the leftover worktrees, five of them records of deleted folders and two old sweeps to be
