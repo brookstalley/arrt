@@ -30,7 +30,13 @@ governed_by:
     dispositions:
       - "rule 9, words a model wrote are marked as such → conforms: works Ask placed are marked as its placing, on the card and on the theme's page"
 partition: serial, by one builder. Chunks 02 and 03 share the arranging rule, 04 and 05 share the scan search, and 03 and 05 both edit Ask's prompt and its thread.
+lifecycle: completed
+archived: 2026-12-29
+released_in: v0.14.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build Plan: Ask answers where art comes from, arranges the collection, and finds better scans
 

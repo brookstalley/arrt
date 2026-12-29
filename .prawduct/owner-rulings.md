@@ -4,6 +4,15 @@ Dated rulings by the owner, recorded before work proceeds on them. Where an
 artifact already carries a ruling inline, that artifact is the home and this
 file points to it.
 
+## 2026-12-29: v0.14.0 is released and goes to the NAS, and a bug in Prawduct is reported
+
+With #488 merged, the builder put two numbered asks, each with a recommended yes, and the owner answered "Yes to all":
+
+1. Release this as v0.14.0 and put it on the NAS: yes, both. The question said v0.13.0 can still open the catalogue if we
+   need to go back.
+2. Report to Prawduct that a review was recorded as clean before its second reviewer's four findings came in: yes, on the
+   terms in the question, that the owner is shown the exact text before anything is sent.
+
 ## 2026-12-29: Ask answers where art comes from, arranges the collection, and finds better scans
 
 The owner asked for the chat to handle four things: "where can you get art from"; "find me something like Andy Warhol, it

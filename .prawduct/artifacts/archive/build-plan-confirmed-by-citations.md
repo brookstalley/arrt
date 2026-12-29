@@ -14,7 +14,13 @@ governed_by:
     dispositions:
       - "no table or column changes; `source_confirmed` keeps its type and nullability and changes who writes it → conforms"
 partition: serial, by one builder. The check, its caller and the two places that raise the verdict are one behaviour, and the second chunk is tested through the first.
+lifecycle: completed
+archived: 2026-12-29
+released_in: v0.14.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build Plan: a proposed work is confirmed by what was found, never by the model's word
 
