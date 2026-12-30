@@ -47,17 +47,12 @@ No Player moves for this deploy, and Heresay's contract stays at 1.9.
 
 ## Rollback
 
-**v0.13.0's image is the way back, after one step on the catalogue.** With v0.14.0 stopped, before v0.13.0 starts:
+**v0.13.0's image is the way back, after two statements on the catalogue**: `deploy/README.md` § Bigger scans, and
+themes that keep themselves in order. They put aside each waiting fetch v0.13.0 would get wrong. *(Corrected 2026-12-29,
+after the release: the statements here covered a bigger scan taken, and missed a plain retry naming a source, for a work
+whose picture had been replaced.)*
 
-1. See which bigger scans were taken and have not come in:
-
-       SELECT artwork_id, outcome, failures FROM acquisition_queue WHERE better_only = 1 AND source_id IS NOT NULL;
-
-2. If there are any, put them aside. Each work keeps the picture it holds, and its scan can be looked for again later:
-
-       UPDATE acquisition_queue SET source_id = NULL, better_only = 0 WHERE better_only = 1 AND source_id IS NOT NULL;
-
-**Why:** v0.13.0 does not know `better_only`. It would fetch each of those with no check that it is bigger, and keeps no
+**Why:** v0.13.0 does not know `better_only`. It would fetch such a scan with no check that it is bigger, and keeps no
 earlier picture (it does still refuse an incomplete scan in place of a complete one). Waiting for Activity to empty is no
 substitute: a fetch a plugin faulted on, or whose museum could not be asked, is never given up, and a paused queue
 does neither.
@@ -67,7 +62,8 @@ a row added to the queue and to each new table:
 
 - v0.13.0's own code opened it, then rewrote each theme, each theme's works and each queued fetch (12 rows), and every new
   value was still there. SQLite's integrity and foreign-key checks passed after it.
-- After the two statements above, v0.13.0's code read the waiting work as owing no fetch from a named source.
+- After the two statements, v0.13.0's code read a waiting bigger scan, and a retry naming a source for a work whose
+  picture was replaced, as owing no fetch from a named source. A retry naming a source for any other work was untouched.
 
 What v0.13.0 does not do is honour the new state, until v0.14.0 runs again. Read from its code, not measured:
 

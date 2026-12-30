@@ -1429,8 +1429,10 @@ catalogue as it was before the migration. Since 2026-11-19 the server takes that
 copy itself before a migration that drops something, `pre-migration-<instant>.sqlite`
 in `BACKUP_DIR`, and refuses to migrate when it cannot write it (`deploy/README.md`
 § Before an upgrade that drops something). **A rollback that crosses no change to
-the catalogue's shape is the previous image alone**, and the code keeps that
-promise: every open records the shape generation its code expects
+the catalogue's shape is the previous image alone**, after any statement on the
+catalogue that `deploy/README.md` asks for on leaving that release (v0.14.0 has
+two, and its generation was left alone on purpose: `release-plan-v0.14.0.md`
+§ Rollback), and the code keeps that promise: every open records the shape generation its code expects
 (`persistence/file.py` `SCHEMA_GENERATION`, raised by hand at each migration and
 held to the shape by `arrt/tests/unit/test_schema_generation.py`), and a release
 refuses a file only when it records a higher generation than its own, never for a

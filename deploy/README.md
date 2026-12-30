@@ -233,7 +233,10 @@ generation than its own, naming the copies beside the file that it opens, or
 saying there are none. So a rollback across no change to the shape, such as a bad
 patch release back to the one before it, is the previous image alone, and the
 previous image says so by starting; one across a raised generation is refused
-and is the steps above. A release from before the record (v0.11.0 and older)
+and is the steps above. **First look below for a section on the release you are
+leaving**: two ask for a statement on the catalogue before the previous image
+starts, which that image will not ask for (§ Ask's spend in the ledger, § Bigger
+scans, and themes that keep themselves in order). A release from before the record (v0.11.0 and older)
 checks nothing and opens a migrated file without a word, so to one of those the
 copy is what makes the way back safe, never the image alone. A restart is not a
 backup either way: the start-up backup pass is skipped while the newest
@@ -414,6 +417,29 @@ so its month's spend fails once Ask has written one:
 
 That forgets only what Ask spent since the upgrade, which the earlier server
 never counted.
+
+## Bigger scans, and themes that keep themselves in order (v0.14.0, 2026-12-29)
+
+Nothing to do before deploying. The catalogue gains tables and columns that an earlier release ignores.
+
+**The way back to v0.13.0** is the previous image, after two statements on the catalogue, run with the server stopped
+and before the previous image starts. The earlier server starts without them and says nothing, so nothing else will
+remind you. See which fetches are waiting that it would get wrong:
+
+    SELECT artwork_id, outcome, failures FROM acquisition_queue
+    WHERE source_id IS NOT NULL
+      AND (better_only = 1 OR artwork_id IN (SELECT artwork_id FROM replaced_originals));
+
+If there are any, put them aside. Each work keeps the picture it holds, and can be asked for again later:
+
+    UPDATE acquisition_queue SET source_id = NULL, better_only = 0
+    WHERE source_id IS NOT NULL
+      AND (better_only = 1 OR artwork_id IN (SELECT artwork_id FROM replaced_originals));
+
+A server from before this fetches a bigger scan with no check that it is bigger, and keeps no earlier picture. Fetching
+again a work whose picture was replaced, it can write over the earlier picture kept for it. So while v0.13.0 runs, do not
+ask it to fetch such a work again either. What else it does not honour is in
+`.prawduct/artifacts/release-plan-v0.14.0.md` § Rollback.
 
 ## Restarting the server
 
