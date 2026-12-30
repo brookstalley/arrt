@@ -622,7 +622,7 @@ def test_a_work_kept_here_offers_to_be_hung_as_every_other_of_theirs(ui, world, 
     world.answers["gets"] = (200, {"run": {"run_id": "run-1"}, "skipped": []})
     stand_at(ui, "sunset")
     walk_to(ui, "Fish Magic")
-    doors = ui.page.locator(f"{DOORS} .door-title").all_text_contents()  # one-shot: the walk waits until each is up
+    doors = ui.page.locator(f"{DOORS} .door-title").all_text_contents()  # one-shot: `walk_to` waits until these are up
     entries = ui.page.evaluate("() => history.length")
     a_search_that(ui, "Q12", verdict="accepted", artwork_id="fish")
     world.works.append(fish)
@@ -805,6 +805,8 @@ def walk_to(ui, *titles: str) -> None:
     for title in titles:
         door(ui, title).click()
         expect(ui.page.locator(NAME)).to_have_text(title)
+        # The doors gone through stay up until the next ones are known, and a picture is never a door to itself.
+        expect(door(ui, title)).to_have_count(0)
         expect(ui.page.locator(WAITING)).to_have_count(0)
 
 

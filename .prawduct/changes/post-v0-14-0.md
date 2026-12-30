@@ -13,6 +13,10 @@ release that has the columns: a theme that keeps itself in order by school and h
 a work in, a work taken out by hand, the picture held before a bigger one, and a bigger scan still to be fetched. The
 chain test reads each back, and reads that nothing is made up for a release before it. No other release's dump changed.
 
+A browser test of Discover noted a picture's doors while the ones gone through were still up, and failed once on a busy
+runner. `walk_to` now waits for the next picture's doors. Checked by holding back the answer they wait for by 150, 300 and
+600 ms: the test failed each time as the runner had, and passes each time with the wait.
+
 ## Consumer note
 
 none: tests and the tool that makes their fixtures.
